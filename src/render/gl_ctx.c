@@ -42,7 +42,7 @@ ds_result_t ds_gl_ctx_init(ds_gl_ctx_t *ctx, const char *canvas_selector) {
     return DS_OK;
 }
 
-void ds_gl_ctx_resize(ds_gl_ctx_t *ctx, const char *canvas_selector) {
+void ds_gl_ctx_resize_scaled(ds_gl_ctx_t *ctx, const char *canvas_selector, float scale, float max_dpr) {
     if (ctx == nullptr || canvas_selector == nullptr) return;
     double css_w = 0.0;
     double css_h = 0.0;
@@ -54,17 +54,25 @@ void ds_gl_ctx_resize(ds_gl_ctx_t *ctx, const char *canvas_selector) {
 
     double dpr = emscripten_get_device_pixel_ratio();
     if (dpr < 1.0) dpr = 1.0;
-    if (dpr > 2.0) dpr = 2.0;
+    if (dpr > (double)max_dpr) dpr = (double)max_dpr;
+    double eff_dpr = dpr * (double)scale;
+    if (eff_dpr < 0.5) eff_dpr = 0.5;
 
-    int fb_w = (int)(css_w * dpr);
-    int fb_h = (int)(css_h * dpr);
+    int fb_w = (int)(css_w * eff_dpr);
+    int fb_h = (int)(css_h * eff_dpr);
+    if (fb_w < 64) fb_w = 64;
+    if (fb_h < 64) fb_h = 64;
     if (fb_w != ctx->width || fb_h != ctx->height) {
         emscripten_set_canvas_element_size(canvas_selector, fb_w, fb_h);
         ctx->width = fb_w;
         ctx->height = fb_h;
-        ctx->dpr = (float)dpr;
+        ctx->dpr = (float)eff_dpr;
     }
     glViewport(0, 0, ctx->width, ctx->height);
+}
+
+void ds_gl_ctx_resize(ds_gl_ctx_t *ctx, const char *canvas_selector) {
+    ds_gl_ctx_resize_scaled(ctx, canvas_selector, 1.0f, 2.0f);
 }
 
 static GLuint ds_gl_compile_shader(GLenum type, const char *src) {

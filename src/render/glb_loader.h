@@ -25,6 +25,7 @@ typedef enum : uint8_t {
     DS_NODE_BLINKER_RL,
     DS_NODE_BLINKER_RR,
     DS_NODE_STEERING_WHEEL,
+    DS_NODE_COCKPIT_INTERIOR,
 } ds_glb_node_role_t;
 
 typedef struct {

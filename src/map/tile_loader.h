@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* DriveSim 2: Your Streets — Async CORS .dsmt v1 tile streamer & LRU cache */
+/* DriveSim 2: Your Streets — Async CORS .dsmt v1 tile & DOP20 satellite orthophoto streamer */
 
 #ifndef DRIVESIM_MAP_TILE_LOADER_H
 #define DRIVESIM_MAP_TILE_LOADER_H
@@ -11,8 +11,9 @@
 #include "rules/country_profile.h"
 
 #ifdef __EMSCRIPTEN__
+#include <GLES3/gl3.h>
 
-#define DS_TILE_CACHE_SLOTS 25
+#define DS_TILE_CACHE_SLOTS 36
 
 typedef enum : uint8_t {
     DS_TILE_EMPTY = 0,
@@ -27,6 +28,10 @@ typedef struct {
     uint32_t last_used_frame;
     ds_tile_data_t data;
     ds_tile_gpu_t gpu;
+
+    /* Optional aerial orthophoto texture (Hesse DOP20 / Esri World Imagery fallback) */
+    GLuint sat_tex;
+    uint8_t sat_state; /* 0 = idle, 1 = loading, 2 = ready, 3 = failed */
 } ds_tile_slot_t;
 
 typedef struct {
@@ -36,6 +41,8 @@ typedef struct {
     uint32_t frame_counter;
     uint32_t loaded_count;
     bool newly_loaded_flag;
+    bool satellite_enabled;
+    int tile_radius; /* 1 = 3x3 (~2.3km), 2 = 5x5 (~3.8km on High graphics) */
     ds_tile_slot_t slots[DS_TILE_CACHE_SLOTS];
 } ds_tile_manager_t;
 
@@ -47,8 +54,16 @@ void ds_tile_mgr_init(
 );
 
 void ds_tile_mgr_set_origin(ds_tile_manager_t *mgr, ds_latlon_t new_origin);
+void ds_tile_mgr_set_satellite(ds_tile_manager_t *mgr, bool enabled);
+void ds_tile_mgr_set_radius(ds_tile_manager_t *mgr, int radius);
 void ds_tile_mgr_update(ds_tile_manager_t *mgr, ds_vec3_t player_local_pos);
 ds_vec3_t ds_tile_mgr_slot_offset(const ds_tile_manager_t *mgr, const ds_tile_slot_t *slot);
+float ds_tile_mgr_sample_ground(
+    const ds_tile_manager_t *mgr,
+    ds_vec3_t world_pos,
+    float *out_dh_dx,
+    float *out_dh_dz
+);
 bool ds_tile_mgr_has_tile_at(const ds_tile_manager_t *mgr, ds_latlon_t ll, bool *out_missing);
 void ds_tile_mgr_destroy(ds_tile_manager_t *mgr);
 

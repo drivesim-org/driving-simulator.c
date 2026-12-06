@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* DriveSim 2: Your Streets — Full 3D WebGL2 scene renderer */
+/* DriveSim 2: Your Streets — Full 3D WebGL2 scene renderer (shadows, instanced trees, mirrors, route ribbon, 3D POIs) */
 
 #include "render/renderer.h"
 
@@ -8,6 +8,7 @@
 #include "map/traffic_lights.h"
 #include <math.h>
 #include <stddef.h>
+#include <stdlib.h>
 
 typedef struct {
     float px, py, pz;
@@ -16,9 +17,190 @@ typedef struct {
     float r, g, b, a;
 } ds_rvtx_t;
 
-static void init_ground_and_quad(ds_renderer_t *r) {
-    /* Large summer green ground plane around player (1400m x 1400m). */
-    const float s = 750.0f;
+typedef struct {
+    float px, py, pz;
+    float nx, ny, nz;
+    float r, g, b, a;
+} ds_inst_vtx_t;
+
+typedef struct {
+    ds_inst_vtx_t *v;
+    uint16_t *idx;
+    size_t vcount, vcap;
+    size_t icount, icap;
+} ds_proto_builder_t;
+
+static void pb_push_v(ds_proto_builder_t *b, ds_inst_vtx_t vtx) {
+    if (b->vcount >= b->vcap) {
+        size_t nc = b->vcap == 0 ? 128U : b->vcap * 2U;
+        ds_inst_vtx_t *nv = realloc(b->v, nc * sizeof(ds_inst_vtx_t));
+        if (!nv) return;
+        b->v = nv; b->vcap = nc;
+    }
+    b->v[b->vcount++] = vtx;
+}
+
+static void pb_push_i(ds_proto_builder_t *b, uint16_t i) {
+    if (b->icount >= b->icap) {
+        size_t nc = b->icap == 0 ? 256U : b->icap * 2U;
+        uint16_t *ni = realloc(b->idx, nc * sizeof(uint16_t));
+        if (!ni) return;
+        b->idx = ni; b->icap = nc;
+    }
+    b->idx[b->icount++] = i;
+}
+
+/* Add a tapered cylinder / cone frustum centered on Y axis for trunks & evergreen tiers. */
+static void pb_add_frustum(
+    ds_proto_builder_t *b,
+    float y0, float y1,
+    float r0, float r1,
+    int segs,
+    ds_vec4_t col
+) {
+    uint16_t base = (uint16_t)b->vcount;
+    float dy = y1 - y0;
+    float dr = r0 - r1;
+    for (int i = 0; i < segs; ++i) {
+        float a0 = (2.0f * DS_PI_F * (float)i) / (float)segs;
+        float a1 = (2.0f * DS_PI_F * (float)(i + 1)) / (float)segs;
+        float c0 = cosf(a0), s0 = sinf(a0);
+        float c1 = cosf(a1), s1 = sinf(a1);
+        float cm = cosf(0.5f * (a0 + a1)), sm = sinf(0.5f * (a0 + a1));
+        ds_vec3_t n = ds_vec3_norm((ds_vec3_t){cm * dy, dr, sm * dy});
+
+        uint16_t k = (uint16_t)b->vcount;
+        pb_push_v(b, (ds_inst_vtx_t){c0 * r0, y0, s0 * r0, n.x, n.y, n.z, col.x, col.y, col.z, col.w});
+        pb_push_v(b, (ds_inst_vtx_t){c1 * r0, y0, s1 * r0, n.x, n.y, n.z, col.x, col.y, col.z, col.w});
+        pb_push_v(b, (ds_inst_vtx_t){c1 * r1, y1, s1 * r1, n.x, n.y, n.z, col.x, col.y, col.z, col.w});
+        pb_push_v(b, (ds_inst_vtx_t){c0 * r1, y1, s0 * r1, n.x, n.y, n.z, col.x, col.y, col.z, col.w});
+        pb_push_i(b, k); pb_push_i(b, (uint16_t)(k + 2)); pb_push_i(b, (uint16_t)(k + 1));
+        pb_push_i(b, k); pb_push_i(b, (uint16_t)(k + 3)); pb_push_i(b, (uint16_t)(k + 2));
+    }
+    (void)base;
+}
+
+/* Add a faceted organic crown ellipsoid (icosahedron-like 2-band dome) for broadleaf trees & bushes. */
+static void pb_add_crown(
+    ds_proto_builder_t *b,
+    ds_vec3_t c,
+    float rx, float ry, float rz,
+    int segs,
+    ds_vec4_t col
+) {
+    /* 3 latitude rings + top & bottom poles -> lightweight 32-triangle organic crown */
+    const float lat[5] = {-1.0f, -0.45f, 0.15f, 0.68f, 1.0f};
+    const float rad[5] = {0.0f, 0.88f, 1.0f, 0.72f, 0.0f};
+    for (int r = 0; r < 4; ++r) {
+        float y0 = c.y + lat[r] * ry;
+        float y1 = c.y + lat[r + 1] * ry;
+        float rr0 = rad[r];
+        float rr1 = rad[r + 1];
+        for (int i = 0; i < segs; ++i) {
+            float a0 = (2.0f * DS_PI_F * (float)i) / (float)segs;
+            float a1 = (2.0f * DS_PI_F * (float)(i + 1)) / (float)segs;
+            ds_vec3_t p00 = {c.x + cosf(a0) * rx * rr0, y0, c.z + sinf(a0) * rz * rr0};
+            ds_vec3_t p10 = {c.x + cosf(a1) * rx * rr0, y0, c.z + sinf(a1) * rz * rr0};
+            ds_vec3_t p11 = {c.x + cosf(a1) * rx * rr1, y1, c.z + sinf(a1) * rz * rr1};
+            ds_vec3_t p01 = {c.x + cosf(a0) * rx * rr1, y1, c.z + sinf(a0) * rz * rr1};
+
+            ds_vec3_t n00 = ds_vec3_norm(ds_vec3_sub(p00, c));
+            ds_vec3_t n10 = ds_vec3_norm(ds_vec3_sub(p10, c));
+            ds_vec3_t n11 = ds_vec3_norm(ds_vec3_sub(p11, c));
+            ds_vec3_t n01 = ds_vec3_norm(ds_vec3_sub(p01, c));
+
+            /* Subtle vertical canopy AO: brighter top leaves, deeper underside */
+            float shade0 = 0.80f + 0.24f * (lat[r] * 0.5f + 0.5f);
+            float shade1 = 0.80f + 0.24f * (lat[r + 1] * 0.5f + 0.5f);
+            ds_vec4_t c0 = {col.x * shade0, col.y * shade0, col.z * shade0, 1.0f};
+            ds_vec4_t c1 = {col.x * shade1, col.y * shade1, col.z * shade1, 1.0f};
+
+            uint16_t k = (uint16_t)b->vcount;
+            pb_push_v(b, (ds_inst_vtx_t){p00.x, p00.y, p00.z, n00.x, n00.y, n00.z, c0.x, c0.y, c0.z, 1.0f});
+            pb_push_v(b, (ds_inst_vtx_t){p10.x, p10.y, p10.z, n10.x, n10.y, n10.z, c0.x, c0.y, c0.z, 1.0f});
+            pb_push_v(b, (ds_inst_vtx_t){p11.x, p11.y, p11.z, n11.x, n11.y, n11.z, c1.x, c1.y, c1.z, 1.0f});
+            pb_push_v(b, (ds_inst_vtx_t){p01.x, p01.y, p01.z, n01.x, n01.y, n01.z, c1.x, c1.y, c1.z, 1.0f});
+            if (rr0 > 0.01f) {
+                pb_push_i(b, k); pb_push_i(b, (uint16_t)(k + 2)); pb_push_i(b, (uint16_t)(k + 1));
+            }
+            if (rr1 > 0.01f) {
+                pb_push_i(b, k); pb_push_i(b, (uint16_t)(k + 3)); pb_push_i(b, (uint16_t)(k + 2));
+            }
+        }
+    }
+}
+
+static void upload_vegt_proto(const ds_proto_builder_t *b, ds_vegt_proto_t *out) {
+    *out = (ds_vegt_proto_t){};
+    glGenVertexArrays(1, &out->vao);
+    glGenBuffers(1, &out->vbo);
+    glGenBuffers(1, &out->ebo);
+    glBindVertexArray(out->vao);
+
+    glBindBuffer(GL_ARRAY_BUFFER, out->vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(b->vcount * sizeof(ds_inst_vtx_t)), b->v, GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, out->ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(b->icount * sizeof(uint16_t)), b->idx, GL_STATIC_DRAW);
+
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ds_inst_vtx_t), (void *)offsetof(ds_inst_vtx_t, px));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(ds_inst_vtx_t), (void *)offsetof(ds_inst_vtx_t, nx));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(ds_inst_vtx_t), (void *)offsetof(ds_inst_vtx_t, r));
+    glBindVertexArray(0);
+    out->index_count = (GLsizei)b->icount;
+}
+
+static void init_vegetation_prototypes(ds_renderer_t *r) {
+    ds_vec4_t bark = {0.34f, 0.24f, 0.16f, 1.0f};
+    ds_vec4_t oak_leaf = {0.22f, 0.48f, 0.19f, 1.0f};
+    ds_vec4_t oak_hi = {0.29f, 0.56f, 0.22f, 1.0f};
+    ds_vec4_t spruce = {0.14f, 0.34f, 0.17f, 1.0f};
+    ds_vec4_t shrub_c = {0.25f, 0.49f, 0.20f, 1.0f};
+    ds_vec4_t linden = {0.28f, 0.54f, 0.22f, 1.0f};
+
+    /* 0: Broadleaf European Oak / Beech */
+    {
+        ds_proto_builder_t b = {};
+        pb_add_frustum(&b, 0.0f, 3.2f, 0.24f, 0.14f, 6, bark);
+        pb_add_crown(&b, (ds_vec3_t){0.0f, 5.2f, 0.0f}, 2.4f, 2.3f, 2.3f, 7, oak_leaf);
+        pb_add_crown(&b, (ds_vec3_t){0.9f, 6.2f, 0.6f}, 1.5f, 1.4f, 1.5f, 6, oak_hi);
+        pb_add_crown(&b, (ds_vec3_t){-0.8f, 5.8f, -0.5f}, 1.4f, 1.4f, 1.4f, 6, oak_leaf);
+        upload_vegt_proto(&b, &r->vegt_proto[DS_VEGT_BROADLEAF]);
+        free(b.v); free(b.idx);
+    }
+    /* 1: Conifer Spruce / Pine (Hessian hills / Habichtswald) */
+    {
+        ds_proto_builder_t b = {};
+        pb_add_frustum(&b, 0.0f, 2.0f, 0.22f, 0.15f, 6, bark);
+        pb_add_frustum(&b, 1.6f, 5.0f, 2.15f, 0.45f, 7, spruce);
+        pb_add_frustum(&b, 4.1f, 7.6f, 1.65f, 0.32f, 7, spruce);
+        pb_add_frustum(&b, 6.6f, 10.2f, 1.10f, 0.06f, 7, spruce);
+        upload_vegt_proto(&b, &r->vegt_proto[DS_VEGT_CONIFER]);
+        free(b.v); free(b.idx);
+    }
+    /* 2: Roadside Hedge / Shrub */
+    {
+        ds_proto_builder_t b = {};
+        pb_add_crown(&b, (ds_vec3_t){0.0f, 0.72f, 0.0f}, 1.15f, 0.85f, 1.10f, 6, shrub_c);
+        pb_add_crown(&b, (ds_vec3_t){0.55f, 0.65f, 0.35f}, 0.75f, 0.68f, 0.75f, 6, oak_hi);
+        upload_vegt_proto(&b, &r->vegt_proto[DS_VEGT_SHRUB]);
+        free(b.v); free(b.idx);
+    }
+    /* 3: Urban Street Tree (pruned German Allee linden/maple clearing road vehicles) */
+    {
+        ds_proto_builder_t b = {};
+        pb_add_frustum(&b, 0.0f, 3.6f, 0.18f, 0.12f, 6, bark);
+        pb_add_crown(&b, (ds_vec3_t){0.0f, 5.4f, 0.0f}, 1.85f, 2.05f, 1.85f, 7, linden);
+        upload_vegt_proto(&b, &r->vegt_proto[DS_VEGT_STREET_TREE]);
+        free(b.v); free(b.idx);
+    }
+}
+
+static void init_ground_quad_and_poi(ds_renderer_t *r) {
+    /* Distant horizon skirt plane below DEM tiles. */
+    const float s = 1400.0f;
     const ds_rvtx_t gverts[6] = {
         {-s, 0.0f,  s, 0, 1, 0, 0, 0, 0.34f, 0.56f, 0.27f, 1.0f},
         { s, 0.0f,  s, 0, 1, 0, 1, 0, 0.34f, 0.56f, 0.27f, 1.0f},
@@ -41,7 +223,7 @@ static void init_ground_and_quad(ds_renderer_t *r) {
     glEnableVertexAttribArray(3);
     glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, r));
 
-    /* Unit quad in XY plane facing -Z (used for glowing traffic light lenses). */
+    /* Unit quad facing -Z (traffic light lenses). */
     const ds_rvtx_t qverts[6] = {
         { 0.5f, -0.5f, 0.0f, 0, 0, -1, 0, 1, 1, 1, 1, 1},
         {-0.5f, -0.5f, 0.0f, 0, 0, -1, 1, 1, 1, 1, 1, 1},
@@ -64,7 +246,105 @@ static void init_ground_and_quad(ds_renderer_t *r) {
     glEnableVertexAttribArray(3);
     glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, r));
 
+    /* Floating 3D POI diamond octahedron beacon (8 triangles = 24 verts). */
+    const ds_vec3_t top = {0, 1.25f, 0};
+    const ds_vec3_t bot = {0, -1.25f, 0};
+    const ds_vec3_t ring[4] = {{0.75f, 0, 0}, {0, 0, 0.75f}, {-0.75f, 0, 0}, {0, 0, -0.75f}};
+    ds_rvtx_t pverts[24];
+    int vi = 0;
+    for (int i = 0; i < 4; ++i) {
+        ds_vec3_t a = ring[i], b = ring[(i + 1) % 4];
+        ds_vec3_t n_up = ds_vec3_norm(ds_vec3_cross(ds_vec3_sub(b, top), ds_vec3_sub(a, top)));
+        pverts[vi++] = (ds_rvtx_t){top.x, top.y, top.z, n_up.x, n_up.y, n_up.z, 0, 0, 1, 1, 1, 1};
+        pverts[vi++] = (ds_rvtx_t){b.x, b.y, b.z, n_up.x, n_up.y, n_up.z, 0, 0, 1, 1, 1, 1};
+        pverts[vi++] = (ds_rvtx_t){a.x, a.y, a.z, n_up.x, n_up.y, n_up.z, 0, 0, 1, 1, 1, 1};
+
+        ds_vec3_t n_dn = ds_vec3_norm(ds_vec3_cross(ds_vec3_sub(a, bot), ds_vec3_sub(b, bot)));
+        pverts[vi++] = (ds_rvtx_t){bot.x, bot.y, bot.z, n_dn.x, n_dn.y, n_dn.z, 0, 0, 0.85f, 0.85f, 0.85f, 1};
+        pverts[vi++] = (ds_rvtx_t){a.x, a.y, a.z, n_dn.x, n_dn.y, n_dn.z, 0, 0, 0.85f, 0.85f, 0.85f, 1};
+        pverts[vi++] = (ds_rvtx_t){b.x, b.y, b.z, n_dn.x, n_dn.y, n_dn.z, 0, 0, 0.85f, 0.85f, 0.85f, 1};
+    }
+    glGenVertexArrays(1, &r->poi_vao);
+    glGenBuffers(1, &r->poi_vbo);
+    glBindVertexArray(r->poi_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, r->poi_vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(pverts), pverts, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, px));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, nx));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, u));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, r));
+    r->poi_vert_count = 24;
+
+    /* Dynamic 3D navigation route ribbon VAO/VBO. */
+    glGenVertexArrays(1, &r->route_vao);
+    glGenBuffers(1, &r->route_vbo);
+    glBindVertexArray(r->route_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, r->route_vbo);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, px));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, nx));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, u));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, r));
+
     glBindVertexArray(0);
+}
+
+static void init_shadow_fbo(ds_renderer_t *r, int size) {
+    if (r->shadow_fbo != 0 && r->shadow_size == size) return;
+    if (r->shadow_tex != 0) glDeleteTextures(1, &r->shadow_tex);
+    if (r->shadow_fbo != 0) glDeleteFramebuffers(1, &r->shadow_fbo);
+
+    r->shadow_size = size;
+    glGenTextures(1, &r->shadow_tex);
+    glBindTexture(GL_TEXTURE_2D, r->shadow_tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    glGenFramebuffers(1, &r->shadow_fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, r->shadow_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, r->shadow_tex, 0);
+    GLenum none = GL_NONE;
+    glDrawBuffers(1, &none);
+    glReadBuffer(GL_NONE);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+static void init_mirror_fbos(ds_renderer_t *r) {
+    r->mirror_w = 256;
+    r->mirror_h = 144;
+    GLuint *texs[2] = {&r->mirror_tex_l, &r->mirror_tex_r};
+    for (int i = 0; i < 2; ++i) {
+        glGenTextures(1, texs[i]);
+        glBindTexture(GL_TEXTURE_2D, *texs[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, r->mirror_w, r->mirror_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    glGenRenderbuffers(1, &r->mirror_depth_rbo);
+    glBindRenderbuffer(GL_RENDERBUFFER, r->mirror_depth_rbo);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, r->mirror_w, r->mirror_h);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+    glGenFramebuffers(1, &r->mirror_fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, r->mirror_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->mirror_tex_l, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, r->mirror_depth_rbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
 ds_result_t ds_renderer_init(ds_renderer_t *r) {
@@ -73,7 +353,10 @@ ds_result_t ds_renderer_init(ds_renderer_t *r) {
     ds_result_t res = ds_shaders_init(&r->shaders);
     if (res != DS_OK) return res;
     ds_hud_init(&r->hud);
-    init_ground_and_quad(r);
+    init_ground_quad_and_poi(r);
+    init_vegetation_prototypes(r);
+    init_shadow_fbo(r, 1024);
+    init_mirror_fbos(r);
     r->initialized = true;
     return DS_OK;
 }
@@ -84,23 +367,45 @@ void ds_renderer_set_signs_atlas(ds_renderer_t *r, const uint8_t *png_bytes, siz
     r->signs_atlas_tex = ds_gl_texture_from_png(png_bytes, len, false);
 }
 
+void ds_renderer_set_facade_tex(ds_renderer_t *r, const uint8_t *png_bytes, size_t len) {
+    if (r == nullptr || png_bytes == nullptr || len == 0) return;
+    if (r->facade_tex != 0) glDeleteTextures(1, &r->facade_tex);
+    r->facade_tex = ds_gl_texture_from_png(png_bytes, len, true);
+}
+
+void ds_renderer_set_roof_tex(ds_renderer_t *r, const uint8_t *png_bytes, size_t len) {
+    if (r == nullptr || png_bytes == nullptr || len == 0) return;
+    if (r->roof_tex != 0) glDeleteTextures(1, &r->roof_tex);
+    r->roof_tex = ds_gl_texture_from_png(png_bytes, len, true);
+}
+
 ds_result_t ds_renderer_set_vehicle_glb(ds_renderer_t *r, const uint8_t *glb_bytes, size_t len) {
     if (r == nullptr || glb_bytes == nullptr || len == 0) return DS_ERR_INVALID_ARG;
     return ds_glb_load_memory(glb_bytes, len, &r->vehicle_model);
+}
+
+static ds_mat4_t vehicle_world_matrix(const ds_vehicle_state_t *veh) {
+    ds_mat4_t m = ds_mat4_translate(veh->pos);
+    m = ds_mat4_mul(m, ds_mat4_rotate_y(veh->yaw_rad));
+    m = ds_mat4_mul(m, ds_mat4_rotate_x(veh->pitch_rad));
+    m = ds_mat4_mul(m, ds_mat4_rotate_z(veh->roll_rad));
+    return m;
 }
 
 static void draw_vehicle(
     const ds_renderer_t *r,
     const ds_camera_t *cam,
     const ds_vehicle_state_t *veh,
+    const ds_settings_t *settings,
     ds_camera_mode_t cam_mode
 ) {
     if (!r->vehicle_model.loaded) return;
     const ds_shaders_t *sh = &r->shaders;
 
-    ds_mat4_t car_world = ds_mat4_mul(ds_mat4_translate(veh->pos), ds_mat4_rotate_y(veh->yaw_rad));
+    ds_mat4_t car_world = vehicle_world_matrix(veh);
     bool left_blink = ds_vehicle_lights_left_lit(&veh->lights);
     bool right_blink = ds_vehicle_lights_right_lit(&veh->lights);
+    float cockpit_alpha = (settings != nullptr) ? ds_clampf(settings->cockpit_opacity, 0.25f, 1.0f) : 1.0f;
 
     glUniform1i(sh->u_asphalt_mode, 0);
     glUniform1i(sh->u_alpha_cutout, 0);
@@ -108,9 +413,10 @@ static void draw_vehicle(
     for (size_t ni = 0; ni < r->vehicle_model.node_count; ++ni) {
         const ds_glb_node_t *node = &r->vehicle_model.nodes[ni];
 
-        /* Hide outer chassis shell in cockpit view while keeping steering wheel visible. */
-        if (cam_mode == DS_CAM_COCKPIT && node->role != DS_NODE_STEERING_WHEEL) {
-            continue;
+        if (cam_mode == DS_CAM_COCKPIT) {
+            if (node->role != DS_NODE_STEERING_WHEEL && node->role != DS_NODE_COCKPIT_INTERIOR) continue;
+        } else {
+            if (node->role == DS_NODE_COCKPIT_INTERIOR) continue;
         }
 
         ds_mat4_t local = ds_mat4_translate(node->translation);
@@ -136,12 +442,18 @@ static void draw_vehicle(
             if (right_blink) emissive = (ds_vec3_t){1.35f, 0.65f, 0.0f};
         }
 
+        bool use_blend = (cam_mode == DS_CAM_COCKPIT && cockpit_alpha < 0.99f);
+        if (use_blend) {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
+
         ds_mat4_t model = ds_mat4_mul(car_world, local);
         ds_mat4_t mvp = ds_mat4_mul(cam->vp, model);
         glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, model.m);
         glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
         glUniform3f(sh->u_emissive, emissive.x, emissive.y, emissive.z);
-        glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+        glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, use_blend ? cockpit_alpha : 1.0f);
 
         for (size_t pi = 0; pi < node->prim_count; ++pi) {
             const ds_glb_prim_t *dp = &node->prims[pi];
@@ -156,10 +468,12 @@ static void draw_vehicle(
             glBindVertexArray(dp->vao);
             glDrawElements(GL_TRIANGLES, dp->index_count, GL_UNSIGNED_INT, nullptr);
         }
+        if (use_blend) glDisable(GL_BLEND);
     }
     glBindVertexArray(0);
     glUniform1i(sh->u_use_tex, 0);
     glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+    glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 static void draw_traffic_light_lenses(
@@ -178,15 +492,15 @@ static void draw_traffic_light_lenses(
     glUniform1i(sh->u_alpha_cutout, 0);
     glUniform1i(sh->u_asphalt_mode, 0);
 
-    static const float LENS_Y[3] = {3.88f, 3.55f, 3.22f}; /* Top Red, Mid Yellow, Bottom Green */
+    static const float LENS_Y[3] = {3.88f, 3.55f, 3.22f};
 
     for (uint32_t i = 0; i < tile->tlight_count; ++i) {
         const ds_dsmt_tlight_t *t = &tile->tlights[i];
         float wx = t->x + tile_off.x;
         float wz = t->z + tile_off.z;
-        /* Quick 240m culling for individual light lenses. */
         if (fabsf(wx - cam->eye.x) > 240.0f || fabsf(wz - cam->eye.z) > 240.0f) continue;
 
+        float gy = ds_tile_sample_elev(tile, t->x, t->z, nullptr, nullptr);
         ds_signal_aspect_t aspect = ds_traffic_light_aspect(country, t->intersection_id, t->phase_group, sim_time_s);
         bool red_on = (aspect == DS_SIGNAL_RED || aspect == DS_SIGNAL_RED_YELLOW);
         bool yel_on = (aspect == DS_SIGNAL_YELLOW || aspect == DS_SIGNAL_RED_YELLOW);
@@ -209,7 +523,7 @@ static void draw_traffic_light_lenses(
         };
 
         for (int li = 0; li < 3; ++li) {
-            ds_vec3_t lpos = {wx + nx * 0.355f, t->y + LENS_Y[li], wz + nz * 0.355f};
+            ds_vec3_t lpos = {wx + nx * 0.355f, gy + LENS_Y[li], wz + nz * 0.355f};
             ds_mat4_t model = ds_mat4_mul(
                 ds_mat4_translate(lpos),
                 ds_mat4_mul(ds_mat4_rotate_y(lens_yaw), ds_mat4_scale((ds_vec3_t){0.24f, 0.24f, 1.0f}))
@@ -232,26 +546,296 @@ static void draw_traffic_light_lenses(
     glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
 }
 
-void ds_renderer_draw_frame(
+static void draw_poi_beacons(
+    const ds_renderer_t *r,
+    const ds_camera_t *cam,
+    const ds_tile_data_t *tile,
+    ds_vec3_t tile_off,
+    uint16_t filter_mask,
+    double sim_time_s
+) {
+    if (tile->poi_count == 0U || filter_mask == 0U) return;
+    static const ds_vec3_t POI_COL[DS_POI_CAT_COUNT] = {
+        {0.96f, 0.45f, 0.08f}, /* FUEL: orange */
+        {0.16f, 0.62f, 0.96f}, /* SHOP: sky blue */
+        {0.95f, 0.78f, 0.10f}, /* SCHOOL: amber */
+        {0.16f, 0.78f, 0.36f}, /* SPORTS: emerald */
+        {0.14f, 0.38f, 0.94f}, /* PARKING: P-blue */
+        {0.92f, 0.18f, 0.24f}, /* HEALTH: medical red */
+        {0.84f, 0.32f, 0.56f}, /* FOOD: rose */
+        {0.46f, 0.52f, 0.64f}, /* GOV: slate */
+        {0.64f, 0.34f, 0.92f}, /* LANDMARK: violet */
+    };
+
+    const ds_shaders_t *sh = &r->shaders;
+    glBindVertexArray(r->poi_vao);
+    glUniform1i(sh->u_use_tex, 0);
+    glUniform1i(sh->u_alpha_cutout, 0);
+    glUniform1i(sh->u_asphalt_mode, 0);
+
+    float spin = (float)fmod(sim_time_s * 1.4, DS_PI * 2.0);
+    float bob = sinf((float)sim_time_s * 2.4f) * 0.35f;
+
+    for (uint32_t i = 0; i < tile->poi_count; ++i) {
+        const ds_dsmt_poi_t *p = &tile->pois[i];
+        uint8_t cat = (uint8_t)p->category;
+        if (cat >= DS_POI_CAT_COUNT || (filter_mask & (1U << cat)) == 0U) continue;
+        float wx = p->x + tile_off.x;
+        float wz = p->z + tile_off.z;
+        float dx = wx - cam->eye.x, dz = wz - cam->eye.z;
+        if (dx * dx + dz * dz > 260.0f * 260.0f) continue;
+
+        float gy = ds_tile_sample_elev(tile, p->x, p->z, nullptr, nullptr);
+        ds_vec3_t pos = {wx, gy + 14.5f + bob, wz};
+        ds_mat4_t model = ds_mat4_mul(ds_mat4_translate(pos), ds_mat4_rotate_y(spin));
+        ds_mat4_t mvp = ds_mat4_mul(cam->vp, model);
+        glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, model.m);
+        glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
+        ds_vec3_t col = POI_COL[cat];
+        glUniform4f(sh->u_tint, col.x, col.y, col.z, 1.0f);
+        glUniform3f(sh->u_emissive, col.x * 0.45f, col.y * 0.45f, col.z * 0.45f);
+        glDrawArrays(GL_TRIANGLES, 0, r->poi_vert_count);
+    }
+    glBindVertexArray(0);
+    glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+    glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+}
+
+/* Glowing blue 3D Route Advisor guidance ribbon draped smoothly over DEM asphalt. */
+static void draw_route_ribbon(
+    const ds_renderer_t *r,
+    const ds_camera_t *cam,
+    const ds_tile_manager_t *tiles,
+    const ds_route_t *route
+) {
+    if (route == nullptr || !route->active || route->pt_count < 2U) return;
+    size_t start_i = route->progress_idx > 1U ? route->progress_idx - 1U : 0U;
+    size_t end_i = route->progress_idx + 120U;
+    if (end_i > route->pt_count) end_i = route->pt_count;
+    if (end_i <= start_i + 1U) return;
+
+    size_t segs = end_i - start_i - 1U;
+    ds_rvtx_t *verts = malloc(segs * 6U * sizeof(ds_rvtx_t));
+    if (verts == nullptr) return;
+
+    size_t vcount = 0;
+    const float hw = 0.72f;
+    for (size_t i = start_i; i + 1U < end_i; ++i) {
+        ds_vec3_t a = ds_geo_to_local(&tiles->world_origin, route->pts[i], 0.0f);
+        ds_vec3_t b = ds_geo_to_local(&tiles->world_origin, route->pts[i + 1U], 0.0f);
+        float dx = b.x - a.x, dz = b.z - a.z;
+        float len = hypotf(dx, dz);
+        if (len < 0.2f) continue;
+        float rx = (-dz / len) * hw;
+        float rz = (dx / len) * hw;
+        float ya = ds_tile_mgr_sample_ground(tiles, a, nullptr, nullptr) + 0.32f;
+        float yb = ds_tile_mgr_sample_ground(tiles, b, nullptr, nullptr) + 0.32f;
+
+        ds_rvtx_t p0 = {a.x - rx, ya, a.z - rz, 0, 1, 0, 0, 0, 0.14f, 0.56f, 1.0f, 0.82f};
+        ds_rvtx_t p1 = {a.x + rx, ya, a.z + rz, 0, 1, 0, 1, 0, 0.14f, 0.56f, 1.0f, 0.82f};
+        ds_rvtx_t p2 = {b.x + rx, yb, b.z + rz, 0, 1, 0, 1, 1, 0.14f, 0.56f, 1.0f, 0.82f};
+        ds_rvtx_t p3 = {b.x - rx, yb, b.z - rz, 0, 1, 0, 0, 1, 0.14f, 0.56f, 1.0f, 0.82f};
+        verts[vcount++] = p0; verts[vcount++] = p1; verts[vcount++] = p2;
+        verts[vcount++] = p0; verts[vcount++] = p2; verts[vcount++] = p3;
+    }
+
+    if (vcount > 0) {
+        const ds_shaders_t *sh = &r->shaders;
+        ds_mat4_t ident = ds_mat4_identity();
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDisable(GL_CULL_FACE);
+        glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, ident.m);
+        glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, cam->vp.m);
+        glUniform1i(sh->u_use_tex, 0);
+        glUniform1i(sh->u_asphalt_mode, 0);
+        glUniform3f(sh->u_emissive, 0.15f, 0.45f, 0.95f);
+        glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+
+        glBindVertexArray(r->route_vao);
+        glBindBuffer(GL_ARRAY_BUFFER, r->route_vbo);
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(vcount * sizeof(ds_rvtx_t)), verts, GL_STREAM_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, (GLsizei)vcount);
+        glBindVertexArray(0);
+        glEnable(GL_CULL_FACE);
+        glDisable(GL_BLEND);
+        glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+    }
+    free(verts);
+}
+
+static void draw_instanced_vegetation(
+    const ds_renderer_t *r,
+    const ds_camera_t *cam,
+    const ds_sun_state_t *sun,
+    const ds_tile_manager_t *tiles,
+    const ds_mat4_t *light_vp,
+    float fog_density,
+    bool shadows_on,
+    float vegt_ratio
+) {
+    const ds_shaders_t *sh = &r->shaders;
+    glUseProgram(sh->inst_prog);
+    glUniformMatrix4fv(sh->inst_u_vp, 1, GL_FALSE, cam->vp.m);
+    glUniformMatrix4fv(sh->inst_u_light_vp, 1, GL_FALSE, light_vp->m);
+    glUniform3f(sh->inst_u_sun_dir, sun->direction.x, sun->direction.y, sun->direction.z);
+    glUniform3f(sh->inst_u_sun_color, sun->sun_color.x, sun->sun_color.y, sun->sun_color.z);
+    glUniform3f(sh->inst_u_ambient, sun->ambient_color.x, sun->ambient_color.y, sun->ambient_color.z);
+    glUniform3f(sh->inst_u_fog_color, sun->sky_horizon_color.x, sun->sky_horizon_color.y, sun->sky_horizon_color.z);
+    glUniform1f(sh->inst_u_fog_density, fog_density);
+    glUniform3f(sh->inst_u_cam_pos, cam->eye.x, cam->eye.y, cam->eye.z);
+    glUniform1i(sh->inst_u_shadows_on, shadows_on ? 1 : 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, r->shadow_tex);
+    glUniform1i(sh->inst_u_shadow_map, 1);
+
+    for (int k = 0; k < DS_VEGT_KIND_COUNT; ++k) {
+        const ds_vegt_proto_t *proto = &r->vegt_proto[k];
+        if (proto->vao == 0 || proto->index_count == 0) continue;
+        glBindVertexArray(proto->vao);
+
+        for (int si = 0; si < DS_TILE_CACHE_SLOTS; ++si) {
+            const ds_tile_slot_t *slot = &tiles->slots[si];
+            if (slot->state != DS_TILE_READY) continue;
+            GLsizei cnt = slot->gpu.vegt_count[k];
+            if (cnt <= 0 || slot->gpu.vegt_vbo[k] == 0) continue;
+
+            GLsizei draw_cnt = (GLsizei)((float)cnt * vegt_ratio);
+            if (draw_cnt < 1) draw_cnt = 1;
+            if (draw_cnt > cnt) draw_cnt = cnt;
+
+            ds_vec3_t off = ds_tile_mgr_slot_offset(tiles, slot);
+            glUniform3f(sh->inst_u_tile_off, off.x, off.y, off.z);
+
+            glBindBuffer(GL_ARRAY_BUFFER, slot->gpu.vegt_vbo[k]);
+            glEnableVertexAttribArray(4);
+            glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(ds_vegt_inst_t), (void *)offsetof(ds_vegt_inst_t, x));
+            glVertexAttribDivisor(4, 1);
+            glEnableVertexAttribArray(5);
+            glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, sizeof(ds_vegt_inst_t), (void *)offsetof(ds_vegt_inst_t, yaw));
+            glVertexAttribDivisor(5, 1);
+
+            glDrawElementsInstanced(GL_TRIANGLES, proto->index_count, GL_UNSIGNED_SHORT, nullptr, draw_cnt);
+        }
+    }
+    glBindVertexArray(0);
+}
+
+static ds_mat4_t render_shadow_pass(
     ds_renderer_t *r,
-    const ds_gl_ctx_t *gl,
+    const ds_sun_state_t *sun,
+    const ds_tile_manager_t *tiles,
+    const ds_vehicle_state_t *veh,
+    ds_vec3_t focus_pos,
+    int shadow_size
+) {
+    init_shadow_fbo(r, shadow_size);
+
+    ds_vec3_t ldir = ds_vec3_norm(sun->direction);
+    if (ldir.y < 0.18f) ldir = ds_vec3_norm((ds_vec3_t){ldir.x, 0.18f, ldir.z});
+    /* Snap shadow focus to 2m texel grid to avoid shadow swimming. */
+    ds_vec3_t center = {floorf(focus_pos.x * 0.5f) * 2.0f, focus_pos.y, floorf(focus_pos.z * 0.5f) * 2.0f};
+    ds_vec3_t eye = ds_vec3_add(center, ds_vec3_scale(ldir, 160.0f));
+    ds_mat4_t lview = ds_mat4_look_at(eye, center, (ds_vec3_t){0, 1, 0});
+    float extent = 105.0f;
+    ds_mat4_t lproj = ds_mat4_ortho(-extent, extent, -extent, extent, 10.0f, 340.0f);
+    ds_mat4_t light_vp = ds_mat4_mul(lproj, lview);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, r->shadow_fbo);
+    glViewport(0, 0, r->shadow_size, r->shadow_size);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_FRONT); /* Peter-panning reduction on shadow casters */
+
+    const ds_shaders_t *sh = &r->shaders;
+    glUseProgram(sh->shadow_prog);
+
+    if (tiles != nullptr) {
+        for (int si = 0; si < DS_TILE_CACHE_SLOTS; ++si) {
+            const ds_tile_slot_t *slot = &tiles->slots[si];
+            if (slot->state != DS_TILE_READY) continue;
+            ds_vec3_t off = ds_tile_mgr_slot_offset(tiles, slot);
+            if (fabsf(off.x - focus_pos.x) > 560.0f || fabsf(off.z - focus_pos.z) > 560.0f) continue;
+
+            ds_mat4_t mvp = ds_mat4_mul(light_vp, ds_mat4_translate(off));
+            glUniformMatrix4fv(sh->shadow_u_mvp, 1, GL_FALSE, mvp.m);
+
+            if (slot->gpu.bldg_walls.vert_count > 0) {
+                glBindVertexArray(slot->gpu.bldg_walls.vao);
+                glDrawArrays(GL_TRIANGLES, 0, slot->gpu.bldg_walls.vert_count);
+            }
+            if (slot->gpu.bldg_roofs.vert_count > 0) {
+                glBindVertexArray(slot->gpu.bldg_roofs.vao);
+                glDrawArrays(GL_TRIANGLES, 0, slot->gpu.bldg_roofs.vert_count);
+            }
+        }
+    }
+
+    if (veh != nullptr && r->vehicle_model.loaded) {
+        ds_mat4_t car_w = vehicle_world_matrix(veh);
+        for (size_t ni = 0; ni < r->vehicle_model.node_count; ++ni) {
+            const ds_glb_node_t *node = &r->vehicle_model.nodes[ni];
+            if (node->role == DS_NODE_COCKPIT_INTERIOR) continue;
+            ds_mat4_t mvp = ds_mat4_mul(light_vp, ds_mat4_mul(car_w, ds_mat4_translate(node->translation)));
+            glUniformMatrix4fv(sh->shadow_u_mvp, 1, GL_FALSE, mvp.m);
+            for (size_t pi = 0; pi < node->prim_count; ++pi) {
+                glBindVertexArray(node->prims[pi].vao);
+                glDrawElements(GL_TRIANGLES, node->prims[pi].index_count, GL_UNSIGNED_INT, nullptr);
+            }
+        }
+    }
+
+    /* Instanced trees casting shadows! */
+    if (tiles != nullptr) {
+        glUseProgram(sh->inst_shadow_prog);
+        glUniformMatrix4fv(sh->inst_shadow_u_vp, 1, GL_FALSE, light_vp.m);
+        for (int k = 0; k < DS_VEGT_KIND_COUNT; ++k) {
+            const ds_vegt_proto_t *proto = &r->vegt_proto[k];
+            if (proto->vao == 0 || proto->index_count == 0) continue;
+            glBindVertexArray(proto->vao);
+            for (int si = 0; si < DS_TILE_CACHE_SLOTS; ++si) {
+                const ds_tile_slot_t *slot = &tiles->slots[si];
+                if (slot->state != DS_TILE_READY || slot->gpu.vegt_count[k] <= 0) continue;
+                ds_vec3_t off = ds_tile_mgr_slot_offset(tiles, slot);
+                if (fabsf(off.x - focus_pos.x) > 560.0f || fabsf(off.z - focus_pos.z) > 560.0f) continue;
+                glUniform3f(sh->inst_shadow_u_tile_off, off.x, off.y, off.z);
+                glBindBuffer(GL_ARRAY_BUFFER, slot->gpu.vegt_vbo[k]);
+                glEnableVertexAttribArray(4);
+                glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(ds_vegt_inst_t), (void *)offsetof(ds_vegt_inst_t, x));
+                glVertexAttribDivisor(4, 1);
+                glEnableVertexAttribArray(5);
+                glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, sizeof(ds_vegt_inst_t), (void *)offsetof(ds_vegt_inst_t, yaw));
+                glVertexAttribDivisor(5, 1);
+                glDrawElementsInstanced(GL_TRIANGLES, proto->index_count, GL_UNSIGNED_SHORT, nullptr, slot->gpu.vegt_count[k]);
+            }
+        }
+    }
+
+    glCullFace(GL_BACK);
+    glBindVertexArray(0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return light_vp;
+}
+
+static void render_scene_pass(
+    const ds_renderer_t *r,
     const ds_camera_t *cam,
     const ds_sun_state_t *sun,
     const ds_tile_manager_t *tiles,
     const ds_country_profile_t *country,
+    const ds_settings_t *settings,
     const ds_vehicle_state_t *veh,
-    const ds_vehicle_def_t *vdef,
+    const ds_route_t *route,
+    const ds_mat4_t *light_vp,
     ds_camera_mode_t cam_mode,
     double sim_time_s,
-    bool show_hud
+    bool shadows_on,
+    bool is_mirror_pass
 ) {
-    if (r == nullptr || !r->initialized || gl == nullptr || cam == nullptr || sun == nullptr) return;
-    (void)vdef;
-
     glClearColor(sun->sky_horizon_color.x, sun->sky_horizon_color.y, sun->sky_horizon_color.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    /* 1. Sky dome + astronomical sun disc. */
     const ds_shaders_t *sh = &r->shaders;
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
@@ -267,19 +851,28 @@ void ds_renderer_draw_frame(
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
 
-    /* 2. Common world shader uniforms. */
+    ds_gfx_quality_t q = settings ? settings->gfx_quality : DS_GFX_MEDIUM;
+    float fog_density = (q == DS_GFX_LOW) ? 0.0028f : ((q == DS_GFX_HIGH) ? 0.00088f : 0.00145f);
+    float vegt_ratio = is_mirror_pass ? 0.45f : ((q == DS_GFX_LOW) ? 0.50f : ((q == DS_GFX_HIGH) ? 1.0f : 0.85f));
+    bool sat_on = settings && settings->satellite_layer;
+
     glUseProgram(sh->world_prog);
+    glUniformMatrix4fv(sh->u_light_vp, 1, GL_FALSE, light_vp->m);
     glUniform3f(sh->u_sun_dir, sun->direction.x, sun->direction.y, sun->direction.z);
     glUniform3f(sh->u_sun_color, sun->sun_color.x, sun->sun_color.y, sun->sun_color.z);
     glUniform3f(sh->u_ambient, sun->ambient_color.x, sun->ambient_color.y, sun->ambient_color.z);
     glUniform3f(sh->u_fog_color, sun->sky_horizon_color.x, sun->sky_horizon_color.y, sun->sky_horizon_color.z);
-    glUniform1f(sh->u_fog_density, 0.00145f);
+    glUniform1f(sh->u_fog_density, fog_density);
     glUniform3f(sh->u_cam_pos, cam->eye.x, cam->eye.y, cam->eye.z);
     glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
     glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
     glUniform1i(sh->u_use_tex, 0);
     glUniform1i(sh->u_alpha_cutout, 0);
     glUniform1i(sh->u_asphalt_mode, 0);
+    glUniform1i(sh->u_shadows_on, shadows_on ? 1 : 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, r->shadow_tex);
+    glUniform1i(sh->u_shadow_map, 1);
 
     float hl_strength = 0.0f;
     ds_vec3_t hl_pos = {0, 0, 0};
@@ -296,11 +889,13 @@ void ds_renderer_draw_frame(
     glUniform3f(sh->u_headlight_dir, hl_dir.x, hl_dir.y, hl_dir.z);
     glUniform1f(sh->u_headlight_strength, hl_strength);
 
-    /* 3. Summer grass ground plane tracking player XZ. */
+    /* Distant horizon skirt safely below DEM valleys. */
     {
-        ds_vec3_t gpos = veh ? (ds_vec3_t){veh->pos.x, -0.02f, veh->pos.z} : (ds_vec3_t){0, -0.02f, 0};
+        float gy = veh ? (veh->pos.y - 45.0f) : -45.0f;
+        ds_vec3_t gpos = veh ? (ds_vec3_t){veh->pos.x, gy, veh->pos.z} : (ds_vec3_t){0, gy, 0};
         ds_mat4_t model = ds_mat4_translate(gpos);
         ds_mat4_t mvp = ds_mat4_mul(cam->vp, model);
+        glUniform1i(sh->u_asphalt_mode, 2);
         glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, model.m);
         glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
         glBindVertexArray(r->ground_vao);
@@ -308,7 +903,6 @@ void ds_renderer_draw_frame(
         glBindVertexArray(0);
     }
 
-    /* 4. Streamed Baunatal .dsmt tiles. */
     if (tiles != nullptr) {
         for (int si = 0; si < DS_TILE_CACHE_SLOTS; ++si) {
             const ds_tile_slot_t *slot = &tiles->slots[si];
@@ -320,7 +914,23 @@ void ds_renderer_draw_frame(
             glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, model.m);
             glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
 
-            /* 4a. Procedural-grain asphalt roads */
+            /* 1. DEM Terrain mesh (DOP20 aerial orthophoto if enabled & ready, else Hessian meadow). */
+            if (slot->gpu.terrain.vert_count > 0) {
+                glUniform1i(sh->u_asphalt_mode, 2);
+                glUniform1i(sh->u_alpha_cutout, 0);
+                if (sat_on && slot->sat_tex != 0) {
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, slot->sat_tex);
+                    glUniform1i(sh->u_use_tex, 1);
+                    glUniform1i(sh->u_tex, 0);
+                } else {
+                    glUniform1i(sh->u_use_tex, 0);
+                }
+                glBindVertexArray(slot->gpu.terrain.vao);
+                glDrawArrays(GL_TRIANGLES, 0, slot->gpu.terrain.vert_count);
+            }
+
+            /* 2. PBR-style asphalt roads */
             if (slot->gpu.asphalt.vert_count > 0) {
                 glUniform1i(sh->u_asphalt_mode, 1);
                 glUniform1i(sh->u_use_tex, 0);
@@ -329,7 +939,7 @@ void ds_renderer_draw_frame(
                 glDrawArrays(GL_TRIANGLES, 0, slot->gpu.asphalt.vert_count);
             }
 
-            /* 4b. Curbs, sidewalks, German StVO markings, buildings, posts & signal housings */
+            /* 3. Rounded curbs, sidewalks, lane arrows, StVO markings, street lamps, Leitpfosten, guardrails */
             if (slot->gpu.solid.vert_count > 0) {
                 glUniform1i(sh->u_asphalt_mode, 0);
                 glUniform1i(sh->u_use_tex, 0);
@@ -338,7 +948,39 @@ void ds_renderer_draw_frame(
                 glDrawArrays(GL_TRIANGLES, 0, slot->gpu.solid.vert_count);
             }
 
-            /* 4c. Textured German StVO traffic sign faces */
+            /* 4. German architectural walls (facade_de.png) */
+            if (slot->gpu.bldg_walls.vert_count > 0) {
+                glUniform1i(sh->u_asphalt_mode, 0);
+                glUniform1i(sh->u_alpha_cutout, 0);
+                if (r->facade_tex != 0) {
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, r->facade_tex);
+                    glUniform1i(sh->u_use_tex, 1);
+                    glUniform1i(sh->u_tex, 0);
+                } else {
+                    glUniform1i(sh->u_use_tex, 0);
+                }
+                glBindVertexArray(slot->gpu.bldg_walls.vao);
+                glDrawArrays(GL_TRIANGLES, 0, slot->gpu.bldg_walls.vert_count);
+            }
+
+            /* 5. German pitched Satteldach/Walmdach roofs (roof_tiles_de.png) */
+            if (slot->gpu.bldg_roofs.vert_count > 0) {
+                glUniform1i(sh->u_asphalt_mode, 0);
+                glUniform1i(sh->u_alpha_cutout, 0);
+                if (r->roof_tex != 0) {
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, r->roof_tex);
+                    glUniform1i(sh->u_use_tex, 1);
+                    glUniform1i(sh->u_tex, 0);
+                } else {
+                    glUniform1i(sh->u_use_tex, 0);
+                }
+                glBindVertexArray(slot->gpu.bldg_roofs.vao);
+                glDrawArrays(GL_TRIANGLES, 0, slot->gpu.bldg_roofs.vert_count);
+            }
+
+            /* 6. Textured German StVO traffic signs */
             if (slot->gpu.signs.vert_count > 0 && r->signs_atlas_tex != 0) {
                 glUniform1i(sh->u_asphalt_mode, 0);
                 glUniform1i(sh->u_use_tex, 1);
@@ -350,20 +992,126 @@ void ds_renderer_draw_frame(
                 glDrawArrays(GL_TRIANGLES, 0, slot->gpu.signs.vert_count);
             }
 
-            /* 4d. Synchronized live traffic light lenses */
+            /* 7. Synchronized live StVO traffic light lenses */
             draw_traffic_light_lenses(r, cam, &slot->data, off, country, sim_time_s);
+
+            /* 8. Optional 3D POI beacons */
+            if (!is_mirror_pass && settings != nullptr && settings->poi_3d_markers) {
+                draw_poi_beacons(r, cam, &slot->data, off, settings->poi_filter_mask, sim_time_s);
+            }
         }
         glBindVertexArray(0);
     }
 
-    /* 5. Player 3D vehicle (.glb with spinning/steering wheels, lights & maureranton.com rear plate). */
-    if (veh != nullptr) {
-        draw_vehicle(r, cam, veh, cam_mode);
+    /* 9. Active 3D Route Advisor guidance ribbon */
+    if (!is_mirror_pass && tiles != nullptr && route != nullptr && route->active) {
+        draw_route_ribbon(r, cam, tiles, route);
     }
 
-    /* 6. Live WebGL2 road minimap HUD. */
-    if (show_hud && tiles != nullptr && veh != nullptr) {
-        ds_hud_draw_minimap(&r->hud, sh, tiles, veh, gl->width, gl->height, gl->dpr);
+    /* 10. Player 3D vehicle (skip in mirror pass to avoid self-occlusion) */
+    if (!is_mirror_pass && veh != nullptr) {
+        draw_vehicle(r, cam, veh, settings, cam_mode);
+    }
+
+    /* 11. GPU-instanced vegetation (thousands of trees & shrubs via glDrawElementsInstanced!) */
+    if (tiles != nullptr) {
+        draw_instanced_vegetation(r, cam, sun, tiles, light_vp, fog_density, shadows_on, vegt_ratio);
+    }
+}
+
+static void draw_virtual_mirrors_overlay(const ds_renderer_t *r, int fb_w, int fb_h) {
+    const ds_shaders_t *sh = &r->shaders;
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glUseProgram(sh->mirror_prog);
+    glBindVertexArray(sh->sky_vao); /* Attributeless vertex shader using gl_VertexID */
+
+    float aspect = (fb_h > 0) ? ((float)fb_w / (float)fb_h) : 1.77f;
+    float w_ndc = (aspect < 1.0f) ? 0.52f : 0.34f;
+    float h_ndc = w_ndc * (9.0f / 16.0f) * aspect;
+    if (h_ndc > 0.30f) {
+        h_ndc = 0.30f;
+        w_ndc = h_ndc * (16.0f / 9.0f) / aspect;
+    }
+    float y0 = 0.80f - h_ndc;
+
+    /* Left virtual mirror (top-left below HUD bar) */
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, r->mirror_tex_l);
+    glUniform1i(sh->mirror_u_tex, 0);
+    glUniform4f(sh->mirror_u_rect, -0.97f, y0, w_ndc, h_ndc);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+
+    /* Right virtual mirror (top-right, offset left of minimap when desktop) */
+    float rx0 = 0.97f - w_ndc - (aspect > 1.2f ? 0.28f : 0.0f);
+    glBindTexture(GL_TEXTURE_2D, r->mirror_tex_r);
+    glUniform4f(sh->mirror_u_rect, rx0, y0, w_ndc, h_ndc);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+
+    glBindVertexArray(0);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void ds_renderer_draw_frame(
+    ds_renderer_t *r,
+    const ds_gl_ctx_t *gl,
+    const ds_camera_t *cam,
+    const ds_sun_state_t *sun,
+    const ds_tile_manager_t *tiles,
+    const ds_country_profile_t *country,
+    const ds_settings_t *settings,
+    const ds_vehicle_state_t *veh,
+    const ds_vehicle_def_t *vdef,
+    const ds_route_t *route,
+    const ds_driven_trail_t *trail,
+    ds_camera_mode_t cam_mode,
+    double sim_time_s,
+    bool show_hud
+) {
+    if (r == nullptr || !r->initialized || gl == nullptr || cam == nullptr || sun == nullptr) return;
+
+    bool shadows_on = (settings == nullptr || settings->shadows_enabled) && sun->direction.y > 0.05f;
+    ds_mat4_t light_vp = ds_mat4_identity();
+    if (shadows_on) {
+        int sh_res = (settings && settings->gfx_quality == DS_GFX_HIGH) ? 2048 : 1024;
+        ds_vec3_t focus = (cam->photo_mode || veh == nullptr) ? cam->eye : veh->pos;
+        light_vp = render_shadow_pass(r, sun, tiles, veh, focus, sh_res);
+    }
+
+    /* Render Virtual Rear-View Mirrors (F2) into offscreen FBO before main pass. */
+    bool draw_mirrors = show_hud && settings != nullptr && settings->virtual_mirrors &&
+                        veh != nullptr && vdef != nullptr && !cam->photo_mode;
+    if (draw_mirrors) {
+        float m_aspect = (float)r->mirror_w / (float)r->mirror_h;
+        glBindFramebuffer(GL_FRAMEBUFFER, r->mirror_fbo);
+        glViewport(0, 0, r->mirror_w, r->mirror_h);
+
+        ds_camera_t mcam_l = {};
+        ds_camera_build_mirror(&mcam_l, veh, vdef, false, m_aspect, 240.0f);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->mirror_tex_l, 0);
+        render_scene_pass(r, &mcam_l, sun, tiles, country, settings, veh, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
+
+        ds_camera_t mcam_r = {};
+        ds_camera_build_mirror(&mcam_r, veh, vdef, true, m_aspect, 240.0f);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->mirror_tex_r, 0);
+        render_scene_pass(r, &mcam_r, sun, tiles, country, settings, veh, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+
+    /* Main 3D viewport pass. */
+    glViewport(0, 0, gl->width, gl->height);
+    render_scene_pass(r, cam, sun, tiles, country, settings, veh, route, &light_vp, cam_mode, sim_time_s, shadows_on, false);
+
+    /* Composite Virtual Rear-View Mirrors (F2). */
+    if (draw_mirrors) {
+        draw_virtual_mirrors_overlay(r, gl->width, gl->height);
+    }
+
+    /* Live WebGL2 road minimap HUD (hidden in Photo Mode for clean screenshots!). */
+    if (show_hud && !cam->photo_mode && tiles != nullptr && veh != nullptr) {
+        ds_hud_draw_minimap(&r->hud, &r->shaders, tiles, veh, route, trail, gl->width, gl->height, gl->dpr);
     }
 }
 
@@ -372,10 +1120,27 @@ void ds_renderer_destroy(ds_renderer_t *r) {
     ds_glb_destroy(&r->vehicle_model);
     ds_hud_destroy(&r->hud);
     if (r->signs_atlas_tex) glDeleteTextures(1, &r->signs_atlas_tex);
+    if (r->facade_tex) glDeleteTextures(1, &r->facade_tex);
+    if (r->roof_tex) glDeleteTextures(1, &r->roof_tex);
+    if (r->shadow_tex) glDeleteTextures(1, &r->shadow_tex);
+    if (r->shadow_fbo) glDeleteFramebuffers(1, &r->shadow_fbo);
+    if (r->mirror_tex_l) glDeleteTextures(1, &r->mirror_tex_l);
+    if (r->mirror_tex_r) glDeleteTextures(1, &r->mirror_tex_r);
+    if (r->mirror_depth_rbo) glDeleteRenderbuffers(1, &r->mirror_depth_rbo);
+    if (r->mirror_fbo) glDeleteFramebuffers(1, &r->mirror_fbo);
     if (r->ground_vao) glDeleteVertexArrays(1, &r->ground_vao);
     if (r->ground_vbo) glDeleteBuffers(1, &r->ground_vbo);
     if (r->quad_vao) glDeleteVertexArrays(1, &r->quad_vao);
     if (r->quad_vbo) glDeleteBuffers(1, &r->quad_vbo);
+    if (r->poi_vao) glDeleteVertexArrays(1, &r->poi_vao);
+    if (r->poi_vbo) glDeleteBuffers(1, &r->poi_vbo);
+    if (r->route_vao) glDeleteVertexArrays(1, &r->route_vao);
+    if (r->route_vbo) glDeleteBuffers(1, &r->route_vbo);
+    for (int k = 0; k < DS_VEGT_KIND_COUNT; ++k) {
+        if (r->vegt_proto[k].vao) glDeleteVertexArrays(1, &r->vegt_proto[k].vao);
+        if (r->vegt_proto[k].vbo) glDeleteBuffers(1, &r->vegt_proto[k].vbo);
+        if (r->vegt_proto[k].ebo) glDeleteBuffers(1, &r->vegt_proto[k].ebo);
+    }
     ds_shaders_destroy(&r->shaders);
     *r = (ds_renderer_t){};
 }

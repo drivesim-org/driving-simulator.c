@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* DriveSim 2: Your Streets — Async CORS .dsmt v1 tile streamer & LRU cache */
+/* DriveSim 2: Your Streets — Async CORS .dsmt v1 tile & DOP20 satellite orthophoto streamer */
 
 #include "map/tile_loader.h"
 
 #ifdef __EMSCRIPTEN__
 
+#include "render/glb_loader.h"
 #include <emscripten/fetch.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,7 +16,126 @@ typedef struct {
     ds_tile_manager_t *mgr;
     int slot_idx;
     ds_tile_id_t expected_id;
+    bool is_fallback;
 } ds_tile_fetch_ctx_t;
+
+static void destroy_slot_resources(ds_tile_slot_t *slot) {
+    ds_tile_free(&slot->data);
+    ds_tile_gpu_destroy(&slot->gpu);
+    if (slot->sat_tex != 0) {
+        glDeleteTextures(1, &slot->sat_tex);
+        slot->sat_tex = 0;
+    }
+    slot->sat_state = 0;
+}
+
+static void request_satellite(ds_tile_manager_t *mgr, int slot_idx, bool fallback);
+
+static void on_sat_loaded(emscripten_fetch_t *fetch) {
+    ds_tile_fetch_ctx_t *ctx = (ds_tile_fetch_ctx_t *)fetch->userData;
+    if (ctx != nullptr && ctx->mgr != nullptr && ctx->slot_idx >= 0 && ctx->slot_idx < DS_TILE_CACHE_SLOTS) {
+        ds_tile_slot_t *slot = &ctx->mgr->slots[ctx->slot_idx];
+        if (slot->state == DS_TILE_READY &&
+            slot->id.zoom == ctx->expected_id.zoom &&
+            slot->id.x == ctx->expected_id.x &&
+            slot->id.y == ctx->expected_id.y) {
+            if (fetch->numBytes > 512) {
+                GLuint tex = ds_gl_texture_from_png((const uint8_t *)fetch->data, (size_t)fetch->numBytes, false);
+                if (tex != 0) {
+                    if (slot->sat_tex != 0) glDeleteTextures(1, &slot->sat_tex);
+                    slot->sat_tex = tex;
+                    slot->sat_state = 2;
+                } else if (!ctx->is_fallback) {
+                    request_satellite(ctx->mgr, ctx->slot_idx, true);
+                } else {
+                    slot->sat_state = 3;
+                }
+            } else if (!ctx->is_fallback) {
+                request_satellite(ctx->mgr, ctx->slot_idx, true);
+            } else {
+                slot->sat_state = 3;
+            }
+        }
+    }
+    free(ctx);
+    emscripten_fetch_close(fetch);
+}
+
+static void on_sat_failed(emscripten_fetch_t *fetch) {
+    ds_tile_fetch_ctx_t *ctx = (ds_tile_fetch_ctx_t *)fetch->userData;
+    if (ctx != nullptr && ctx->mgr != nullptr && ctx->slot_idx >= 0 && ctx->slot_idx < DS_TILE_CACHE_SLOTS) {
+        ds_tile_slot_t *slot = &ctx->mgr->slots[ctx->slot_idx];
+        if (slot->state == DS_TILE_READY &&
+            slot->id.x == ctx->expected_id.x &&
+            slot->id.y == ctx->expected_id.y) {
+            if (!ctx->is_fallback) {
+                request_satellite(ctx->mgr, ctx->slot_idx, true);
+            } else {
+                slot->sat_state = 3;
+            }
+        }
+    }
+    free(ctx);
+    emscripten_fetch_close(fetch);
+}
+
+/* Convert WGS84 lat/lon to Web Mercator EPSG:3857 meters for Hesse DOP20 WMS GetMap. */
+static void wgs84_to_mercator(double lat, double lon, double *out_x, double *out_y) {
+    *out_x = lon * 20037508.342789244 / 180.0;
+    double rad = lat * DS_DEG2RAD;
+    *out_y = log(tan(DS_PI * 0.25 + rad * 0.5)) * 6378137.0;
+}
+
+static void request_satellite(ds_tile_manager_t *mgr, int slot_idx, bool fallback) {
+    ds_tile_slot_t *slot = &mgr->slots[slot_idx];
+    if (slot->state != DS_TILE_READY) return;
+    slot->sat_state = 1;
+
+    ds_tile_fetch_ctx_t *ctx = malloc(sizeof(ds_tile_fetch_ctx_t));
+    if (ctx == nullptr) {
+        slot->sat_state = 0;
+        return;
+    }
+    ctx->mgr = mgr;
+    ctx->slot_idx = slot_idx;
+    ctx->expected_id = slot->id;
+    ctx->is_fallback = fallback;
+
+    ds_geo_bounds_t b = ds_tile_bounds(slot->id);
+    bool in_hesse = (b.min_lat >= 49.3 && b.max_lat <= 51.7 && b.min_lon >= 7.7 && b.max_lon <= 10.3);
+
+    char url[512];
+    if (!fallback && in_hesse) {
+        /* Open Hesse Geodatenservice DOP20 aerial orthophoto (CORS enabled, crisp 20cm/px). */
+        double minx = 0, miny = 0, maxx = 0, maxy = 0;
+        wgs84_to_mercator(b.min_lat, b.min_lon, &minx, &miny);
+        wgs84_to_mercator(b.max_lat, b.max_lon, &maxx, &maxy);
+        snprintf(
+            url, sizeof(url),
+            "https://www.gds-srv.hessen.de/cgi-bin/lika-services/ogc-free-images.ows"
+            "?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=he_dop_rgb&STYLES="
+            "&CRS=EPSG:3857&BBOX=%.2f,%.2f,%.2f,%.2f&WIDTH=512&HEIGHT=512&FORMAT=image/jpeg",
+            minx, miny, maxx, maxy
+        );
+    } else {
+        /* Global open fallback: Esri World Imagery Slippy tile (CORS enabled). */
+        ctx->is_fallback = true;
+        snprintf(
+            url, sizeof(url),
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/%u/%u/%u",
+            (unsigned)slot->id.zoom, slot->id.y, slot->id.x
+        );
+    }
+
+    emscripten_fetch_attr_t attr;
+    emscripten_fetch_attr_init(&attr);
+    strcpy(attr.requestMethod, "GET");
+    attr.attributes = EMSCRIPTEN_FETCH_LOAD_TO_MEMORY;
+    attr.onsuccess = on_sat_loaded;
+    attr.onerror = on_sat_failed;
+    attr.userData = ctx;
+    emscripten_fetch(&attr, url);
+}
 
 static void on_tile_loaded(emscripten_fetch_t *fetch) {
     ds_tile_fetch_ctx_t *ctx = (ds_tile_fetch_ctx_t *)fetch->userData;
@@ -27,13 +148,15 @@ static void on_tile_loaded(emscripten_fetch_t *fetch) {
             ds_tile_data_t parsed = {};
             if (fetch->numBytes >= DSMT_HEADER_SIZE &&
                 ds_tile_parse((const uint8_t *)fetch->data, (size_t)fetch->numBytes, &parsed) == DS_OK) {
-                ds_tile_free(&slot->data);
-                ds_tile_gpu_destroy(&slot->gpu);
+                destroy_slot_resources(slot);
                 slot->data = parsed;
                 ds_tile_gpu_build(&slot->data, ctx->mgr->country, &slot->gpu);
                 slot->state = DS_TILE_READY;
                 ctx->mgr->loaded_count++;
                 ctx->mgr->newly_loaded_flag = true;
+                if (ctx->mgr->satellite_enabled) {
+                    request_satellite(ctx->mgr, ctx->slot_idx, false);
+                }
             } else {
                 slot->state = DS_TILE_MISSING;
             }
@@ -73,11 +196,31 @@ void ds_tile_mgr_init(
     }
     mgr->world_origin = ds_geo_origin_make(initial_origin);
     mgr->country = country;
+    mgr->tile_radius = 1;
 }
 
 void ds_tile_mgr_set_origin(ds_tile_manager_t *mgr, ds_latlon_t new_origin) {
     if (mgr == nullptr) return;
     mgr->world_origin = ds_geo_origin_make(new_origin);
+}
+
+void ds_tile_mgr_set_satellite(ds_tile_manager_t *mgr, bool enabled) {
+    if (mgr == nullptr) return;
+    mgr->satellite_enabled = enabled;
+    if (enabled) {
+        for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
+            if (mgr->slots[i].state == DS_TILE_READY && mgr->slots[i].sat_state == 0) {
+                request_satellite(mgr, i, false);
+            }
+        }
+    }
+}
+
+void ds_tile_mgr_set_radius(ds_tile_manager_t *mgr, int radius) {
+    if (mgr == nullptr) return;
+    if (radius < 1) radius = 1;
+    if (radius > 2) radius = 2;
+    mgr->tile_radius = radius;
 }
 
 static int find_slot(const ds_tile_manager_t *mgr, ds_tile_id_t id) {
@@ -96,7 +239,6 @@ static int alloc_slot(ds_tile_manager_t *mgr) {
     for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
         if (mgr->slots[i].state == DS_TILE_EMPTY) return i;
     }
-    /* Evict least-recently-used non-loading slot. */
     int victim = -1;
     uint32_t oldest = UINT32_MAX;
     for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
@@ -106,8 +248,7 @@ static int alloc_slot(ds_tile_manager_t *mgr) {
         }
     }
     if (victim >= 0) {
-        ds_tile_free(&mgr->slots[victim].data);
-        ds_tile_gpu_destroy(&mgr->slots[victim].gpu);
+        destroy_slot_resources(&mgr->slots[victim]);
         mgr->slots[victim].state = DS_TILE_EMPTY;
     }
     return victim;
@@ -117,6 +258,9 @@ static void request_tile(ds_tile_manager_t *mgr, ds_tile_id_t id) {
     int idx = find_slot(mgr, id);
     if (idx >= 0) {
         mgr->slots[idx].last_used_frame = mgr->frame_counter;
+        if (mgr->satellite_enabled && mgr->slots[idx].state == DS_TILE_READY && mgr->slots[idx].sat_state == 0) {
+            request_satellite(mgr, idx, false);
+        }
         return;
     }
 
@@ -136,6 +280,7 @@ static void request_tile(ds_tile_manager_t *mgr, ds_tile_id_t id) {
     ctx->mgr = mgr;
     ctx->slot_idx = idx;
     ctx->expected_id = id;
+    ctx->is_fallback = false;
 
     char url[320];
     snprintf(url, sizeof(url), "%s/tiles/%u/%u/%u.dsmt", mgr->base_url, (unsigned)id.zoom, id.x, id.y);
@@ -157,9 +302,12 @@ void ds_tile_mgr_update(ds_tile_manager_t *mgr, ds_vec3_t player_local_pos) {
     ds_latlon_t cur = ds_local_to_geo(&mgr->world_origin, player_local_pos);
     ds_tile_id_t center = ds_geo_to_tile(cur, DS_DEFAULT_TILE_ZOOM);
 
-    /* Keep a 3x3 ring of ~766m tiles (~2.3km x 2.3km) streamed smoothly around the player. */
-    for (int dy = -1; dy <= 1; ++dy) {
-        for (int dx = -1; dx <= 1; ++dx) {
+    int rad = mgr->tile_radius;
+    if (rad < 1) rad = 1;
+    if (rad > 2) rad = 2;
+
+    for (int dy = -rad; dy <= rad; ++dy) {
+        for (int dx = -rad; dx <= rad; ++dx) {
             ds_tile_id_t tid = {
                 .zoom = center.zoom,
                 .x = (uint32_t)((int)center.x + dx),
@@ -176,6 +324,31 @@ ds_vec3_t ds_tile_mgr_slot_offset(const ds_tile_manager_t *mgr, const ds_tile_sl
     return ds_geo_to_local(&mgr->world_origin, tile_origin, 0.0f);
 }
 
+float ds_tile_mgr_sample_ground(
+    const ds_tile_manager_t *mgr,
+    ds_vec3_t world_pos,
+    float *out_dh_dx,
+    float *out_dh_dz
+) {
+    if (out_dh_dx) *out_dh_dx = 0.0f;
+    if (out_dh_dz) *out_dh_dz = 0.0f;
+    if (mgr == nullptr) return 0.0f;
+
+    /* Find the loaded tile whose local bounds contain world_pos. */
+    for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
+        const ds_tile_slot_t *slot = &mgr->slots[i];
+        if (slot->state != DS_TILE_READY) continue;
+        ds_vec3_t off = ds_tile_mgr_slot_offset(mgr, slot);
+        float lx = world_pos.x - off.x;
+        float lz = world_pos.z - off.z;
+        if (lx >= slot->data.header.min_x && lx <= slot->data.header.max_x &&
+            lz >= slot->data.header.min_z && lz <= slot->data.header.max_z) {
+            return ds_tile_sample_elev(&slot->data, lx, lz, out_dh_dx, out_dh_dz);
+        }
+    }
+    return 0.0f;
+}
+
 bool ds_tile_mgr_has_tile_at(const ds_tile_manager_t *mgr, ds_latlon_t ll, bool *out_missing) {
     if (out_missing) *out_missing = false;
     if (mgr == nullptr) return false;
@@ -190,8 +363,7 @@ bool ds_tile_mgr_has_tile_at(const ds_tile_manager_t *mgr, ds_latlon_t ll, bool 
 void ds_tile_mgr_destroy(ds_tile_manager_t *mgr) {
     if (mgr == nullptr) return;
     for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
-        ds_tile_free(&mgr->slots[i].data);
-        ds_tile_gpu_destroy(&mgr->slots[i].gpu);
+        destroy_slot_resources(&mgr->slots[i]);
         mgr->slots[i].state = DS_TILE_EMPTY;
     }
 }

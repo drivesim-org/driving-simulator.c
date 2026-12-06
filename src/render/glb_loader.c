@@ -61,6 +61,7 @@ static ds_glb_node_role_t classify_node(const char *name) {
     if (strcmp(name, "blinker_rl") == 0) return DS_NODE_BLINKER_RL;
     if (strcmp(name, "blinker_rr") == 0) return DS_NODE_BLINKER_RR;
     if (strcmp(name, "steering_wheel") == 0) return DS_NODE_STEERING_WHEEL;
+    if (strcmp(name, "cockpit_interior") == 0) return DS_NODE_COCKPIT_INTERIOR;
     return DS_NODE_STATIC;
 }
 

@@ -53,6 +53,14 @@ EMSCRIPTEN_KEEPALIVE const char *ds_get_hud_json(void) {
     return ds_app_build_hud_json(&g_app);
 }
 
+EMSCRIPTEN_KEEPALIVE const char *ds_get_route_json(void) {
+    return ds_app_build_route_json(&g_app);
+}
+
+EMSCRIPTEN_KEEPALIVE const char *ds_get_trail_json(void) {
+    return ds_app_build_trail_json(&g_app);
+}
+
 EMSCRIPTEN_KEEPALIVE const char *ds_get_settings_json(void) {
     ds_settings_to_json(&g_app.settings, g_app.settings_json, sizeof(g_app.settings_json));
     return g_app.settings_json;
@@ -61,13 +69,12 @@ EMSCRIPTEN_KEEPALIVE const char *ds_get_settings_json(void) {
 EMSCRIPTEN_KEEPALIVE void ds_load_settings_json(const char *json) {
     if (json == nullptr) return;
     ds_settings_from_json(&g_app.settings, json, strlen(json));
+    ds_app_apply_settings(&g_app);
     ds_app_select_vehicle(&g_app, g_app.settings.selected_vehicle);
 }
 
 EMSCRIPTEN_KEEPALIVE void ds_set_time_mode(int mode) {
-    if (mode >= 0 && mode <= DS_TIME_MANUAL_SLIDER) {
-        g_app.settings.time_mode = (ds_time_mode_t)mode;
-    }
+    if (mode >= 0 && mode <= DS_TIME_MANUAL_SLIDER) g_app.settings.time_mode = (ds_time_mode_t)mode;
 }
 
 EMSCRIPTEN_KEEPALIVE void ds_set_manual_hour(float hour) {
@@ -81,6 +88,7 @@ EMSCRIPTEN_KEEPALIVE void ds_set_audio_enabled(int enabled) {
 EMSCRIPTEN_KEEPALIVE void ds_set_camera_mode(int mode) {
     if (mode >= 0 && mode < DS_CAM_COUNT) {
         g_app.settings.camera_mode = (ds_camera_mode_t)mode;
+        ds_camera_reset_look(&g_app.camera);
     }
 }
 
@@ -116,6 +124,14 @@ EMSCRIPTEN_KEEPALIVE void ds_input_analog(float throttle, float brake, float ste
     g_app.input.horn = (horn != 0);
 }
 
+EMSCRIPTEN_KEEPALIVE void ds_input_analog_v2(float throttle, float brake, float clutch, float steer, int horn) {
+    g_app.input.throttle = throttle;
+    g_app.input.brake = brake;
+    g_app.input.clutch = clutch;
+    g_app.input.steer = steer;
+    g_app.input.horn = (horn != 0);
+}
+
 EMSCRIPTEN_KEEPALIVE void ds_action_handbrake(void) { ds_vehicle_toggle_handbrake(&g_app.vehicle); }
 EMSCRIPTEN_KEEPALIVE void ds_action_blinker_left(void) { ds_vehicle_lights_toggle_left(&g_app.vehicle.lights); }
 EMSCRIPTEN_KEEPALIVE void ds_action_blinker_right(void) { ds_vehicle_lights_toggle_right(&g_app.vehicle.lights); }
@@ -126,6 +142,88 @@ EMSCRIPTEN_KEEPALIVE void ds_action_cruise(void) { ds_vehicle_toggle_cruise(&g_a
 EMSCRIPTEN_KEEPALIVE void ds_action_cruise_adj(float delta) { ds_vehicle_adjust_cruise(&g_app.vehicle, delta); }
 EMSCRIPTEN_KEEPALIVE void ds_action_cycle_camera(void) {
     g_app.settings.camera_mode = (ds_camera_mode_t)((g_app.settings.camera_mode + 1U) % DS_CAM_COUNT);
+    ds_camera_reset_look(&g_app.camera);
+}
+
+/* v0.2.0 Manual transmission & driving settings */
+EMSCRIPTEN_KEEPALIVE void ds_action_shift_up(void) { ds_vehicle_shift_up(&g_app.vehicle); }
+EMSCRIPTEN_KEEPALIVE void ds_action_shift_down(void) { ds_vehicle_shift_down(&g_app.vehicle); }
+EMSCRIPTEN_KEEPALIVE void ds_action_set_gear(int gear) { ds_vehicle_set_manual_gear(&g_app.vehicle, (int8_t)gear); }
+EMSCRIPTEN_KEEPALIVE void ds_action_restart_engine(void) { ds_vehicle_restart_engine(&g_app.vehicle); }
+
+EMSCRIPTEN_KEEPALIVE void ds_set_transmission(int mode) {
+    if (mode >= 0 && mode <= DS_TRANS_MANUAL) {
+        g_app.settings.transmission = (ds_transmission_t)mode;
+        ds_app_apply_settings(&g_app);
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE void ds_set_engine_power(int pct) {
+    if (pct < 50) pct = 50;
+    if (pct > 200) pct = 200;
+    g_app.settings.engine_power_pct = (uint16_t)pct;
+    ds_app_apply_settings(&g_app);
+}
+
+EMSCRIPTEN_KEEPALIVE void ds_set_gfx_quality(int q) {
+    if (q >= 0 && q <= DS_GFX_HIGH) {
+        g_app.settings.gfx_quality = (ds_gfx_quality_t)q;
+        ds_app_apply_settings(&g_app);
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE void ds_set_shadows(int on) { g_app.settings.shadows_enabled = (on != 0); }
+EMSCRIPTEN_KEEPALIVE void ds_set_antialias(int on) { g_app.settings.antialias_enabled = (on != 0); }
+EMSCRIPTEN_KEEPALIVE void ds_set_satellite(int on) {
+    g_app.settings.satellite_layer = (on != 0);
+    ds_app_apply_settings(&g_app);
+}
+EMSCRIPTEN_KEEPALIVE void ds_set_virtual_mirrors(int on) { g_app.settings.virtual_mirrors = (on != 0); }
+EMSCRIPTEN_KEEPALIVE void ds_action_toggle_mirrors(void) {
+    g_app.settings.virtual_mirrors = !g_app.settings.virtual_mirrors;
+}
+EMSCRIPTEN_KEEPALIVE void ds_set_smart_look(int on) { g_app.settings.smart_cockpit_look = (on != 0); }
+EMSCRIPTEN_KEEPALIVE void ds_set_cockpit_opacity(float alpha) {
+    g_app.settings.cockpit_opacity = ds_clampf(alpha, 0.25f, 1.0f);
+}
+EMSCRIPTEN_KEEPALIVE void ds_set_seat_fov(float x, float y, float z, float fov) {
+    g_app.settings.seat_x = ds_clampf(x, -0.25f, 0.25f);
+    g_app.settings.seat_y = ds_clampf(y, -0.20f, 0.25f);
+    g_app.settings.seat_z = ds_clampf(z, -0.30f, 0.30f);
+    g_app.settings.cockpit_fov = ds_clampf(fov, 50.0f, 90.0f);
+}
+EMSCRIPTEN_KEEPALIVE void ds_set_poi_mask(int mask) { g_app.settings.poi_filter_mask = (uint16_t)(mask & 0x1FF); }
+EMSCRIPTEN_KEEPALIVE void ds_set_poi_3d(int on) { g_app.settings.poi_3d_markers = (on != 0); }
+EMSCRIPTEN_KEEPALIVE void ds_set_voice_guidance(int on) { g_app.settings.voice_guidance = (on != 0); }
+
+/* v0.2.0 Camera look, Schulterblick & Photo Mode (F) */
+EMSCRIPTEN_KEEPALIVE void ds_cam_free_look(float dyaw, float dpitch) {
+    ds_camera_add_free_look(&g_app.camera, dyaw, dpitch);
+}
+EMSCRIPTEN_KEEPALIVE void ds_cam_reset_look(void) { ds_camera_reset_look(&g_app.camera); }
+EMSCRIPTEN_KEEPALIVE void ds_cam_shoulder(int dir) { ds_camera_set_shoulder(&g_app.camera, (int8_t)dir); }
+EMSCRIPTEN_KEEPALIVE void ds_action_toggle_photo(void) {
+    ds_camera_set_photo_mode(&g_app.camera, !g_app.camera.photo_mode, &g_app.vehicle);
+}
+EMSCRIPTEN_KEEPALIVE void ds_photo_move(float fwd, float right, float up, int fast) {
+    g_app.photo_fwd = fwd;
+    g_app.photo_right = right;
+    g_app.photo_up = up;
+    g_app.photo_fast = (fast != 0);
+}
+
+/* v0.2.0 Teleport & Route Advisor A->B */
+EMSCRIPTEN_KEEPALIVE void ds_teleport_geo(double lat, double lon) {
+    ds_app_teleport_geo(&g_app, lat, lon);
+}
+EMSCRIPTEN_KEEPALIVE int ds_teleport_screen(float ndc_x, float ndc_y) {
+    return ds_app_teleport_screen(&g_app, ndc_x, ndc_y) ? 1 : 0;
+}
+EMSCRIPTEN_KEEPALIVE int ds_route_to(double lat, double lon, const char *label) {
+    return ds_app_route_to(&g_app, lat, lon, label) ? 1 : 0;
+}
+EMSCRIPTEN_KEEPALIVE void ds_route_clear(void) {
+    ds_app_route_clear(&g_app);
 }
 
 int main(void) {
@@ -133,7 +231,7 @@ int main(void) {
         fprintf(stderr, "[DriveSim] Initialization failed.\n");
         return 1;
     }
-    printf("[DriveSim %s] Ready on Baunatal real OSM tiles.\n", DS_VERSION_STR);
+    printf("[DriveSim %s] Ready on Baunatal-Kassel OSM+DEM tiles.\n", DS_VERSION_STR);
     emscripten_set_main_loop(ds_main_loop, 0, true);
     return 0;
 }

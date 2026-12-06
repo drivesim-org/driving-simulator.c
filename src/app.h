@@ -9,6 +9,7 @@
 #include "core/sun.h"
 #include "core/types.h"
 #include "i18n/i18n.h"
+#include "map/router.h"
 #include "rules/country_profile.h"
 #include "rules/license_cat.h"
 #include "vehicle/vehicle_def.h"
@@ -43,16 +44,28 @@ typedef struct {
     ds_vehicle_state_t vehicle;
     ds_vehicle_input_t input;
 
+    /* Pure C23 A* road routing graph, active Route Advisor & driven trail */
+    ds_routing_graph_t routing_graph;
+    ds_route_t route;
+    ds_driven_trail_t trail;
+
+    /* Photo Mode (F) input velocities */
+    float photo_fwd;
+    float photo_right;
+    float photo_up;
+    bool photo_fast;
+
     double last_time_s;
     double sim_time_s;
     float preview_angle;
 
-    /* GPS / Snap-to-Road state */
+    /* GPS / Snap-to-Road / Teleports */
     bool pending_snap;
     bool snapped_once;
     ds_latlon_t target_spawn;
     char current_street[64];
-    int notice_str_id; /* 0 = none, else ds_str_id_t */
+    uint16_t current_speed_limit_kmh;
+    int notice_str_id;
     float notice_timer;
     bool pending_click_audio;
 
@@ -60,16 +73,25 @@ typedef struct {
     char hud_json[1536];
     char settings_json[1024];
     char categories_json[1536];
+    char route_json[32768];
+    char trail_json[16384];
 } ds_app_t;
 
 ds_result_t ds_app_init(ds_app_t *app);
 void ds_app_frame(ds_app_t *app);
+void ds_app_apply_settings(ds_app_t *app);
 void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id);
 void ds_app_start_driving(ds_app_t *app);
 void ds_app_on_gps_position(ds_app_t *app, double lat, double lon);
 void ds_app_on_gps_fallback(ds_app_t *app);
+void ds_app_teleport_geo(ds_app_t *app, double lat, double lon);
+bool ds_app_teleport_screen(ds_app_t *app, float ndc_x, float ndc_y);
+bool ds_app_route_to(ds_app_t *app, double lat, double lon, const char *label);
+void ds_app_route_clear(ds_app_t *app);
 const char *ds_app_build_hud_json(ds_app_t *app);
 const char *ds_app_build_categories_json(ds_app_t *app);
+const char *ds_app_build_route_json(ds_app_t *app);
+const char *ds_app_build_trail_json(ds_app_t *app);
 
 #endif /* __EMSCRIPTEN__ */
 

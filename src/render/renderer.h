@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* DriveSim 2: Your Streets — Full 3D WebGL2 scene renderer */
+/* DriveSim 2: Your Streets — Full 3D WebGL2 scene renderer (shadows, instanced trees, mirrors, route ribbon, 3D POIs) */
 
 #ifndef DRIVESIM_RENDER_RENDERER_H
 #define DRIVESIM_RENDER_RENDERER_H
 
+#include "core/settings.h"
 #include "core/sun.h"
 #include "core/types.h"
+#include "map/router.h"
 #include "map/tile_loader.h"
 #include "render/camera.h"
 #include "render/glb_loader.h"
@@ -20,6 +22,13 @@
 #include <GLES3/gl3.h>
 
 typedef struct {
+    GLuint vao;
+    GLuint vbo;
+    GLuint ebo;
+    GLsizei index_count;
+} ds_vegt_proto_t;
+
+typedef struct {
     ds_shaders_t shaders;
     ds_hud_renderer_t hud;
 
@@ -28,15 +37,42 @@ typedef struct {
     GLuint ground_vbo;
     GLuint quad_vao;
     GLuint quad_vbo;
+    GLuint poi_vao;
+    GLuint poi_vbo;
+    GLsizei poi_vert_count;
+
+    /* Dynamic 3D route ribbon VBO */
+    GLuint route_vao;
+    GLuint route_vbo;
+
+    /* 4 lightweight GPU-instanced vegetation models (broadleaf, conifer, shrub, street tree) */
+    ds_vegt_proto_t vegt_proto[DS_VEGT_KIND_COUNT];
+
+    /* Directional sun shadow map FBO */
+    GLuint shadow_fbo;
+    GLuint shadow_tex;
+    int shadow_size;
+
+    /* Offscreen Virtual Rear-View Mirror FBO (F2) */
+    GLuint mirror_fbo;
+    GLuint mirror_tex_l;
+    GLuint mirror_tex_r;
+    GLuint mirror_depth_rbo;
+    int mirror_w;
+    int mirror_h;
 
     /* Loaded textures and models */
     GLuint signs_atlas_tex;
+    GLuint facade_tex;
+    GLuint roof_tex;
     ds_glb_model_t vehicle_model;
     bool initialized;
 } ds_renderer_t;
 
 ds_result_t ds_renderer_init(ds_renderer_t *r);
 void ds_renderer_set_signs_atlas(ds_renderer_t *r, const uint8_t *png_bytes, size_t len);
+void ds_renderer_set_facade_tex(ds_renderer_t *r, const uint8_t *png_bytes, size_t len);
+void ds_renderer_set_roof_tex(ds_renderer_t *r, const uint8_t *png_bytes, size_t len);
 ds_result_t ds_renderer_set_vehicle_glb(ds_renderer_t *r, const uint8_t *glb_bytes, size_t len);
 
 void ds_renderer_draw_frame(
@@ -46,8 +82,11 @@ void ds_renderer_draw_frame(
     const ds_sun_state_t *sun,
     const ds_tile_manager_t *tiles,
     const ds_country_profile_t *country,
+    const ds_settings_t *settings,
     const ds_vehicle_state_t *veh,
     const ds_vehicle_def_t *vdef,
+    const ds_route_t *route,
+    const ds_driven_trail_t *trail,
     ds_camera_mode_t cam_mode,
     double sim_time_s,
     bool show_hud

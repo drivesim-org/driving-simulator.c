@@ -16,12 +16,12 @@
 
 static const char *const DS_TILES_BASE_URL = "https://drivesim-org.github.io/driving-simulator.c";
 
-/* Baunatal built map bounding box (matches Map Builder manifest). */
-static const ds_geo_bounds_t DS_BAUNATAL_BOUNDS = {
-    .min_lat = 51.238,
-    .max_lat = 51.278,
-    .min_lon = 9.392,
-    .max_lon = 9.448,
+/* Expanded Baunatal <-> Kassel (Hesse) built map bounding box (matches Map Builder manifest). */
+static const ds_geo_bounds_t DS_COVERAGE_BOUNDS = {
+    .min_lat = 51.235,
+    .max_lat = 51.335,
+    .min_lon = 9.380,
+    .max_lon = 9.530,
 };
 
 static void on_profile_fetched(emscripten_fetch_t *fetch) {
@@ -36,6 +36,30 @@ static void on_signs_atlas_fetched(emscripten_fetch_t *fetch) {
     ds_app_t *app = (ds_app_t *)fetch->userData;
     if (app != nullptr && fetch->numBytes > 0) {
         ds_renderer_set_signs_atlas(&app->renderer, (const uint8_t *)fetch->data, (size_t)fetch->numBytes);
+    }
+    emscripten_fetch_close(fetch);
+}
+
+static void on_facade_tex_fetched(emscripten_fetch_t *fetch) {
+    ds_app_t *app = (ds_app_t *)fetch->userData;
+    if (app != nullptr && fetch->numBytes > 0) {
+        ds_renderer_set_facade_tex(&app->renderer, (const uint8_t *)fetch->data, (size_t)fetch->numBytes);
+    }
+    emscripten_fetch_close(fetch);
+}
+
+static void on_roof_tex_fetched(emscripten_fetch_t *fetch) {
+    ds_app_t *app = (ds_app_t *)fetch->userData;
+    if (app != nullptr && fetch->numBytes > 0) {
+        ds_renderer_set_roof_tex(&app->renderer, (const uint8_t *)fetch->data, (size_t)fetch->numBytes);
+    }
+    emscripten_fetch_close(fetch);
+}
+
+static void on_routing_graph_fetched(emscripten_fetch_t *fetch) {
+    ds_app_t *app = (ds_app_t *)fetch->userData;
+    if (app != nullptr && fetch->numBytes > 20) {
+        ds_rg_parse((const uint8_t *)fetch->data, (size_t)fetch->numBytes, &app->routing_graph);
     }
     emscripten_fetch_close(fetch);
 }
@@ -81,10 +105,12 @@ static void try_snap_to_road(ds_app_t *app) {
     }
 
     if (best.found) {
-        app->vehicle.pos = best.pos;
+        float gy = ds_tile_mgr_sample_ground(&app->tiles, best.pos, nullptr, nullptr);
+        app->vehicle.pos = (ds_vec3_t){best.pos.x, gy + 0.14f, best.pos.z};
         app->vehicle.yaw_rad = best.yaw_rad;
         app->vehicle.speed_mps = 0.0f;
         app->vehicle.steer_angle_rad = 0.0f;
+        app->current_speed_limit_kmh = best.speed_limit_kmh > 0U ? best.speed_limit_kmh : 50U;
         ds_camera_reset(&app->camera, &app->vehicle);
         if (best.street_name[0] != '\0') {
             memcpy(app->current_street, best.street_name, sizeof(app->current_street));
@@ -92,6 +118,14 @@ static void try_snap_to_road(ds_app_t *app) {
         app->pending_snap = false;
         app->snapped_once = true;
     }
+}
+
+void ds_app_apply_settings(ds_app_t *app) {
+    if (app == nullptr) return;
+    ds_vehicle_set_transmission(&app->vehicle, app->settings.transmission);
+    app->vehicle.power_scale = (float)app->settings.engine_power_pct / 100.0f;
+    ds_tile_mgr_set_satellite(&app->tiles, app->settings.satellite_layer);
+    ds_tile_mgr_set_radius(&app->tiles, app->settings.gfx_quality == DS_GFX_HIGH ? 2 : 1);
 }
 
 void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
@@ -113,19 +147,77 @@ void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
     fetch_asset(glb_url, on_vehicle_glb_fetched, app);
 }
 
+void ds_app_teleport_geo(ds_app_t *app, double lat, double lon) {
+    if (app == nullptr) return;
+    ds_latlon_t ll = {lat, lon};
+    app->target_spawn = ll;
+    ds_tile_mgr_set_origin(&app->tiles, ll);
+    float gy = ds_tile_mgr_sample_ground(&app->tiles, (ds_vec3_t){0, 0, 0}, nullptr, nullptr);
+    ds_vehicle_state_init(&app->vehicle, (ds_vec3_t){0.0f, gy + 0.14f, 0.0f}, 0.0f);
+    ds_app_apply_settings(app);
+    app->camera.photo_mode = false;
+    app->pending_snap = true;
+    app->snapped_once = false;
+    ds_tile_mgr_update(&app->tiles, app->vehicle.pos);
+    try_snap_to_road(app);
+    ds_trail_reset(&app->trail);
+    ds_trail_record(&app->trail, ds_local_to_geo(&app->tiles.world_origin, app->vehicle.pos));
+    if (app->route.active) {
+        ds_route_update_progress(&app->routing_graph, &app->route, ds_local_to_geo(&app->tiles.world_origin, app->vehicle.pos));
+    }
+}
+
+bool ds_app_teleport_screen(ds_app_t *app, float ndc_x, float ndc_y) {
+    if (app == nullptr || app->screen != DS_SCREEN_DRIVING) return false;
+    ds_vec3_t dir = ds_camera_screen_ray(&app->camera, ndc_x, ndc_y);
+    if (dir.y >= -0.015f) return false; /* Clicked sky above horizon */
+
+    /* Iterative ray-heightfield march up to 480m to hit sloped Baunatal/Kassel terrain accurately. */
+    ds_vec3_t hit = app->camera.eye;
+    bool found = false;
+    for (float t = 4.0f; t <= 480.0f; t += 4.0f) {
+        ds_vec3_t p = ds_vec3_add(app->camera.eye, ds_vec3_scale(dir, t));
+        float gy = ds_tile_mgr_sample_ground(&app->tiles, p, nullptr, nullptr);
+        if (p.y <= gy + 0.15f) {
+            /* Refine between t-4 and t with 6 binary steps. */
+            float lo = t - 4.0f, hi = t;
+            for (int k = 0; k < 6; ++k) {
+                float mid = 0.5f * (lo + hi);
+                ds_vec3_t mp = ds_vec3_add(app->camera.eye, ds_vec3_scale(dir, mid));
+                float mgy = ds_tile_mgr_sample_ground(&app->tiles, mp, nullptr, nullptr);
+                if (mp.y <= mgy + 0.15f) hi = mid;
+                else lo = mid;
+            }
+            hit = ds_vec3_add(app->camera.eye, ds_vec3_scale(dir, hi));
+            found = true;
+            break;
+        }
+    }
+    if (!found) return false;
+
+    ds_latlon_t ll = ds_local_to_geo(&app->tiles.world_origin, hit);
+    ds_app_teleport_geo(app, ll.lat, ll.lon);
+    return true;
+}
+
+bool ds_app_route_to(ds_app_t *app, double lat, double lon, const char *label) {
+    if (app == nullptr || !app->routing_graph.loaded) return false;
+    ds_latlon_t cur = ds_local_to_geo(&app->tiles.world_origin, app->vehicle.pos);
+    return ds_route_compute(&app->routing_graph, cur, (ds_latlon_t){lat, lon}, label, &app->route) == DS_OK;
+}
+
+void ds_app_route_clear(ds_app_t *app) {
+    if (app == nullptr) return;
+    ds_route_clear(&app->route);
+}
+
 void ds_app_on_gps_position(ds_app_t *app, double lat, double lon) {
     if (app == nullptr) return;
     ds_latlon_t ll = {lat, lon};
-    if (ds_geo_in_bounds(ll, DS_BAUNATAL_BOUNDS)) {
-        app->target_spawn = ll;
-        ds_tile_mgr_set_origin(&app->tiles, ll);
-        ds_vehicle_state_init(&app->vehicle, (ds_vec3_t){0.0f, 0.0f, 0.0f}, 0.0f);
-        app->pending_snap = true;
-        app->snapped_once = false;
+    if (ds_geo_in_bounds(ll, DS_COVERAGE_BOUNDS)) {
+        ds_app_teleport_geo(app, lat, lon);
         app->notice_str_id = (int)DS_STR_GPS_SNAPPED_NOTICE;
         app->notice_timer = 5.5f;
-        ds_tile_mgr_update(&app->tiles, app->vehicle.pos);
-        try_snap_to_road(app);
     } else {
         ds_app_on_gps_fallback(app);
     }
@@ -133,17 +225,10 @@ void ds_app_on_gps_position(ds_app_t *app, double lat, double lon) {
 
 void ds_app_on_gps_fallback(ds_app_t *app) {
     if (app == nullptr) return;
-    ds_latlon_t def_ll = {DS_BAUNATAL_DEFAULT_LAT, DS_BAUNATAL_DEFAULT_LON};
-    app->target_spawn = def_ll;
-    ds_tile_mgr_set_origin(&app->tiles, def_ll);
-    ds_vehicle_state_init(&app->vehicle, (ds_vec3_t){0.0f, 0.0f, 0.0f}, 0.0f);
+    ds_app_teleport_geo(app, DS_BAUNATAL_DEFAULT_LAT, DS_BAUNATAL_DEFAULT_LON);
     memcpy(app->current_street, "Friedrich-Ebert-Allee", 22);
-    app->pending_snap = true;
-    app->snapped_once = false;
     app->notice_str_id = (int)DS_STR_GPS_FALLBACK_NOTICE;
     app->notice_timer = 7.0f;
-    ds_tile_mgr_update(&app->tiles, app->vehicle.pos);
-    try_snap_to_road(app);
 }
 
 void ds_app_start_driving(ds_app_t *app) {
@@ -153,6 +238,7 @@ void ds_app_start_driving(ds_app_t *app) {
         try_snap_to_road(app);
     }
     ds_camera_reset(&app->camera, &app->vehicle);
+    ds_trail_record(&app->trail, ds_local_to_geo(&app->tiles.world_origin, app->vehicle.pos));
 }
 
 ds_result_t ds_app_init(ds_app_t *app) {
@@ -166,6 +252,7 @@ ds_result_t ds_app_init(ds_app_t *app) {
     app->selected_category = DS_LIC_B;
     app->target_spawn = (ds_latlon_t){DS_BAUNATAL_DEFAULT_LAT, DS_BAUNATAL_DEFAULT_LON};
     memcpy(app->current_street, "Friedrich-Ebert-Allee", 22);
+    app->current_speed_limit_kmh = 50U;
 
     if (ds_gl_ctx_init(&app->gl, "#canvas") != DS_OK) {
         return DS_ERR_UNSUPPORTED;
@@ -177,14 +264,22 @@ ds_result_t ds_app_init(ds_app_t *app) {
     ds_tile_mgr_init(&app->tiles, DS_TILES_BASE_URL, app->target_spawn, &app->country);
     ds_vehicle_state_init(&app->vehicle, (ds_vec3_t){0.0f, 0.0f, 0.0f}, 0.0f);
     ds_camera_reset(&app->camera, &app->vehicle);
+    ds_app_apply_settings(app);
     app->pending_snap = true;
 
-    /* Fetch modular external assets (country profile, German StVO sign atlas, default vehicle .glb). */
+    /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb). */
     fetch_asset("assets/rules/DE/profile.json", on_profile_fetched, app);
     fetch_asset("assets/signs/DE/atlas.png", on_signs_atlas_fetched, app);
+    fetch_asset("assets/textures/facade_de.png", on_facade_tex_fetched, app);
+    fetch_asset("assets/textures/roof_tiles_de.png", on_roof_tex_fetched, app);
+
+    char rg_url[256];
+    snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg", DS_TILES_BASE_URL);
+    fetch_asset(rg_url, on_routing_graph_fetched, app);
+
     ds_app_select_vehicle(app, app->settings.selected_vehicle);
 
-    /* Begin streaming Baunatal tiles right away so the real 3D city appears behind the start screens. */
+    /* Begin streaming Baunatal-Kassel tiles immediately behind start screens. */
     ds_tile_mgr_update(&app->tiles, app->vehicle.pos);
     app->last_time_s = emscripten_get_now() * 0.001;
     return DS_OK;
@@ -198,20 +293,30 @@ static void update_current_street(ds_app_t *app) {
         ds_vec3_t toff = ds_tile_mgr_slot_offset(&app->tiles, slot);
         ds_snap_query_tile(&slot->data, toff, app->vehicle.pos, &app->country, &best);
     }
-    if (best.found && best.street_name[0] != '\0') {
-        memcpy(app->current_street, best.street_name, sizeof(app->current_street));
+    if (best.found) {
+        if (best.street_name[0] != '\0') {
+            memcpy(app->current_street, best.street_name, sizeof(app->current_street));
+        }
+        if (best.speed_limit_kmh > 0U) {
+            app->current_speed_limit_kmh = best.speed_limit_kmh;
+        }
     }
 }
 
 void ds_app_frame(ds_app_t *app) {
     if (app == nullptr) return;
-    ds_gl_ctx_resize(&app->gl, "#canvas");
+
+    float res_scale = app->settings.antialias_enabled ? 1.0f : 0.72f;
+    float max_dpr = (app->settings.gfx_quality == DS_GFX_LOW) ? 1.0f : ((app->settings.gfx_quality == DS_GFX_HIGH) ? 2.0f : 1.5f);
+    ds_gl_ctx_resize_scaled(&app->gl, "#canvas", res_scale, max_dpr);
 
     double now_s = emscripten_get_now() * 0.001;
     float dt = (float)(now_s - app->last_time_s);
     app->last_time_s = now_s;
     dt = ds_clampf(dt, 0.001f, 0.05f);
-    app->sim_time_s += (double)dt;
+    if (!app->camera.photo_mode) {
+        app->sim_time_s += (double)dt;
+    }
 
     if (app->screen == DS_SCREEN_DRIVING && app->notice_timer > 0.0f) {
         app->notice_timer -= dt;
@@ -221,8 +326,9 @@ void ds_app_frame(ds_app_t *app) {
         }
     }
 
-    /* Stream nearby 3x3 Baunatal .dsmt tiles around player. */
-    ds_tile_mgr_update(&app->tiles, app->vehicle.pos);
+    /* Stream tiles around player (or Photo Mode camera if flying!). */
+    ds_vec3_t stream_pos = app->camera.photo_mode ? app->camera.photo_pos : app->vehicle.pos;
+    ds_tile_mgr_update(&app->tiles, stream_pos);
     if (app->tiles.newly_loaded_flag) {
         app->tiles.newly_loaded_flag = false;
         if (app->pending_snap) {
@@ -233,25 +339,46 @@ void ds_app_frame(ds_app_t *app) {
     float aspect = app->gl.height > 0 ? ((float)app->gl.width / (float)app->gl.height) : 1.77f;
 
     if (app->screen == DS_SCREEN_DRIVING) {
-        ds_vehicle_step(&app->vehicle, &app->vehicle_def, &app->input, dt);
-        if (app->vehicle.lights.click_pulse) {
-            app->pending_click_audio = true;
+        if (app->camera.photo_mode) {
+            /* Physics frozen in Photo Mode (F): free-fly camera across Baunatal & Kassel! */
+            ds_camera_step_photo(&app->camera, app->photo_fwd, app->photo_right, app->photo_up, app->photo_fast, aspect, dt);
+        } else {
+            float dh_dx = 0.0f, dh_dz = 0.0f;
+            float ground_y = ds_tile_mgr_sample_ground(&app->tiles, app->vehicle.pos, &dh_dx, &dh_dz) + 0.14f;
+            /* Project terrain gradient onto vehicle forward (-sin(yaw), -cos(yaw)) & right (cos(yaw), -sin(yaw)). */
+            float fwd_x = -sinf(app->vehicle.yaw_rad);
+            float fwd_z = -cosf(app->vehicle.yaw_rad);
+            float right_x = cosf(app->vehicle.yaw_rad);
+            float right_z = -sinf(app->vehicle.yaw_rad);
+            float slope_fwd = dh_dx * fwd_x + dh_dz * fwd_z;
+            float slope_right = dh_dx * right_x + dh_dz * right_z;
+
+            ds_vehicle_step_terrain(&app->vehicle, &app->vehicle_def, &app->input, ground_y, slope_fwd, slope_right, dt);
+            if (app->vehicle.lights.click_pulse) {
+                app->pending_click_audio = true;
+            }
+            for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
+                const ds_tile_slot_t *slot = &app->tiles.slots[i];
+                if (slot->state != DS_TILE_READY) continue;
+                ds_vec3_t toff = ds_tile_mgr_slot_offset(&app->tiles, slot);
+                ds_vehicle_collide_tile_buildings(&app->vehicle, &app->vehicle_def, &slot->data, toff);
+            }
+
+            ds_latlon_t car_ll = ds_local_to_geo(&app->tiles.world_origin, app->vehicle.pos);
+            ds_trail_record(&app->trail, car_ll);
+
+            if ((app->tiles.frame_counter % 15U) == 0U) {
+                if (app->route.active) {
+                    ds_route_update_progress(&app->routing_graph, &app->route, car_ll);
+                }
+            }
+            if ((app->tiles.frame_counter % 30U) == 0U) {
+                update_current_street(app);
+            }
+            ds_camera_update_v2(&app->camera, &app->settings, &app->vehicle, &app->vehicle_def, aspect, dt);
         }
-        for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
-            const ds_tile_slot_t *slot = &app->tiles.slots[i];
-            if (slot->state != DS_TILE_READY) continue;
-            ds_vec3_t toff = ds_tile_mgr_slot_offset(&app->tiles, slot);
-            ds_vehicle_collide_tile_buildings(&app->vehicle, &app->vehicle_def, &slot->data, toff);
-        }
-        /* Refresh displayed street name twice per second. */
-        if ((app->tiles.frame_counter % 30U) == 0U) {
-            update_current_street(app);
-        }
-        ds_camera_update(&app->camera, app->settings.camera_mode, &app->vehicle, &app->vehicle_def, aspect, dt);
     } else {
-        /* Gentle showroom orbit around the vehicle on Baunatal's real streets during menu screens. */
         app->preview_angle += dt * 0.28f;
-        /* Focus rear-3/4 angle on vehicle selection screen so the car + maureranton.com bumper shine. */
         float ang = (app->screen == DS_SCREEN_VEHICLE)
             ? (app->vehicle.yaw_rad + sinf(app->preview_angle) * 0.72f)
             : (app->vehicle.yaw_rad + app->preview_angle * 0.5f);
@@ -268,7 +395,6 @@ void ds_app_frame(ds_app_t *app) {
         app->camera.view = ds_mat4_look_at(eye, target, (ds_vec3_t){0, 1, 0});
         app->camera.proj = ds_mat4_perspective(52.0f * DS_DEG2RAD_F, aspect, 0.15f, 900.0f);
         app->camera.vp = ds_mat4_mul(app->camera.proj, app->camera.view);
-        /* Reuse camera update inverse VP cleanly via a simple basis rebuild. */
         ds_vec3_t f = ds_vec3_norm(ds_vec3_sub(target, eye));
         ds_vec3_t r = ds_vec3_norm(ds_vec3_cross(f, (ds_vec3_t){0, 1, 0}));
         ds_vec3_t u = ds_vec3_cross(r, f);
@@ -283,7 +409,7 @@ void ds_app_frame(ds_app_t *app) {
         }};
     }
 
-    ds_latlon_t cur_ll = ds_local_to_geo(&app->tiles.world_origin, app->vehicle.pos);
+    ds_latlon_t cur_ll = ds_local_to_geo(&app->tiles.world_origin, stream_pos);
     ds_sun_state_t sun = ds_sun_compute(
         app->settings.time_mode,
         cur_ll,
@@ -298,8 +424,11 @@ void ds_app_frame(ds_app_t *app) {
         &sun,
         &app->tiles,
         &app->country,
+        &app->settings,
         &app->vehicle,
         &app->vehicle_def,
+        &app->route,
+        &app->trail,
         app->screen == DS_SCREEN_DRIVING ? app->settings.camera_mode : DS_CAM_CHASE,
         app->sim_time_s,
         app->screen == DS_SCREEN_DRIVING
@@ -324,32 +453,60 @@ static void json_escape(const char *src, char *dst, size_t cap) {
 const char *ds_app_build_hud_json(ds_app_t *app) {
     if (app == nullptr) return "{}";
     ds_latlon_t ll = ds_local_to_geo(&app->tiles.world_origin, app->vehicle.pos);
-    const char *gear_ch = (app->vehicle.gear == DS_GEAR_R) ? "R" : ((app->vehicle.gear == DS_GEAR_N) ? "N" : "D");
+    ds_latlon_t photo_ll = ds_local_to_geo(&app->tiles.world_origin, app->camera.photo_pos);
+
+    char gear_str[8];
+    if (app->vehicle.transmission == DS_TRANS_MANUAL) {
+        if (app->vehicle.manual_gear < 0) strcpy(gear_str, "R");
+        else if (app->vehicle.manual_gear == 0) strcpy(gear_str, "N");
+        else snprintf(gear_str, sizeof(gear_str), "%d", (int)app->vehicle.manual_gear);
+    } else {
+        strcpy(gear_str, (app->vehicle.gear == DS_GEAR_R) ? "R" : ((app->vehicle.gear == DS_GEAR_N) ? "N" : "D"));
+    }
+
     const char *notice_raw = app->notice_str_id > 0 ? ds_i18n_get(app->settings.lang, (ds_str_id_t)app->notice_str_id) : "";
 
-    char street_esc[96];
-    char notice_esc[192];
+    char street_esc[96], notice_esc[192], nav_street_esc[96], nav_dest_esc[96];
     json_escape(app->current_street, street_esc, sizeof(street_esc));
     json_escape(notice_raw, notice_esc, sizeof(notice_esc));
+    json_escape(app->route.next_street, nav_street_esc, sizeof(nav_street_esc));
+    json_escape(app->route.dest_label, nav_dest_esc, sizeof(nav_dest_esc));
 
     bool click = app->pending_click_audio;
     app->pending_click_audio = false;
+    bool voice_ping = app->route.voice_trigger_pending;
+    app->route.voice_trigger_pending = false;
+
+    uint16_t spd_lim = (app->route.active && app->route.current_limit_kmh > 0U)
+        ? app->route.current_limit_kmh
+        : app->current_speed_limit_kmh;
 
     snprintf(
         app->hud_json, sizeof(app->hud_json),
         "{\"screen\":%u,\"speed_kmh\":%.1f,\"rpm\":%.0f,\"gear\":\"%s\",\"gear_num\":%u,"
-        "\"handbrake\":%s,\"cruise_on\":%s,\"cruise_kmh\":%.0f,"
+        "\"trans\":%u,\"stalled\":%s,\"clutch\":%.2f,\"grade_pct\":%.1f,\"elev_m\":%.0f,"
+        "\"handbrake\":%s,\"cruise_on\":%s,\"cruise_kmh\":%.0f,\"limit_kmh\":%u,"
         "\"blink_l\":%s,\"blink_r\":%s,\"hazard\":%s,\"low_beam\":%s,\"high_beam\":%s,"
-        "\"brake\":%s,\"horn\":%s,\"click\":%s,\"cam\":%u,"
-        "\"lat\":%.6f,\"lon\":%.6f,\"tiles\":%u,\"street\":\"%s\",\"notice\":\"%s\"}",
+        "\"brake\":%s,\"horn\":%s,\"click\":%s,\"cam\":%u,\"mirrors\":%s,"
+        "\"photo\":%s,\"photo_lat\":%.6f,\"photo_lon\":%.6f,"
+        "\"lat\":%.6f,\"lon\":%.6f,\"yaw\":%.3f,\"tiles\":%u,\"rg_ready\":%s,"
+        "\"street\":\"%s\",\"notice\":\"%s\","
+        "\"nav_on\":%s,\"nav_man\":%u,\"nav_dist\":%.0f,\"nav_rem\":%.0f,"
+        "\"nav_street\":\"%s\",\"nav_dest\":\"%s\",\"nav_voice\":%s}",
         (unsigned)app->screen,
         (double)(fabsf(app->vehicle.speed_mps) * 3.6f),
         (double)app->vehicle.engine_rpm,
-        gear_ch,
+        gear_str,
         (unsigned)app->vehicle.auto_gear_num,
+        (unsigned)app->vehicle.transmission,
+        app->vehicle.stalled ? "true" : "false",
+        (double)app->input.clutch,
+        (double)(app->vehicle.slope_grade * 100.0f),
+        (double)(app->vehicle.pos.y + DS_ELEV_REF_M),
         app->vehicle.handbrake ? "true" : "false",
         app->vehicle.cruise_active ? "true" : "false",
         (double)app->vehicle.cruise_target_kmh,
+        (unsigned)spd_lim,
         ds_vehicle_lights_left_lit(&app->vehicle.lights) ? "true" : "false",
         ds_vehicle_lights_right_lit(&app->vehicle.lights) ? "true" : "false",
         app->vehicle.lights.hazard ? "true" : "false",
@@ -359,11 +516,24 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
         app->vehicle.lights.horn_active ? "true" : "false",
         click ? "true" : "false",
         (unsigned)app->settings.camera_mode,
+        app->settings.virtual_mirrors ? "true" : "false",
+        app->camera.photo_mode ? "true" : "false",
+        photo_ll.lat,
+        photo_ll.lon,
         ll.lat,
         ll.lon,
+        (double)app->vehicle.yaw_rad,
         (unsigned)app->tiles.loaded_count,
+        app->routing_graph.loaded ? "true" : "false",
         street_esc,
-        notice_esc
+        notice_esc,
+        app->route.active ? "true" : "false",
+        (unsigned)app->route.next_maneuver,
+        (double)app->route.dist_to_maneuver_m,
+        (double)app->route.remaining_dist_m,
+        nav_street_esc,
+        nav_dest_esc,
+        voice_ping ? "true" : "false"
     );
     return app->hud_json;
 }
@@ -389,6 +559,58 @@ const char *ds_app_build_categories_json(ds_app_t *app) {
     }
     snprintf(app->categories_json + pos, cap - pos, "]");
     return app->categories_json;
+}
+
+const char *ds_app_build_route_json(ds_app_t *app) {
+    if (app == nullptr || !app->route.active || app->route.pt_count == 0U) return "[]";
+    size_t pos = 0;
+    size_t cap = sizeof(app->route_json);
+    pos += (size_t)snprintf(app->route_json + pos, cap - pos, "[");
+    /* Decimate smoothly if route has >600 vertices so JSON stays tiny & instant for 2D map. */
+    size_t step = (app->route.pt_count > 600U) ? (app->route.pt_count / 600U + 1U) : 1U;
+    bool first = true;
+    for (size_t i = 0; i < app->route.pt_count; i += step) {
+        if (pos + 32U >= cap) break;
+        pos += (size_t)snprintf(
+            app->route_json + pos, cap - pos,
+            "%s[%.5f,%.5f]",
+            first ? "" : ",",
+            app->route.pts[i].lat,
+            app->route.pts[i].lon
+        );
+        first = false;
+    }
+    if (app->route.pt_count > 1U && pos + 32U < cap) {
+        size_t last = app->route.pt_count - 1U;
+        pos += (size_t)snprintf(
+            app->route_json + pos, cap - pos,
+            ",[%.5f,%.5f]",
+            app->route.pts[last].lat,
+            app->route.pts[last].lon
+        );
+    }
+    snprintf(app->route_json + pos, cap - pos, "]");
+    return app->route_json;
+}
+
+const char *ds_app_build_trail_json(ds_app_t *app) {
+    if (app == nullptr || app->trail.count == 0U) return "[]";
+    size_t pos = 0;
+    size_t cap = sizeof(app->trail_json);
+    pos += (size_t)snprintf(app->trail_json + pos, cap - pos, "[");
+    size_t start_i = (app->trail.count == DS_TRAIL_MAX_PTS) ? app->trail.head : 0U;
+    for (size_t k = 0; k < app->trail.count; ++k) {
+        if (pos + 32U >= cap) break;
+        ds_latlon_t p = app->trail.pts[(start_i + k) % DS_TRAIL_MAX_PTS];
+        pos += (size_t)snprintf(
+            app->trail_json + pos, cap - pos,
+            "%s[%.5f,%.5f]",
+            k == 0U ? "" : ",",
+            p.lat, p.lon
+        );
+    }
+    snprintf(app->trail_json + pos, cap - pos, "]");
+    return app->trail_json;
 }
 
 #endif /* __EMSCRIPTEN__ */

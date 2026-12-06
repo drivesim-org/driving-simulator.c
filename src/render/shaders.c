@@ -29,10 +29,10 @@ static const char *const DS_SKY_FS =
     "  vec4 far_pt = u_inv_vp * vec4(v_ndc, 1.0, 1.0);\n"
     "  vec3 dir = normalize(far_pt.xyz / max(far_pt.w, 1e-5));\n"
     "  float h = clamp(dir.y, 0.0, 1.0);\n"
-    "  vec3 col = mix(u_horizon, u_zenith, pow(h, 0.58));\n"
+    "  vec3 col = mix(u_horizon, u_zenith, pow(h, 0.56));\n"
     "  float sdot = max(dot(dir, normalize(u_sun_dir)), 0.0);\n"
-    "  float sun_halo = pow(sdot, 18.0) * 0.25;\n"
-    "  float sun_disc = smoothstep(0.9985, 0.9994, sdot) * 1.4;\n"
+    "  float sun_halo = pow(sdot, 18.0) * 0.26;\n"
+    "  float sun_disc = smoothstep(0.9985, 0.9994, sdot) * 1.45;\n"
     "  float sun_vis = smoothstep(-0.04, 0.04, u_sun_dir.y);\n"
     "  col += u_sun_color * (sun_halo + sun_disc) * sun_vis;\n"
     "  frag_color = vec4(col, 1.0);\n"
@@ -46,16 +46,19 @@ static const char *const DS_WORLD_VS =
     "layout(location = 3) in vec4 a_color;\n"
     "uniform mat4 u_mvp;\n"
     "uniform mat4 u_model;\n"
+    "uniform mat4 u_light_vp;\n"
     "out vec3 v_world_pos;\n"
     "out vec3 v_world_norm;\n"
     "out vec2 v_uv;\n"
     "out vec4 v_color;\n"
+    "out vec4 v_shadow_coord;\n"
     "void main() {\n"
     "  vec4 wp = u_model * vec4(a_pos, 1.0);\n"
     "  v_world_pos = wp.xyz;\n"
     "  v_world_norm = normalize(mat3(u_model) * a_norm);\n"
     "  v_uv = a_uv;\n"
     "  v_color = a_color;\n"
+    "  v_shadow_coord = u_light_vp * wp;\n"
     "  gl_Position = u_mvp * vec4(a_pos, 1.0);\n"
     "}\n";
 
@@ -66,6 +69,7 @@ static const char *const DS_WORLD_FS =
     "in vec3 v_world_norm;\n"
     "in vec2 v_uv;\n"
     "in vec4 v_color;\n"
+    "in vec4 v_shadow_coord;\n"
     "uniform vec3 u_sun_dir;\n"
     "uniform vec3 u_sun_color;\n"
     "uniform vec3 u_ambient;\n"
@@ -75,18 +79,40 @@ static const char *const DS_WORLD_FS =
     "uniform int u_use_tex;\n"
     "uniform int u_alpha_cutout;\n"
     "uniform int u_asphalt_mode;\n"
+    "uniform int u_shadows_on;\n"
     "uniform vec3 u_emissive;\n"
     "uniform vec4 u_tint;\n"
     "uniform vec3 u_headlight_pos;\n"
     "uniform vec3 u_headlight_dir;\n"
     "uniform float u_headlight_strength;\n"
     "uniform sampler2D u_tex;\n"
+    "uniform sampler2D u_shadow_map;\n"
     "out vec4 frag_color;\n"
     "\n"
     "float hash21(vec2 p) {\n"
     "  p = fract(p * vec2(123.34, 456.21));\n"
     "  p += dot(p, p + 45.32);\n"
     "  return fract(p.x * p.y);\n"
+    "}\n"
+    "\n"
+    "float sample_shadow(vec4 sc, float ndl) {\n"
+    "  if (u_shadows_on == 0) return 1.0;\n"
+    "  vec3 proj = sc.xyz / max(sc.w, 1e-5) * 0.5 + 0.5;\n"
+    "  if (proj.x < 0.01 || proj.x > 0.99 || proj.y < 0.01 || proj.y > 0.99 || proj.z > 0.995) return 1.0;\n"
+    "  float bias = max(0.0018 * (1.0 - ndl), 0.00055);\n"
+    "  vec2 texel = 1.0 / vec2(textureSize(u_shadow_map, 0));\n"
+    "  float vis = 0.0;\n"
+    "  for (int x = -1; x <= 1; ++x) {\n"
+    "    for (int y = -1; y <= 1; ++y) {\n"
+    "      float d = texture(u_shadow_map, proj.xy + vec2(float(x), float(y)) * texel).r;\n"
+    "      vis += (proj.z - bias <= d) ? 1.0 : 0.0;\n"
+    "    }\n"
+    "  }\n"
+    "  vis /= 9.0;\n"
+    "  /* Smoothly fade shadow edges near frustum boundary */\n"
+    "  float edge = max(abs(proj.x - 0.5), abs(proj.y - 0.5));\n"
+    "  float fade = smoothstep(0.49, 0.40, edge);\n"
+    "  return mix(1.0, vis, fade);\n"
     "}\n"
     "\n"
     "void main() {\n"
@@ -97,25 +123,52 @@ static const char *const DS_WORLD_FS =
     "    base.rgb *= tc.rgb;\n"
     "    base.a *= tc.a;\n"
     "  }\n"
-    "  if (u_asphalt_mode == 1) {\n"
-    "    /* Multi-scale procedural asphalt aggregate grain + subtle tire-track wear */\n"
-    "    float fine = hash21(floor(v_world_pos.xz * 22.0));\n"
-    "    float med = hash21(floor(v_world_pos.xz * 4.5));\n"
-    "    float grain = (fine - 0.5) * 0.085 + (med - 0.5) * 0.045;\n"
-    "    float lane_u = abs(v_uv.x - 0.5) * 2.0;\n"
-    "    float track_wear = -0.03 * exp(-pow((lane_u - 0.45) * 5.0, 2.0));\n"
-    "    base.rgb += vec3(grain + track_wear);\n"
-    "  }\n"
     "  vec3 N = normalize(v_world_norm);\n"
     "  vec3 L = normalize(u_sun_dir);\n"
+    "  vec3 V = normalize(u_cam_pos - v_world_pos);\n"
+    "  float spec_term = 0.0;\n"
+    "\n"
+    "  if (u_asphalt_mode == 1) {\n"
+    "    /* PBR-style asphalt: micro-aggregate normal bump, worn tire tracks & subtle sheen */\n"
+    "    float fine = hash21(floor(v_world_pos.xz * 26.0));\n"
+    "    float med = hash21(floor(v_world_pos.xz * 5.0));\n"
+    "    float macro = hash21(floor(v_world_pos.xz * 0.65));\n"
+    "    float grain = (fine - 0.5) * 0.075 + (med - 0.5) * 0.045 + (macro - 0.5) * 0.025;\n"
+    "    float lane_u = abs(v_uv.x - 0.5) * 2.0;\n"
+    "    float track = exp(-pow((lane_u - 0.45) * 5.2, 2.0));\n"
+    "    base.rgb += vec3(grain - 0.035 * track);\n"
+    "    /* Perturb micro-normal for crisp sunlight sparkle on aggregate */\n"
+    "    float nx = (hash21(floor(v_world_pos.xz * 18.0 + vec2(17.3, 4.1))) - 0.5) * 0.14;\n"
+    "    float nz = (hash21(floor(v_world_pos.xz * 18.0 + vec2(3.7, 29.5))) - 0.5) * 0.14;\n"
+    "    N = normalize(N + vec3(nx, 0.0, nz));\n"
+    "    vec3 H = normalize(L + V);\n"
+    "    float roughness = mix(0.76, 0.44, track);\n"
+    "    float shininess = mix(10.0, 46.0, 1.0 - roughness);\n"
+    "    spec_term = pow(max(dot(N, H), 0.0), shininess) * mix(0.06, 0.22, track);\n"
+    "  } else if (u_asphalt_mode == 2 && u_use_tex == 0) {\n"
+    "    /* Procedural Hessian meadow/grass variation when satellite orthophoto layer is OFF */\n"
+    "    float p1 = sin(v_world_pos.x * 0.045) * cos(v_world_pos.z * 0.042);\n"
+    "    float p2 = hash21(floor(v_world_pos.xz * 1.4));\n"
+    "    float slope = 1.0 - clamp(N.y, 0.0, 1.0);\n"
+    "    vec3 meadow = mix(vec3(0.32, 0.54, 0.24), vec3(0.41, 0.60, 0.29), 0.5 + 0.5 * p1);\n"
+    "    meadow += vec3((p2 - 0.5) * 0.035);\n"
+    "    /* Subtle warm rock/earth hint on steep slopes */\n"
+    "    base.rgb = mix(meadow, vec3(0.46, 0.44, 0.36), clamp(slope * 3.5, 0.0, 0.55));\n"
+    "  } else {\n"
+    "    /* Mild clean specular highlight on painted bodywork & glass */\n"
+    "    vec3 H = normalize(L + V);\n"
+    "    spec_term = pow(max(dot(N, H), 0.0), 28.0) * 0.07;\n"
+    "  }\n"
+    "\n"
     "  float ndl = max(dot(N, L), 0.0);\n"
     "  float back_fill = max(dot(N, -L), 0.0) * 0.14;\n"
     "  float sun_vis = smoothstep(-0.05, 0.12, L.y);\n"
-    "  /* Hemisphere ambient: brighter sky above, warm bounce from street */\n"
+    "  float shadow = (sun_vis > 0.05) ? sample_shadow(v_shadow_coord, ndl) : 1.0;\n"
     "  float hemi = N.y * 0.5 + 0.5;\n"
-    "  vec3 amb = mix(u_ambient * 0.78, u_ambient * 1.12, hemi);\n"
-    "  vec3 lit = base.rgb * (amb + u_sun_color * (ndl * 0.72 + back_fill) * sun_vis);\n"
-    "  /* Headlight beam cone illumination at dusk & night */\n"
+    "  vec3 amb = mix(u_ambient * 0.78, u_ambient * 1.14, hemi);\n"
+    "  vec3 direct = u_sun_color * ((ndl * 0.74 * shadow) + back_fill) * sun_vis;\n"
+    "  vec3 lit = base.rgb * (amb + direct) + u_sun_color * spec_term * shadow * sun_vis;\n"
+    "\n"
     "  if (u_headlight_strength > 0.01) {\n"
     "    vec3 to_frag = v_world_pos - u_headlight_pos;\n"
     "    float dist = length(to_frag);\n"
@@ -133,11 +186,107 @@ static const char *const DS_WORLD_FS =
     "  }\n"
     "  lit += u_emissive;\n"
     "  float cam_dist = length(v_world_pos - u_cam_pos);\n"
-    "  float fog = 1.0 - exp(-pow(cam_dist * u_fog_density, 1.6));\n"
+    "  float fog = 1.0 - exp(-pow(cam_dist * u_fog_density, 1.65));\n"
     "  fog = clamp(fog, 0.0, 0.92);\n"
     "  vec3 final_col = mix(lit, u_fog_color, fog);\n"
     "  frag_color = vec4(final_col, base.a);\n"
     "}\n";
+
+static const char *const DS_INST_VS =
+    "#version 300 es\n"
+    "layout(location = 0) in vec3 a_pos;\n"
+    "layout(location = 1) in vec3 a_norm;\n"
+    "layout(location = 2) in vec4 a_color;\n"
+    "layout(location = 4) in vec4 a_inst_pos_scale;\n"
+    "layout(location = 5) in float a_inst_yaw;\n"
+    "uniform mat4 u_vp;\n"
+    "uniform vec3 u_tile_off;\n"
+    "uniform mat4 u_light_vp;\n"
+    "out vec3 v_world_pos;\n"
+    "out vec3 v_world_norm;\n"
+    "out vec4 v_color;\n"
+    "out vec4 v_shadow_coord;\n"
+    "void main() {\n"
+    "  float c = cos(a_inst_yaw);\n"
+    "  float s = sin(a_inst_yaw);\n"
+    "  vec3 lp = a_pos * a_inst_pos_scale.w;\n"
+    "  vec3 rp = vec3(c * lp.x + s * lp.z, lp.y, -s * lp.x + c * lp.z);\n"
+    "  vec3 rn = vec3(c * a_norm.x + s * a_norm.z, a_norm.y, -s * a_norm.x + c * a_norm.z);\n"
+    "  vec3 wp = u_tile_off + a_inst_pos_scale.xyz + rp;\n"
+    "  v_world_pos = wp;\n"
+    "  v_world_norm = normalize(rn);\n"
+    "  /* Subtle per-tree organic color tint from instance yaw */\n"
+    "  float tint = 0.90 + 0.20 * fract(sin(a_inst_yaw * 17.3) * 43758.5);\n"
+    "  v_color = vec4(a_color.rgb * tint, a_color.a);\n"
+    "  v_shadow_coord = u_light_vp * vec4(wp, 1.0);\n"
+    "  gl_Position = u_vp * vec4(wp, 1.0);\n"
+    "}\n";
+
+static const char *const DS_INST_FS =
+    "#version 300 es\n"
+    "precision highp float;\n"
+    "in vec3 v_world_pos;\n"
+    "in vec3 v_world_norm;\n"
+    "in vec4 v_color;\n"
+    "in vec4 v_shadow_coord;\n"
+    "uniform vec3 u_sun_dir;\n"
+    "uniform vec3 u_sun_color;\n"
+    "uniform vec3 u_ambient;\n"
+    "uniform vec3 u_fog_color;\n"
+    "uniform float u_fog_density;\n"
+    "uniform vec3 u_cam_pos;\n"
+    "uniform int u_shadows_on;\n"
+    "uniform sampler2D u_shadow_map;\n"
+    "out vec4 frag_color;\n"
+    "void main() {\n"
+    "  vec3 N = normalize(v_world_norm);\n"
+    "  vec3 L = normalize(u_sun_dir);\n"
+    "  float ndl = max(dot(N, L), 0.0);\n"
+    "  float wrap = max(dot(N, L) * 0.5 + 0.5, 0.0);\n"
+    "  float sun_vis = smoothstep(-0.05, 0.12, L.y);\n"
+    "  float sh = 1.0;\n"
+    "  if (u_shadows_on == 1 && sun_vis > 0.05) {\n"
+    "    vec3 proj = v_shadow_coord.xyz / max(v_shadow_coord.w, 1e-5) * 0.5 + 0.5;\n"
+    "    if (proj.x > 0.01 && proj.x < 0.99 && proj.y > 0.01 && proj.y < 0.99 && proj.z < 0.995) {\n"
+    "      float d = texture(u_shadow_map, proj.xy).r;\n"
+    "      sh = (proj.z - 0.002 <= d) ? 1.0 : 0.52;\n"
+    "    }\n"
+    "  }\n"
+    "  float hemi = N.y * 0.5 + 0.5;\n"
+    "  vec3 amb = mix(u_ambient * 0.72, u_ambient * 1.15, hemi);\n"
+    "  vec3 lit = v_color.rgb * (amb + u_sun_color * (ndl * 0.55 + wrap * 0.25) * sh * sun_vis);\n"
+    "  float cam_dist = length(v_world_pos - u_cam_pos);\n"
+    "  float fog = clamp(1.0 - exp(-pow(cam_dist * u_fog_density, 1.65)), 0.0, 0.92);\n"
+    "  frag_color = vec4(mix(lit, u_fog_color, fog), 1.0);\n"
+    "}\n";
+
+static const char *const DS_SHADOW_VS =
+    "#version 300 es\n"
+    "layout(location = 0) in vec3 a_pos;\n"
+    "uniform mat4 u_mvp;\n"
+    "void main() {\n"
+    "  gl_Position = u_mvp * vec4(a_pos, 1.0);\n"
+    "}\n";
+
+static const char *const DS_INST_SHADOW_VS =
+    "#version 300 es\n"
+    "layout(location = 0) in vec3 a_pos;\n"
+    "layout(location = 4) in vec4 a_inst_pos_scale;\n"
+    "layout(location = 5) in float a_inst_yaw;\n"
+    "uniform mat4 u_vp;\n"
+    "uniform vec3 u_tile_off;\n"
+    "void main() {\n"
+    "  float c = cos(a_inst_yaw);\n"
+    "  float s = sin(a_inst_yaw);\n"
+    "  vec3 lp = a_pos * a_inst_pos_scale.w;\n"
+    "  vec3 rp = vec3(c * lp.x + s * lp.z, lp.y, -s * lp.x + c * lp.z);\n"
+    "  gl_Position = u_vp * vec4(u_tile_off + a_inst_pos_scale.xyz + rp, 1.0);\n"
+    "}\n";
+
+static const char *const DS_SHADOW_FS =
+    "#version 300 es\n"
+    "precision mediump float;\n"
+    "void main() {}\n";
 
 static const char *const DS_HUD_VS =
     "#version 300 es\n"
@@ -159,14 +308,53 @@ static const char *const DS_HUD_FS =
     "  frag_color = v_color;\n"
     "}\n";
 
+static const char *const DS_MIRROR_VS =
+    "#version 300 es\n"
+    "uniform vec4 u_rect;\n"
+    "out vec2 v_uv;\n"
+    "void main() {\n"
+    "  const vec2 corners[6] = vec2[6](\n"
+    "    vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0),\n"
+    "    vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)\n"
+    "  );\n"
+    "  vec2 c = corners[gl_VertexID];\n"
+    "  /* Horizontally mirror U so rear-view reflection matches real automotive mirrors */\n"
+    "  v_uv = vec2(1.0 - c.x, c.y);\n"
+    "  gl_Position = vec4(u_rect.xy + c * u_rect.zw, 0.0, 1.0);\n"
+    "}\n";
+
+static const char *const DS_MIRROR_FS =
+    "#version 300 es\n"
+    "precision mediump float;\n"
+    "in vec2 v_uv;\n"
+    "uniform sampler2D u_tex;\n"
+    "out vec4 frag_color;\n"
+    "void main() {\n"
+    "  vec2 d = min(v_uv, 1.0 - v_uv);\n"
+    "  float border = min(d.x, d.y * 1.75);\n"
+    "  if (border < 0.032) {\n"
+    "    frag_color = vec4(0.11, 0.14, 0.19, 0.96);\n"
+    "    return;\n"
+    "  }\n"
+    "  vec3 col = texture(u_tex, v_uv).rgb;\n"
+    "  /* Subtle crisp automotive mirror glass tint */\n"
+    "  frag_color = vec4(col * vec3(0.95, 0.98, 1.0), 1.0);\n"
+    "}\n";
+
 ds_result_t ds_shaders_init(ds_shaders_t *sh) {
     if (sh == nullptr) return DS_ERR_INVALID_ARG;
     *sh = (ds_shaders_t){};
 
     sh->sky_prog = ds_gl_compile_program(DS_SKY_VS, DS_SKY_FS);
     sh->world_prog = ds_gl_compile_program(DS_WORLD_VS, DS_WORLD_FS);
+    sh->inst_prog = ds_gl_compile_program(DS_INST_VS, DS_INST_FS);
+    sh->shadow_prog = ds_gl_compile_program(DS_SHADOW_VS, DS_SHADOW_FS);
+    sh->inst_shadow_prog = ds_gl_compile_program(DS_INST_SHADOW_VS, DS_SHADOW_FS);
     sh->hud_prog = ds_gl_compile_program(DS_HUD_VS, DS_HUD_FS);
-    if (sh->sky_prog == 0 || sh->world_prog == 0 || sh->hud_prog == 0) {
+    sh->mirror_prog = ds_gl_compile_program(DS_MIRROR_VS, DS_MIRROR_FS);
+
+    if (!sh->sky_prog || !sh->world_prog || !sh->inst_prog || !sh->shadow_prog ||
+        !sh->inst_shadow_prog || !sh->hud_prog || !sh->mirror_prog) {
         return DS_ERR_UNSUPPORTED;
     }
 
@@ -179,6 +367,7 @@ ds_result_t ds_shaders_init(ds_shaders_t *sh) {
 
     sh->u_mvp = glGetUniformLocation(sh->world_prog, "u_mvp");
     sh->u_model = glGetUniformLocation(sh->world_prog, "u_model");
+    sh->u_light_vp = glGetUniformLocation(sh->world_prog, "u_light_vp");
     sh->u_sun_dir = glGetUniformLocation(sh->world_prog, "u_sun_dir");
     sh->u_sun_color = glGetUniformLocation(sh->world_prog, "u_sun_color");
     sh->u_ambient = glGetUniformLocation(sh->world_prog, "u_ambient");
@@ -188,14 +377,35 @@ ds_result_t ds_shaders_init(ds_shaders_t *sh) {
     sh->u_use_tex = glGetUniformLocation(sh->world_prog, "u_use_tex");
     sh->u_alpha_cutout = glGetUniformLocation(sh->world_prog, "u_alpha_cutout");
     sh->u_asphalt_mode = glGetUniformLocation(sh->world_prog, "u_asphalt_mode");
+    sh->u_shadows_on = glGetUniformLocation(sh->world_prog, "u_shadows_on");
     sh->u_emissive = glGetUniformLocation(sh->world_prog, "u_emissive");
     sh->u_tint = glGetUniformLocation(sh->world_prog, "u_tint");
     sh->u_headlight_pos = glGetUniformLocation(sh->world_prog, "u_headlight_pos");
     sh->u_headlight_dir = glGetUniformLocation(sh->world_prog, "u_headlight_dir");
     sh->u_headlight_strength = glGetUniformLocation(sh->world_prog, "u_headlight_strength");
     sh->u_tex = glGetUniformLocation(sh->world_prog, "u_tex");
+    sh->u_shadow_map = glGetUniformLocation(sh->world_prog, "u_shadow_map");
+
+    sh->inst_u_vp = glGetUniformLocation(sh->inst_prog, "u_vp");
+    sh->inst_u_tile_off = glGetUniformLocation(sh->inst_prog, "u_tile_off");
+    sh->inst_u_light_vp = glGetUniformLocation(sh->inst_prog, "u_light_vp");
+    sh->inst_u_sun_dir = glGetUniformLocation(sh->inst_prog, "u_sun_dir");
+    sh->inst_u_sun_color = glGetUniformLocation(sh->inst_prog, "u_sun_color");
+    sh->inst_u_ambient = glGetUniformLocation(sh->inst_prog, "u_ambient");
+    sh->inst_u_fog_color = glGetUniformLocation(sh->inst_prog, "u_fog_color");
+    sh->inst_u_fog_density = glGetUniformLocation(sh->inst_prog, "u_fog_density");
+    sh->inst_u_cam_pos = glGetUniformLocation(sh->inst_prog, "u_cam_pos");
+    sh->inst_u_shadows_on = glGetUniformLocation(sh->inst_prog, "u_shadows_on");
+    sh->inst_u_shadow_map = glGetUniformLocation(sh->inst_prog, "u_shadow_map");
+
+    sh->shadow_u_mvp = glGetUniformLocation(sh->shadow_prog, "u_mvp");
+    sh->inst_shadow_u_vp = glGetUniformLocation(sh->inst_shadow_prog, "u_vp");
+    sh->inst_shadow_u_tile_off = glGetUniformLocation(sh->inst_shadow_prog, "u_tile_off");
 
     sh->hud_u_proj = glGetUniformLocation(sh->hud_prog, "u_proj");
+
+    sh->mirror_u_rect = glGetUniformLocation(sh->mirror_prog, "u_rect");
+    sh->mirror_u_tex = glGetUniformLocation(sh->mirror_prog, "u_tex");
     return DS_OK;
 }
 
@@ -204,7 +414,11 @@ void ds_shaders_destroy(ds_shaders_t *sh) {
     if (sh->sky_vao) glDeleteVertexArrays(1, &sh->sky_vao);
     if (sh->sky_prog) glDeleteProgram(sh->sky_prog);
     if (sh->world_prog) glDeleteProgram(sh->world_prog);
+    if (sh->inst_prog) glDeleteProgram(sh->inst_prog);
+    if (sh->shadow_prog) glDeleteProgram(sh->shadow_prog);
+    if (sh->inst_shadow_prog) glDeleteProgram(sh->inst_shadow_prog);
     if (sh->hud_prog) glDeleteProgram(sh->hud_prog);
+    if (sh->mirror_prog) glDeleteProgram(sh->mirror_prog);
     *sh = (ds_shaders_t){};
 }
 

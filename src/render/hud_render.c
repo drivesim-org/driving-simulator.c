@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* DriveSim 2: Your Streets — Live WebGL2 road minimap HUD renderer */
+/* DriveSim 2: Your Streets — Live WebGL2 road minimap HUD renderer (with Route Advisor & trail) */
 
 #include "render/hud_render.h"
 
@@ -74,23 +74,24 @@ void ds_hud_draw_minimap(
     const ds_shaders_t *sh,
     const ds_tile_manager_t *tiles,
     const ds_vehicle_state_t *veh,
+    const ds_route_t *route,
+    const ds_driven_trail_t *trail,
     int fb_w,
     int fb_h,
     float dpr
 ) {
     if (hud == nullptr || sh == nullptr || tiles == nullptr || veh == nullptr || fb_w < 100 || fb_h < 100) return;
 
-    float size = (fb_w / dpr < 640.0f) ? (122.0f * dpr) : (164.0f * dpr);
+    float size = (fb_w / dpr < 640.0f) ? (122.0f * dpr) : (168.0f * dpr);
     float margin = 14.0f * dpr;
     float x1 = (float)fb_w - margin;
     float x0 = x1 - size;
-    float y0 = 64.0f * dpr; /* Below top HUD bar */
+    float y0 = 64.0f * dpr;
     float y1 = y0 + size;
     float cx = 0.5f * (x0 + x1);
     float cy = 0.5f * (y0 + y1);
 
-    /* Heading-up rotation: player forward always points UP on the minimap. */
-    float world_radius_m = 165.0f;
+    float world_radius_m = 175.0f;
     float px_per_m = (size * 0.5f) / world_radius_m;
     float c_rot = cosf(-veh->yaw_rad);
     float s_rot = sinf(-veh->yaw_rad);
@@ -102,7 +103,7 @@ void ds_hud_draw_minimap(
     hb_rect(&buf, x0, y0, x1, y1, (ds_vec4_t){0.74f, 0.80f, 0.88f, 1.0f});
     hb_rect(&buf, x0 + bw, y0 + bw, x1 - bw, y1 - bw, (ds_vec4_t){0.96f, 0.98f, 0.96f, 0.96f});
 
-    /* Draw roads and traffic signal dots from loaded .dsmt tiles. */
+    /* 1. Streets & signals from loaded .dsmt tiles. */
     for (int si = 0; si < DS_TILE_CACHE_SLOTS; ++si) {
         const ds_tile_slot_t *slot = &tiles->slots[si];
         if (slot->state != DS_TILE_READY) continue;
@@ -115,7 +116,7 @@ void ds_hud_draw_minimap(
             ds_vec4_t col = major
                 ? (ds_vec4_t){0.27f, 0.33f, 0.42f, 0.96f}
                 : (ds_vec4_t){0.64f, 0.69f, 0.76f, 0.92f};
-            float half_w = fmaxf(1.2f * dpr, r->width_m * 0.48f * px_per_m);
+            float half_w = fmaxf(1.2f * dpr, r->width_m * 0.46f * px_per_m);
 
             for (uint32_t pi = 0; pi + 1U < r->pt_count; ++pi) {
                 ds_dsmt_pt3_t a = slot->data.road_pts[r->first_pt + pi];
@@ -130,22 +131,15 @@ void ds_hud_draw_minimap(
                     continue;
                 }
 
-                /* Rotate by -veh->yaw_rad so vehicle forward (-Z) maps to minimap UP (-Y screen). */
                 float rax = c_rot * ax + s_rot * az;
                 float raz = -s_rot * ax + c_rot * az;
                 float rbx = c_rot * bx + s_rot * bz;
                 float rbz = -s_rot * bx + c_rot * bz;
 
-                hb_line_thick(
-                    &buf,
-                    cx + rax * px_per_m, cy + raz * px_per_m,
-                    cx + rbx * px_per_m, cy + rbz * px_per_m,
-                    half_w, col
-                );
+                hb_line_thick(&buf, cx + rax * px_per_m, cy + raz * px_per_m, cx + rbx * px_per_m, cy + rbz * px_per_m, half_w, col);
             }
         }
 
-        /* Subtle red/orange signal dots on minimap. */
         for (uint32_t ti = 0; ti < slot->data.tlight_count; ++ti) {
             const ds_dsmt_tlight_t *tl = &slot->data.tlights[ti];
             float ax = (tl->x + toff.x) - veh->pos.x;
@@ -155,19 +149,59 @@ void ds_hud_draw_minimap(
             float raz = -s_rot * ax + c_rot * az;
             float sx = cx + rax * px_per_m;
             float sy = cy + raz * px_per_m;
-            float rdot = 2.4f * dpr;
+            float rdot = 2.3f * dpr;
             hb_rect(&buf, sx - rdot, sy - rdot, sx + rdot, sy + rdot, (ds_vec4_t){0.92f, 0.30f, 0.22f, 0.92f});
         }
     }
 
-    /* Bright blue player directional chevron at minimap center. */
+    /* 2. Driven route trail (emerald green line). */
+    if (trail != nullptr && trail->count >= 2U) {
+        size_t start_i = (trail->count == DS_TRAIL_MAX_PTS) ? trail->head : 0U;
+        ds_vec4_t trail_col = {0.09f, 0.66f, 0.42f, 0.85f};
+        for (size_t k = 0; k + 1U < trail->count; ++k) {
+            ds_latlon_t la = trail->pts[(start_i + k) % DS_TRAIL_MAX_PTS];
+            ds_latlon_t lb = trail->pts[(start_i + k + 1U) % DS_TRAIL_MAX_PTS];
+            ds_vec3_t pa = ds_geo_to_local(&tiles->world_origin, la, 0.0f);
+            ds_vec3_t pb = ds_geo_to_local(&tiles->world_origin, lb, 0.0f);
+            float ax = pa.x - veh->pos.x, az = pa.z - veh->pos.z;
+            float bx = pb.x - veh->pos.x, bz = pb.z - veh->pos.z;
+            if (fminf(fabsf(ax), fabsf(bx)) > world_radius_m * 1.6f &&
+                fminf(fabsf(az), fabsf(bz)) > world_radius_m * 1.6f) {
+                continue;
+            }
+            float rax = c_rot * ax + s_rot * az, raz = -s_rot * ax + c_rot * az;
+            float rbx = c_rot * bx + s_rot * bz, rbz = -s_rot * bx + c_rot * bz;
+            hb_line_thick(&buf, cx + rax * px_per_m, cy + raz * px_per_m, cx + rbx * px_per_m, cy + rbz * px_per_m, 1.8f * dpr, trail_col);
+        }
+    }
+
+    /* 3. Active A->B Route Advisor navigation ribbon (bright blue line). */
+    if (route != nullptr && route->active && route->pt_count >= 2U) {
+        ds_vec4_t nav_col = {0.10f, 0.45f, 1.0f, 0.96f};
+        size_t start_i = route->progress_idx > 1U ? route->progress_idx - 1U : 0U;
+        for (size_t i = start_i; i + 1U < route->pt_count; ++i) {
+            ds_vec3_t pa = ds_geo_to_local(&tiles->world_origin, route->pts[i], 0.0f);
+            ds_vec3_t pb = ds_geo_to_local(&tiles->world_origin, route->pts[i + 1U], 0.0f);
+            float ax = pa.x - veh->pos.x, az = pa.z - veh->pos.z;
+            float bx = pb.x - veh->pos.x, bz = pb.z - veh->pos.z;
+            if (fminf(fabsf(ax), fabsf(bx)) > world_radius_m * 1.7f &&
+                fminf(fabsf(az), fabsf(bz)) > world_radius_m * 1.7f) {
+                continue;
+            }
+            float rax = c_rot * ax + s_rot * az, raz = -s_rot * ax + c_rot * az;
+            float rbx = c_rot * bx + s_rot * bz, rbz = -s_rot * bx + c_rot * bz;
+            hb_line_thick(&buf, cx + rax * px_per_m, cy + raz * px_per_m, cx + rbx * px_per_m, cy + rbz * px_per_m, 2.8f * dpr, nav_col);
+        }
+    }
+
+    /* 4. Bright blue player directional chevron at minimap center. */
     float ar = 7.5f * dpr;
     ds_vec4_t blue = {0.08f, 0.39f, 1.0f, 1.0f};
     hb_push(&buf, cx, cy - ar * 1.25f, blue);
     hb_push(&buf, cx - ar * 0.85f, cy + ar * 0.85f, blue);
     hb_push(&buf, cx + ar * 0.85f, cy + ar * 0.85f, blue);
 
-    /* Re-draw outer 2px frame on top of clipped roads so borders stay razor-sharp. */
+    /* Crisp outer 2px frame. */
     ds_vec4_t border_col = {0.72f, 0.78f, 0.86f, 1.0f};
     hb_rect(&buf, x0, y0, x1, y0 + bw, border_col);
     hb_rect(&buf, x0, y1 - bw, x1, y1, border_col);

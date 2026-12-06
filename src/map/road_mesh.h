@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* DriveSim 2: Your Streets — Procedural 3D street, curb, marking, building & sign mesh builder */
+/* DriveSim 2: Your Streets — ETS2-level 3D terrain, street, German architecture, furniture & GPU-instanced vegetation mesh builder */
 
 #ifndef DRIVESIM_MAP_ROAD_MESH_H
 #define DRIVESIM_MAP_ROAD_MESH_H
@@ -18,9 +18,21 @@ typedef struct {
 } ds_gpu_mesh_t;
 
 typedef struct {
-    ds_gpu_mesh_t asphalt; /* Procedural-grain asphalt road surfaces */
-    ds_gpu_mesh_t solid; /* Curbs, sidewalks, markings, crossings, buildings, poles, signal housings */
-    ds_gpu_mesh_t signs; /* Textured DE StVO traffic sign faces referencing signs atlas */
+    float x, y, z, scale;
+    float yaw;
+} ds_vegt_inst_t;
+
+typedef struct {
+    ds_gpu_mesh_t terrain; /* DEM 17x17 elevation mesh with 0..1 UVs for meadow or DOP20 orthophoto */
+    ds_gpu_mesh_t asphalt; /* PBR-grain asphalt road ribbons draped over DEM */
+    ds_gpu_mesh_t solid; /* Rounded curbs, sidewalks, lane arrows, markings, crossings, lamps, Leitpfosten, guardrails, poles */
+    ds_gpu_mesh_t bldg_walls; /* Textured German plaster + window facades (facade_de.png) */
+    ds_gpu_mesh_t bldg_roofs; /* Textured German pitched Satteldach/Walmdach roofs (roof_tiles_de.png) */
+    ds_gpu_mesh_t signs; /* Textured DE StVO traffic sign faces (signs/DE/atlas.png) */
+
+    /* Per-species GPU instance VBOs for glDrawElementsInstanced */
+    GLuint vegt_vbo[DS_VEGT_KIND_COUNT];
+    GLsizei vegt_count[DS_VEGT_KIND_COUNT];
 } ds_tile_gpu_t;
 
 void ds_tile_gpu_build(

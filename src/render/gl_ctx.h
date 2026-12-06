@@ -19,6 +19,7 @@ typedef struct {
 
 ds_result_t ds_gl_ctx_init(ds_gl_ctx_t *ctx, const char *canvas_selector);
 void ds_gl_ctx_resize(ds_gl_ctx_t *ctx, const char *canvas_selector);
+void ds_gl_ctx_resize_scaled(ds_gl_ctx_t *ctx, const char *canvas_selector, float scale, float max_dpr);
 GLuint ds_gl_compile_program(const char *vs_src, const char *fs_src);
 
 #endif /* __EMSCRIPTEN__ */
