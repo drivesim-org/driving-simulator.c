@@ -413,7 +413,7 @@ static bool point_hits_other_road(
         const ds_dsmt_road_t *o = &tile->roads[rj];
         if (o->pt_count < 2U || o->road_class == DS_ROAD_PEDESTRIAN) continue;
         const ds_road_aabb_t *ab = &aabbs[rj];
-        float pad = ab->half_w + 0.75f;
+        float pad = ab->half_w + 1.15f;
         if (px < ab->min_x - pad || px > ab->max_x + pad || pz < ab->min_z - pad || pz > ab->max_z + pad) {
             continue;
         }
@@ -432,6 +432,32 @@ static bool point_hits_other_road(
         }
     }
     return false;
+}
+
+static bool sidewalk_span_clear(
+    const ds_tile_data_t *tile,
+    const ds_road_aabb_t *aabbs,
+    uint32_t self_ri,
+    ds_vec3_t ca,
+    ds_vec3_t cb,
+    float rx,
+    float rz,
+    float side_sign,
+    float hw
+) {
+    if (aabbs == nullptr) return true;
+    const float ts[3] = {0.0f, 0.5f, 1.0f};
+    const float offs[2] = {hw + 0.15f, hw + 1.45f};
+    for (int i = 0; i < 3; ++i) {
+        float px = ca.x + (cb.x - ca.x) * ts[i];
+        float pz = ca.z + (cb.z - ca.z) * ts[i];
+        for (int j = 0; j < 2; ++j) {
+            float sx = px + rx * (side_sign * offs[j]);
+            float sz = pz + rz * (side_sign * offs[j]);
+            if (point_hits_other_road(tile, aabbs, self_ri, sx, sz)) return false;
+        }
+    }
+    return true;
 }
 
 void ds_tile_gpu_build(
@@ -507,33 +533,22 @@ void ds_tile_gpu_build(
 
             emit_ribbon_strip(&asphalt, a_ext, b_ext, rx, rz, -hw, hw, ry, dist_acc * 0.1f, (dist_acc + seg_len) * 0.1f, surf_col);
 
-            /* Subdivide curbs & sidewalks into ~3m spans and clip cleanly at intersections. */
+            /* Subdivide curbs & sidewalks into ~2.5m spans and clip strictly against all intersecting streets. */
             if (has_curb || sw_r || sw_l) {
-                int chunks = (int)ceilf(seg_len / 3.0f);
+                int chunks = (int)ceilf(seg_len / 2.5f);
                 if (chunks < 1) chunks = 1;
-                if (chunks > 64) chunks = 64;
+                if (chunks > 80) chunks = 80;
                 for (int ci = 0; ci < chunks; ++ci) {
                     float t0 = (float)ci / (float)chunks;
                     float t1 = (float)(ci + 1) / (float)chunks;
-                    float tm = 0.5f * (t0 + t1);
                     ds_vec3_t ca = {pa.x + dx * t0, ry, pa.z + dz * t0};
                     ds_vec3_t cb = {pa.x + dx * t1, ry, pa.z + dz * t1};
-                    float mx = pa.x + dx * tm;
-                    float mz = pa.z + dz * tm;
 
-                    if (has_curb || sw_r) {
-                        float sx = mx + rx * (hw + 0.85f);
-                        float sz = mz + rz * (hw + 0.85f);
-                        if (road_aabbs == nullptr || !point_hits_other_road(tile, road_aabbs, ri, sx, sz)) {
-                            emit_curb_and_sidewalk(&solid, ca, cb, rx, rz, hw, 1.0f, ry, has_curb, sw_r);
-                        }
+                    if ((has_curb || sw_r) && sidewalk_span_clear(tile, road_aabbs, ri, ca, cb, rx, rz, 1.0f, hw)) {
+                        emit_curb_and_sidewalk(&solid, ca, cb, rx, rz, hw, 1.0f, ry, has_curb, sw_r);
                     }
-                    if (has_curb || sw_l) {
-                        float sx = mx - rx * (hw + 0.85f);
-                        float sz = mz - rz * (hw + 0.85f);
-                        if (road_aabbs == nullptr || !point_hits_other_road(tile, road_aabbs, ri, sx, sz)) {
-                            emit_curb_and_sidewalk(&solid, ca, cb, rx, rz, -hw, -1.0f, ry, has_curb, sw_l);
-                        }
+                    if ((has_curb || sw_l) && sidewalk_span_clear(tile, road_aabbs, ri, ca, cb, rx, rz, -1.0f, hw)) {
+                        emit_curb_and_sidewalk(&solid, ca, cb, rx, rz, -hw, -1.0f, ry, has_curb, sw_l);
                     }
                 }
             }

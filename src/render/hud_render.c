@@ -97,28 +97,10 @@ void ds_hud_draw_minimap(
 
     ds_hud_buf_t buf = {};
 
-    /* Crisp white-theme card border + soft map ground backdrop. */
-    hb_rect(&buf, x0 - 2.0f * dpr, y0 - 2.0f * dpr, x1 + 2.0f * dpr, y1 + 2.0f * dpr, (ds_vec4_t){0.82f, 0.86f, 0.91f, 0.96f});
-    hb_rect(&buf, x0, y0, x1, y1, (ds_vec4_t){0.94f, 0.96f, 0.94f, 0.94f});
-
-    /* Clip all map features cleanly inside the minimap square with GL scissor. */
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-    /* First upload & draw the backdrop frame un-scissored. */
-    ds_mat4_t proj = ds_mat4_ortho(0.0f, (float)fb_w, (float)fb_h, 0.0f, -1.0f, 1.0f);
-    glUseProgram(sh->hud_prog);
-    glUniformMatrix4fv(sh->hud_u_proj, 1, GL_FALSE, proj.m);
-    glBindVertexArray(hud->vao);
-    glBindBuffer(GL_ARRAY_BUFFER, hud->vbo);
-
-    if (buf.count > 0) {
-        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(buf.count * sizeof(ds_hud_vtx_t)), buf.data, GL_STREAM_DRAW);
-        glDrawArrays(GL_TRIANGLES, 0, (GLsizei)buf.count);
-    }
-    buf.count = 0;
+    /* Crisp white-theme card border + clean light map backdrop (single atomic VBO batch). */
+    float bw = 2.0f * dpr;
+    hb_rect(&buf, x0, y0, x1, y1, (ds_vec4_t){0.74f, 0.80f, 0.88f, 1.0f});
+    hb_rect(&buf, x0 + bw, y0 + bw, x1 - bw, y1 - bw, (ds_vec4_t){0.96f, 0.98f, 0.96f, 0.96f});
 
     /* Draw roads and traffic signal dots from loaded .dsmt tiles. */
     for (int si = 0; si < DS_TILE_CACHE_SLOTS; ++si) {
@@ -131,8 +113,8 @@ void ds_hud_draw_minimap(
             if (r->pt_count < 2U) continue;
             bool major = r->road_class <= DS_ROAD_TERTIARY;
             ds_vec4_t col = major
-                ? (ds_vec4_t){0.27f, 0.33f, 0.42f, 0.95f}
-                : (ds_vec4_t){0.62f, 0.67f, 0.74f, 0.90f};
+                ? (ds_vec4_t){0.27f, 0.33f, 0.42f, 0.96f}
+                : (ds_vec4_t){0.64f, 0.69f, 0.76f, 0.92f};
             float half_w = fmaxf(1.2f * dpr, r->width_m * 0.48f * px_per_m);
 
             for (uint32_t pi = 0; pi + 1U < r->pt_count; ++pi) {
@@ -185,8 +167,25 @@ void ds_hud_draw_minimap(
     hb_push(&buf, cx - ar * 0.85f, cy + ar * 0.85f, blue);
     hb_push(&buf, cx + ar * 0.85f, cy + ar * 0.85f, blue);
 
+    /* Re-draw outer 2px frame on top of clipped roads so borders stay razor-sharp. */
+    ds_vec4_t border_col = {0.72f, 0.78f, 0.86f, 1.0f};
+    hb_rect(&buf, x0, y0, x1, y0 + bw, border_col);
+    hb_rect(&buf, x0, y1 - bw, x1, y1, border_col);
+    hb_rect(&buf, x0, y0, x0 + bw, y1, border_col);
+    hb_rect(&buf, x1 - bw, y0, x1, y1, border_col);
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glEnable(GL_SCISSOR_TEST);
     glScissor((GLint)x0, (GLint)(fb_h - (int)y1), (GLsizei)size, (GLsizei)size);
+
+    ds_mat4_t proj = ds_mat4_ortho(0.0f, (float)fb_w, (float)fb_h, 0.0f, -1.0f, 1.0f);
+    glUseProgram(sh->hud_prog);
+    glUniformMatrix4fv(sh->hud_u_proj, 1, GL_FALSE, proj.m);
+    glBindVertexArray(hud->vao);
+    glBindBuffer(GL_ARRAY_BUFFER, hud->vbo);
     if (buf.count > 0) {
         glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(buf.count * sizeof(ds_hud_vtx_t)), buf.data, GL_STREAM_DRAW);
         glDrawArrays(GL_TRIANGLES, 0, (GLsizei)buf.count);
