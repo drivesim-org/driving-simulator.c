@@ -191,7 +191,8 @@ void test_physics_run(void) {
     ds_vehicle_state_init(&mt, (ds_vec3_t){0, 0, 0}, 0.0f);
     ds_vehicle_set_transmission(&mt, DS_TRANS_MANUAL);
     DS_CHECK(mt.transmission == DS_TRANS_MANUAL);
-    DS_CHECK(mt.manual_gear == 1);
+    DS_CHECK(mt.manual_gear == 0); /* Starts safely in Neutral at standstill */
+    ds_vehicle_shift_up(&mt);
     ds_vehicle_shift_up(&mt);
     ds_vehicle_shift_up(&mt);
     DS_CHECK(mt.manual_gear == 3);
@@ -204,7 +205,7 @@ void test_physics_run(void) {
     DS_CHECK(mt.stalled);
     DS_CHECK_NEAR(mt.engine_rpm, 0.0f, 1.0f);
 
-    /* Ignition restart brings engine back to idle & neutral or gear 1 smoothly. */
+    /* Ignition restart brings engine back to idle smoothly. */
     ds_vehicle_restart_engine(&mt);
     DS_CHECK(!mt.stalled);
     DS_CHECK(mt.engine_rpm > 600.0f);
@@ -219,14 +220,16 @@ void test_physics_run(void) {
     DS_CHECK(mt.speed_mps < -0.5f);
     DS_CHECK(mt.pitch_rad > 0.05f);
 
-    /* Hill start with handbrake -> release + 1st gear + throttle climbs uphill (> 0). */
+    /* Hill start with handbrake (clutch pressed while holding on hill) -> release + 1st gear climbs uphill (> 0). */
     mt.speed_mps = 0.0f;
     ds_vehicle_set_manual_gear(&mt, 1);
     ds_vehicle_toggle_handbrake(&mt);
+    ds_vehicle_input_t hold_clutch = {.clutch = 1.0f};
     for (int i = 0; i < 40; ++i) {
-        ds_vehicle_step_terrain(&mt, &def, &idle_in, 10.0f, 0.10f, 0.0f, 0.02f);
+        ds_vehicle_step_terrain(&mt, &def, &hold_clutch, 10.0f, 0.10f, 0.0f, 0.02f);
     }
     DS_CHECK_NEAR(mt.speed_mps, 0.0f, 0.02f); /* Handbrake holds on hill */
+    DS_CHECK(!mt.stalled);
     ds_vehicle_toggle_handbrake(&mt);
     ds_vehicle_input_t hill_go = {.throttle = 0.9f, .clutch = 0.35f};
     for (int i = 0; i < 50; ++i) {

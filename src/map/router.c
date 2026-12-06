@@ -118,12 +118,12 @@ ds_result_t ds_rg_parse(const uint8_t *buf, size_t len, ds_routing_graph_t *out)
     return DS_OK;
 }
 
-static uint32_t find_nearest_node(const ds_routing_graph_t *g, ds_latlon_t pos) {
+static uint32_t find_nearest_node(const ds_routing_graph_t *g, ds_latlon_t pos, bool require_outgoing) {
     uint32_t best = 0;
     double best_d2 = DBL_MAX;
     double cos_lat = cos(pos.lat * DS_DEG2RAD);
     for (uint32_t i = 0; i < g->node_count; ++i) {
-        if (g->adj_head[i] == g->adj_head[i + 1U]) continue;
+        if (require_outgoing && g->adj_head[i] == g->adj_head[i + 1U]) continue;
         double dlat = ((double)g->nodes[i].lat_e6 * 1e-6) - pos.lat;
         double dlon = (((double)g->nodes[i].lon_e6 * 1e-6) - pos.lon) * cos_lat;
         double d2 = dlat * dlat + dlon * dlon;
@@ -217,8 +217,8 @@ ds_result_t ds_route_compute(
     if (g == nullptr || !g->loaded || out == nullptr) return DS_ERR_INVALID_ARG;
     ds_route_clear(out);
 
-    uint32_t s_node = find_nearest_node(g, start);
-    uint32_t t_node = find_nearest_node(g, dest);
+    uint32_t s_node = find_nearest_node(g, start, true);
+    uint32_t t_node = find_nearest_node(g, dest, false);
     if (s_node == t_node) return DS_ERR_NOT_FOUND;
 
     uint32_t n = g->node_count;
