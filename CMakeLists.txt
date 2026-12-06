@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# DriveSim 2: Your Streets — Unified C23 CMake configuration (Emscripten WASM + Native tests)
+
+cmake_minimum_required(VERSION 3.22)
+project(drivesim2 LANGUAGES C)
+
+set(CMAKE_C_STANDARD 23)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+option(DRIVESIM_SANITIZERS "Enable ASan and UBSan on native builds" OFF)
+
+set(DRIVESIM_CORE_SOURCES
+    src/core/geo.c
+    src/core/sun.c
+    src/i18n/i18n.c
+    src/i18n/changelog.c
+    src/rules/license_cat.c
+    src/rules/country_profile.c
+)
+
+add_library(drivesim_core STATIC ${DRIVESIM_CORE_SOURCES})
+target_include_directories(drivesim_core
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+    SYSTEM PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party
+)
+target_compile_options(drivesim_core PRIVATE -Wall -Wextra -Werror)
+
+if(EMSCRIPTEN)
+    add_executable(drivesim
+        src/main.c
+        src/render/gl_ctx.c
+    )
+    target_link_libraries(drivesim PRIVATE drivesim_core)
+    target_compile_options(drivesim PRIVATE -Wall -Wextra -Werror)
+
+    set_target_properties(drivesim PROPERTIES
+        OUTPUT_NAME "drivesim"
+        SUFFIX ".js"
+    )
+
+    target_link_options(drivesim PRIVATE
+        -sUSE_WEBGL2=1
+        -sFULL_ES3=1
+        -sALLOW_MEMORY_GROWTH=1
+        -sFETCH=1
+        -sENVIRONMENT=web
+        "-sEXPORTED_FUNCTIONS=_main,_ds_get_version,_ds_get_i18n,_ds_set_lang,_ds_get_lang,_ds_get_changelog_title,_ds_get_changelog_body"
+        "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToUTF8,lengthBytesUTF8"
+    )
+
+    # Assemble clean static dist/ output alongside the WASM bundle.
+    set(DRIVESIM_DIST_DIR "${CMAKE_BINARY_DIR}/dist")
+    add_custom_command(TARGET drivesim POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${DRIVESIM_DIST_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_BINARY_DIR}/drivesim.js"
+            "${CMAKE_BINARY_DIR}/drivesim.wasm"
+            "${CMAKE_CURRENT_SOURCE_DIR}/web/index.html"
+            "${CMAKE_CURRENT_SOURCE_DIR}/web/style.css"
+            "${CMAKE_CURRENT_SOURCE_DIR}/web/glue.js"
+            "${DRIVESIM_DIST_DIR}/"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+            "${DRIVESIM_DIST_DIR}/assets"
+        COMMENT "Packaging DriveSim 2 static dist/ bundle"
+    )
+else()
+    if(DRIVESIM_SANITIZERS)
+        target_compile_options(drivesim_core PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(drivesim_core INTERFACE -fsanitize=address,undefined)
+    endif()
+
+    enable_testing()
+    add_executable(drivesim_tests
+        tests/test_main.c
+        tests/test_geo.c
+        tests/test_sun.c
+        tests/test_i18n.c
+    )
+    target_link_libraries(drivesim_tests PRIVATE drivesim_core m)
+    target_compile_options(drivesim_tests PRIVATE -Wall -Wextra -Werror)
+    add_test(NAME drivesim_unit_tests COMMAND drivesim_tests)
+endif()

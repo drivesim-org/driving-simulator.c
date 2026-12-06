@@ -1,0 +1,24 @@
+# Build artifacts
+build/
+build-wasm/
+dist/
+*.o
+*.a
+*.wasm
+*.wasm.map
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# OSM intermediate caches
+tools/map-builder/cache/
+tools/map-builder/out/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

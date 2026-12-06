@@ -1,0 +1,72 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* DriveSim 2: Your Streets — Light (white) default UI theme */
+
+:root {
+  --bg-surface: #ffffff;
+  --bg-muted: #f4f6f9;
+  --text-primary: #141b26;
+  --text-secondary: #4e5d73;
+  --accent: #1463ff;
+  --accent-hover: #0e4fd1;
+  --border: #dce3ec;
+  --danger: #d92d20;
+  --shadow: 0 12px 32px rgba(20, 27, 38, 0.12);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+#canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.ui-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.boot-card {
+  pointer-events: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 24px 28px;
+  box-shadow: var(--shadow);
+  text-align: center;
+  max-width: 460px;
+  width: 100%;
+}
+
+.boot-card h1 {
+  margin: 0 0 8px;
+  font-size: 1.5rem;
+}
+
+.boot-card p {
+  margin: 0;
+  color: var(--text-secondary);
+}
