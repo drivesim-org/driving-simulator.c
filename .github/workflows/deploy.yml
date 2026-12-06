@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Deploy Static Bundle to c.drivesim.org
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Optional CI run ID to deploy (defaults to latest successful CI run on main)"
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: "deploy-c-drivesim-org"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy prebuilt dist/ to c.drivesim.org (zero server builds)
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    steps:
+      - name: Check if GCP_SA_KEY secret is configured
+        id: check_secret
+        env:
+          HAS_KEY: ${{ secrets.GCP_SA_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GCP_SA_KEY repository secret is not set; skipping automatic VPS deployment."
+          fi
+
+      - name: Download prebuilt drivesim-dist artifact from CI
+        if: steps.check_secret.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_ID="${{ github.event.inputs.run_id || github.event.workflow_run.id }}"
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID=$(gh run list -R "${{ github.repository }}" --workflow ci.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          fi
+          echo "Deploying CI artifact from run $RUN_ID"
+          mkdir -p dist-deploy
+          gh run download "$RUN_ID" -R "${{ github.repository }}" -n drivesim-dist -D dist-deploy
+          tar -czf c_drivesim_dist.tar.gz -C dist-deploy .
+          ls -lh c_drivesim_dist.tar.gz
+
+      - name: Authenticate to Google Cloud
+        if: steps.check_secret.outputs.enabled == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Setup gcloud CLI
+        if: steps.check_secret.outputs.enabled == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Safely sync static files to /var/www/c.drivesim.org via IAP
+        if: steps.check_secret.outputs.enabled == 'true'
+        run: |
+          INSTANCE="instance-20260330-175230"
+          ZONE="us-central1-b"
+          gcloud compute scp c_drivesim_dist.tar.gz "${INSTANCE}:/tmp/c_drivesim_dist.tar.gz" \
+            --zone="$ZONE" --tunnel-through-iap --quiet --scp-flag="-o StrictHostKeyChecking=no"
+          gcloud compute ssh "$INSTANCE" --zone="$ZONE" --tunnel-through-iap --quiet \
+            --ssh-flag="-o StrictHostKeyChecking=no" --command='
+            set -euo pipefail
+            AVAIL_KB=$(df --output=avail / | tail -n 1 | tr -d " ")
+            echo "Free disk KB on /: $AVAIL_KB"
+            if [ "$AVAIL_KB" -lt 204800 ]; then
+              rm -f /tmp/c_drivesim_dist.tar.gz
+              echo "ERROR: less than 200MB free on /, aborting deploy!" >&2
+              exit 1
+            fi
+            sudo mkdir -p /var/www/c.drivesim.org
+            sudo rm -rf /var/www/c.drivesim.org/*
+            sudo tar -xzf /tmp/c_drivesim_dist.tar.gz -C /var/www/c.drivesim.org
+            rm -f /tmp/c_drivesim_dist.tar.gz
+            sudo chown -R antigravity:www-data /var/www/c.drivesim.org
+            sudo chmod -R a+rX /var/www/c.drivesim.org
+            echo "Deployed cleanly to /var/www/c.drivesim.org"
+          '
