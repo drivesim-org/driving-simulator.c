@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Map Builder (OSM -> .dsmt Tiles -> GitHub Pages)
+
+on:
+  workflow_dispatch:
+    inputs:
+      region:
+        description: "Region ID to build"
+        default: "de-he-baunatal"
+        required: true
+      bbox:
+        description: "Bounding box: min_lat,min_lon,max_lat,max_lon"
+        default: "51.238,9.392,51.278,9.448"
+        required: true
+  push:
+    branches: [main]
+    paths:
+      - "tools/map-builder/**"
+      - "src/map/dsmt_format.*"
+      - ".github/workflows/map-builder.yml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-map-tiles"
+  cancel-in-progress: false
+
+jobs:
+  build-tiles:
+    name: Build Baunatal .dsmt v1 Map Tiles
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install osmium-tool
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends osmium-tool
+
+      - name: Build native C23 dsmt_writer
+        run: |
+          cmake -B build-tools -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-tools --target dsmt_writer -j
+
+      - name: Download Geofabrik Hessen OSM extract and clip Baunatal
+        run: |
+          mkdir -p map-work
+          BBOX="${{ github.event.inputs.bbox || '51.238,9.392,51.278,9.448' }}"
+          IFS=',' read -r MIN_LAT MIN_LON MAX_LAT MAX_LON <<< "$BBOX"
+          curl -fSL --retry 3 --retry-delay 5 \
+            https://download.geofabrik.de/europe/germany/hessen-latest.osm.pbf \
+            -o map-work/hessen-latest.osm.pbf
+          osmium extract \
+            --bbox="${MIN_LON},${MIN_LAT},${MAX_LON},${MAX_LAT}" \
+            --strategy=complete_ways \
+            map-work/hessen-latest.osm.pbf \
+            -o map-work/baunatal.osm
+          ls -lh map-work/baunatal.osm
+
+      - name: Compile .dsmt v1 binary tiles and manifest
+        run: |
+          mkdir -p map-pages
+          REGION="${{ github.event.inputs.region || 'de-he-baunatal' }}"
+          BBOX="${{ github.event.inputs.bbox || '51.238,9.392,51.278,9.448' }}"
+          python3 tools/map-builder/fetch_osm.py \
+            --osm map-work/baunatal.osm \
+            --writer build-tools/dsmt_writer \
+            --out map-pages \
+            --region "$REGION" \
+            --country DE \
+            --zoom 15 \
+            --bbox "$BBOX"
+          touch map-pages/.nojekyll
+          cat > map-pages/index.html << 'EOF'
+          <!DOCTYPE html>
+          <html lang="en"><head><meta charset="utf-8"><title>DriveSim 2 Map Tiles</title></head>
+          <body><h1>DriveSim 2 Static Map Tiles (.dsmt v1)</h1>
+          <p>CORS-enabled static tile store for <a href="https://c.drivesim.org">c.drivesim.org</a>.</p>
+          <p><a href="manifest.json">manifest.json</a> · <a href="search_index.json">search_index.json</a></p>
+          </body></html>
+          EOF
+          ls -lh map-pages/
+          head -n 30 map-pages/manifest.json
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: map-pages
+
+  deploy-pages:
+    name: Publish Tiles to GitHub Pages (CORS)
+    needs: build-tiles
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

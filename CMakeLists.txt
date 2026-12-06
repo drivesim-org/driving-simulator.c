@@ -15,6 +15,7 @@ set(DRIVESIM_CORE_SOURCES
     src/core/sun.c
     src/i18n/i18n.c
     src/i18n/changelog.c
+    src/map/dsmt_format.c
     src/rules/license_cat.c
     src/rules/country_profile.c
 )
@@ -73,12 +74,19 @@ else()
         target_link_options(drivesim_core INTERFACE -fsanitize=address,undefined)
     endif()
 
+    add_executable(dsmt_writer
+        tools/map-builder/dsmt_writer.c
+    )
+    target_link_libraries(dsmt_writer PRIVATE drivesim_core m)
+    target_compile_options(dsmt_writer PRIVATE -Wall -Wextra -Werror)
+
     enable_testing()
     add_executable(drivesim_tests
         tests/test_main.c
         tests/test_geo.c
         tests/test_sun.c
         tests/test_i18n.c
+        tests/test_dsmt.c
     )
     target_link_libraries(drivesim_tests PRIVATE drivesim_core m)
     target_compile_options(drivesim_tests PRIVATE -Wall -Wextra -Werror)

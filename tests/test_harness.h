@@ -31,5 +31,6 @@ extern int g_tests_failed;
 void test_geo_run(void);
 void test_sun_run(void);
 void test_i18n_run(void);
+void test_dsmt_run(void);
 
 #endif /* DRIVESIM_TESTS_HARNESS_H */

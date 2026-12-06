@@ -1,0 +1,266 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* DriveSim 2: Your Streets — Native C23 Map Builder (.dsmt v1 binary compiler)
+ *
+ * Reads intermediate line-delimited tile text emitted by fetch_osm.py, compiles
+ * a binary .dsmt v1 tile using the shared engine serializer, verifies CRC32 and
+ * round-trip parsing, and writes the .dsmt output file.
+ */
+
+#include "map/dsmt_format.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    char *data;
+    uint32_t len;
+    uint32_t cap;
+} str_pool_t;
+
+static uint32_t str_pool_add(str_pool_t *pool, const char *s) {
+    if (s == nullptr || s[0] == '\0') return 0U;
+    size_t slen = strlen(s);
+
+    /* Deduplicate existing string entries. */
+    uint32_t off = 0;
+    while (off < pool->len) {
+        const char *cur = pool->data + off;
+        size_t clen = strlen(cur);
+        if (clen == slen && memcmp(cur, s, slen) == 0) {
+            return off;
+        }
+        off += (uint32_t)clen + 1U;
+    }
+
+    uint32_t need = pool->len + (uint32_t)slen + 1U;
+    if (need > pool->cap) {
+        uint32_t new_cap = pool->cap == 0U ? 1024U : pool->cap * 2U;
+        while (new_cap < need) new_cap *= 2U;
+        char *next = realloc(pool->data, new_cap);
+        if (next == nullptr) return 0U;
+        pool->data = next;
+        pool->cap = new_cap;
+    }
+    uint32_t pos = pool->len;
+    memcpy(pool->data + pos, s, slen + 1U);
+    pool->len = need;
+    return pos;
+}
+
+#define DS_VEC_PUSH(arr, count, cap, val) do { \
+    if ((count) >= (cap)) { \
+        uint32_t _nc = (cap) == 0U ? 64U : (cap) * 2U; \
+        void *_np = realloc((arr), (size_t)_nc * sizeof(*(arr))); \
+        if (_np == nullptr) { fprintf(stderr, "OOM\n"); return 1; } \
+        (arr) = _np; \
+        (cap) = _nc; \
+    } \
+    (arr)[(count)++] = (val); \
+} while (0)
+
+static void unescape_tab(char *s) {
+    for (char *p = s; *p != '\0'; ++p) {
+        if (*p == '\r' || *p == '\n') {
+            *p = '\0';
+            break;
+        }
+    }
+}
+
+static char *next_field(char **cursor) {
+    static char empty_str[1] = {0};
+    if (*cursor == nullptr) return empty_str;
+    char *start = *cursor;
+    char *tab = strchr(start, '\t');
+    if (tab != nullptr) {
+        *tab = '\0';
+        *cursor = tab + 1;
+    } else {
+        *cursor = nullptr;
+    }
+    return start;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 3) {
+        fprintf(stderr, "Usage: %s <input.dsmt.txt> <output.dsmt>\n", argv[0]);
+        return 2;
+    }
+
+    FILE *fp = fopen(argv[1], "r");
+    if (fp == nullptr) {
+        fprintf(stderr, "Failed to open input: %s\n", argv[1]);
+        return 1;
+    }
+
+    ds_tile_data_t tile = {};
+    str_pool_t pool = {};
+    /* Reserve offset 0 as the empty string. */
+    pool.cap = 1024U;
+    pool.data = calloc(1, pool.cap);
+    pool.len = 1U;
+
+    uint32_t road_cap = 0, road_pt_cap = 0;
+    uint32_t bldg_cap = 0, bldg_pt_cap = 0;
+    uint32_t sign_cap = 0, tlight_cap = 0, xing_cap = 0;
+
+    static char line[262144];
+    while (fgets(line, (int)sizeof(line), fp) != nullptr) {
+        unescape_tab(line);
+        if (line[0] == '\0' || line[0] == '#') continue;
+
+        char *cur = line;
+        const char *tag = next_field(&cur);
+
+        if (strcmp(tag, "TILE") == 0) {
+            tile.header.zoom = (uint8_t)strtoul(next_field(&cur), nullptr, 10);
+            tile.header.tile_x = (uint32_t)strtoul(next_field(&cur), nullptr, 10);
+            tile.header.tile_y = (uint32_t)strtoul(next_field(&cur), nullptr, 10);
+            const char *iso = next_field(&cur);
+            tile.header.country_iso[0] = iso[0] ? iso[0] : 'D';
+            tile.header.country_iso[1] = iso[1] ? iso[1] : 'E';
+            tile.header.country_iso[2] = '\0';
+            tile.header.origin_lat = strtod(next_field(&cur), nullptr);
+            tile.header.origin_lon = strtod(next_field(&cur), nullptr);
+            tile.header.min_x = strtof(next_field(&cur), nullptr);
+            tile.header.max_x = strtof(next_field(&cur), nullptr);
+            tile.header.min_z = strtof(next_field(&cur), nullptr);
+            tile.header.max_z = strtof(next_field(&cur), nullptr);
+        } else if (strcmp(tag, "ROAD") == 0) {
+            ds_dsmt_road_t r = {};
+            r.osm_id = strtoull(next_field(&cur), nullptr, 10);
+            r.road_class = (ds_road_class_t)strtoul(next_field(&cur), nullptr, 10);
+            r.surface = (ds_surface_t)strtoul(next_field(&cur), nullptr, 10);
+            r.lanes_fwd = (uint8_t)strtoul(next_field(&cur), nullptr, 10);
+            r.lanes_bwd = (uint8_t)strtoul(next_field(&cur), nullptr, 10);
+            r.speed_limit_kmh = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
+            r.flags = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
+            r.width_m = strtof(next_field(&cur), nullptr);
+            r.name_off = str_pool_add(&pool, next_field(&cur));
+            r.ref_off = str_pool_add(&pool, next_field(&cur));
+            uint32_t npts = (uint32_t)strtoul(next_field(&cur), nullptr, 10);
+            r.first_pt = tile.road_pt_count;
+            r.pt_count = npts;
+            char *pts_str = next_field(&cur);
+            char *p = pts_str;
+            uint32_t parsed = 0;
+            while (parsed < npts && p != nullptr && *p != '\0') {
+                ds_dsmt_pt3_t pt = {};
+                pt.x = strtof(p, &p);
+                if (*p == ',') p++;
+                pt.y = strtof(p, &p);
+                if (*p == ',') p++;
+                pt.z = strtof(p, &p);
+                if (*p == ';') p++;
+                DS_VEC_PUSH(tile.road_pts, tile.road_pt_count, road_pt_cap, pt);
+                parsed++;
+            }
+            r.pt_count = parsed;
+            if (parsed >= 2U) {
+                DS_VEC_PUSH(tile.roads, tile.road_count, road_cap, r);
+            }
+        } else if (strcmp(tag, "BLDG") == 0) {
+            ds_dsmt_bldg_t b = {};
+            b.base_y = strtof(next_field(&cur), nullptr);
+            b.height_m = strtof(next_field(&cur), nullptr);
+            b.levels = (uint8_t)strtoul(next_field(&cur), nullptr, 10);
+            b.roof_shape = (ds_roof_shape_t)strtoul(next_field(&cur), nullptr, 10);
+            b.bldg_type = (uint8_t)strtoul(next_field(&cur), nullptr, 10);
+            b.color_rgb = (uint32_t)strtoul(next_field(&cur), nullptr, 16);
+            b.name_off = str_pool_add(&pool, next_field(&cur));
+            uint32_t npts = (uint32_t)strtoul(next_field(&cur), nullptr, 10);
+            b.first_pt = tile.bldg_pt_count;
+            char *pts_str = next_field(&cur);
+            char *p = pts_str;
+            uint32_t parsed = 0;
+            while (parsed < npts && p != nullptr && *p != '\0') {
+                ds_dsmt_pt2_t pt = {};
+                pt.x = strtof(p, &p);
+                if (*p == ',') p++;
+                pt.z = strtof(p, &p);
+                if (*p == ';') p++;
+                DS_VEC_PUSH(tile.bldg_pts, tile.bldg_pt_count, bldg_pt_cap, pt);
+                parsed++;
+            }
+            b.pt_count = parsed;
+            if (parsed >= 3U) {
+                DS_VEC_PUSH(tile.bldgs, tile.bldg_count, bldg_cap, b);
+            }
+        } else if (strcmp(tag, "SIGN") == 0) {
+            ds_dsmt_sign_t s = {};
+            s.x = strtof(next_field(&cur), nullptr);
+            s.y = strtof(next_field(&cur), nullptr);
+            s.z = strtof(next_field(&cur), nullptr);
+            s.yaw_rad = strtof(next_field(&cur), nullptr);
+            s.kind = (ds_sign_kind_t)strtoul(next_field(&cur), nullptr, 10);
+            s.param = (int16_t)strtol(next_field(&cur), nullptr, 10);
+            s.flags = (uint8_t)strtoul(next_field(&cur), nullptr, 10);
+            s.code_off = str_pool_add(&pool, next_field(&cur));
+            DS_VEC_PUSH(tile.signs, tile.sign_count, sign_cap, s);
+        } else if (strcmp(tag, "TLGT") == 0) {
+            ds_dsmt_tlight_t t = {};
+            t.x = strtof(next_field(&cur), nullptr);
+            t.y = strtof(next_field(&cur), nullptr);
+            t.z = strtof(next_field(&cur), nullptr);
+            t.yaw_rad = strtof(next_field(&cur), nullptr);
+            t.intersection_id = (uint32_t)strtoul(next_field(&cur), nullptr, 10);
+            t.phase_group = (uint8_t)strtoul(next_field(&cur), nullptr, 10);
+            t.signal_type = (ds_tlight_type_t)strtoul(next_field(&cur), nullptr, 10);
+            DS_VEC_PUSH(tile.tlights, tile.tlight_count, tlight_cap, t);
+        } else if (strcmp(tag, "XING") == 0) {
+            ds_dsmt_xing_t x = {};
+            x.x = strtof(next_field(&cur), nullptr);
+            x.y = strtof(next_field(&cur), nullptr);
+            x.z = strtof(next_field(&cur), nullptr);
+            x.yaw_rad = strtof(next_field(&cur), nullptr);
+            x.width_m = strtof(next_field(&cur), nullptr);
+            x.kind = (ds_xing_kind_t)strtoul(next_field(&cur), nullptr, 10);
+            DS_VEC_PUSH(tile.xings, tile.xing_count, xing_cap, x);
+        }
+    }
+    fclose(fp);
+
+    tile.strings = pool.data;
+    tile.strings_len = pool.len;
+
+    uint8_t *bin = nullptr;
+    size_t bin_len = 0;
+    ds_result_t res = ds_tile_serialize(&tile, &bin, &bin_len);
+    if (res != DS_OK) {
+        fprintf(stderr, "ds_tile_serialize failed (%d)\n", (int)res);
+        ds_tile_free(&tile);
+        return 1;
+    }
+
+    /* Round-trip verify with the exact engine parser before writing to disk. */
+    ds_tile_data_t verify = {};
+    res = ds_tile_parse(bin, bin_len, &verify);
+    if (res != DS_OK || verify.road_count != tile.road_count || verify.bldg_count != tile.bldg_count) {
+        fprintf(stderr, "Round-trip verification failed (%d)\n", (int)res);
+        free(bin);
+        ds_tile_free(&verify);
+        ds_tile_free(&tile);
+        return 1;
+    }
+    ds_tile_free(&verify);
+
+    FILE *out = fopen(argv[2], "wb");
+    if (out == nullptr) {
+        fprintf(stderr, "Failed to open output: %s\n", argv[2]);
+        free(bin);
+        ds_tile_free(&tile);
+        return 1;
+    }
+    if (fwrite(bin, 1, bin_len, out) != bin_len) {
+        fprintf(stderr, "Failed to write output: %s\n", argv[2]);
+        fclose(out);
+        free(bin);
+        ds_tile_free(&tile);
+        return 1;
+    }
+    fclose(out);
+    free(bin);
+    ds_tile_free(&tile);
+    return 0;
+}
