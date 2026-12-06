@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* DriveSim 2: Your Streets — Live WebGL2 road minimap HUD renderer */
+
+#ifndef DRIVESIM_RENDER_HUD_RENDER_H
+#define DRIVESIM_RENDER_HUD_RENDER_H
+
+#include "core/types.h"
+#include "map/tile_loader.h"
+#include "render/shaders.h"
+#include "vehicle/vehicle_physics.h"
+
+#ifdef __EMSCRIPTEN__
+#include <GLES3/gl3.h>
+
+typedef struct {
+    GLuint vao;
+    GLuint vbo;
+    size_t vbo_cap_bytes;
+} ds_hud_renderer_t;
+
+void ds_hud_init(ds_hud_renderer_t *hud);
+void ds_hud_draw_minimap(
+    ds_hud_renderer_t *hud,
+    const ds_shaders_t *sh,
+    const ds_tile_manager_t *tiles,
+    const ds_vehicle_state_t *veh,
+    int fb_w,
+    int fb_h,
+    float dpr
+);
+void ds_hud_destroy(ds_hud_renderer_t *hud);
+
+#endif /* __EMSCRIPTEN__ */
+
+#endif /* DRIVESIM_RENDER_HUD_RENDER_H */

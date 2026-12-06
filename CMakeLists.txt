@@ -19,6 +19,7 @@ set(DRIVESIM_CORE_SOURCES
     src/map/dsmt_format.c
     src/map/snap_to_road.c
     src/map/traffic_lights.c
+    src/render/camera.c
     src/rules/license_cat.c
     src/rules/country_profile.c
     src/vehicle/vehicle_def.c
@@ -36,11 +37,20 @@ target_include_directories(drivesim_core
 target_compile_options(drivesim_core PRIVATE -Wall -Wextra -Werror)
 
 if(EMSCRIPTEN)
+    add_library(drivesim_third_party STATIC src/render/third_party_impl.c)
+    target_include_directories(drivesim_third_party SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+
     add_executable(drivesim
         src/main.c
+        src/map/road_mesh.c
+        src/map/tile_loader.c
         src/render/gl_ctx.c
+        src/render/shaders.c
+        src/render/glb_loader.c
+        src/render/hud_render.c
+        src/render/renderer.c
     )
-    target_link_libraries(drivesim PRIVATE drivesim_core)
+    target_link_libraries(drivesim PRIVATE drivesim_core drivesim_third_party)
     target_compile_options(drivesim PRIVATE -Wall -Wextra -Werror)
 
     set_target_properties(drivesim PROPERTIES
