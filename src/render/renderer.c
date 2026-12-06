@@ -209,7 +209,7 @@ static void draw_traffic_light_lenses(
         };
 
         for (int li = 0; li < 3; ++li) {
-            ds_vec3_t lpos = {wx + nx * 0.355f, t->y + LENS_Y[li], wz + nz * 0.355f};
+            ds_vec3_t lpos = {wx + nx * 0.355f, LENS_Y[li], wz + nz * 0.355f};
             ds_mat4_t model = ds_mat4_mul(
                 ds_mat4_translate(lpos),
                 ds_mat4_mul(ds_mat4_rotate_y(lens_yaw), ds_mat4_scale((ds_vec3_t){0.24f, 0.24f, 1.0f}))
@@ -243,7 +243,8 @@ void ds_renderer_draw_frame(
     const ds_vehicle_def_t *vdef,
     ds_camera_mode_t cam_mode,
     double sim_time_s,
-    bool show_hud
+    bool show_hud,
+    bool minimap_expanded
 ) {
     if (r == nullptr || !r->initialized || gl == nullptr || cam == nullptr || sun == nullptr) return;
     (void)vdef;
@@ -361,9 +362,9 @@ void ds_renderer_draw_frame(
         draw_vehicle(r, cam, veh, cam_mode);
     }
 
-    /* 6. Live WebGL2 road minimap HUD. */
+    /* 6. Live WebGL2 road minimap HUD (corner or enlarged overview mode). */
     if (show_hud && tiles != nullptr && veh != nullptr) {
-        ds_hud_draw_minimap(&r->hud, sh, tiles, veh, gl->width, gl->height, gl->dpr);
+        ds_hud_draw_minimap(&r->hud, sh, tiles, veh, gl->width, gl->height, gl->dpr, minimap_expanded);
     }
 }
 

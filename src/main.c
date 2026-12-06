@@ -33,6 +33,12 @@ EMSCRIPTEN_KEEPALIVE int ds_get_lang(void) { return (int)g_app.settings.lang; }
 
 EMSCRIPTEN_KEEPALIVE int ds_get_changelog_count(void) { return (int)ds_changelog_count(); }
 
+EMSCRIPTEN_KEEPALIVE const char *ds_get_changelog_version(int idx) {
+    const ds_changelog_entry_t *e = ds_changelog_get((size_t)idx);
+    if (e == nullptr || e->version == nullptr) return "";
+    return e->version;
+}
+
 EMSCRIPTEN_KEEPALIVE const char *ds_get_changelog_title(int idx, int lang) {
     const ds_changelog_entry_t *e = ds_changelog_get((size_t)idx);
     if (e == nullptr || lang < 0 || lang >= DS_LANG_COUNT) return "";
@@ -126,6 +132,12 @@ EMSCRIPTEN_KEEPALIVE void ds_action_cruise(void) { ds_vehicle_toggle_cruise(&g_a
 EMSCRIPTEN_KEEPALIVE void ds_action_cruise_adj(float delta) { ds_vehicle_adjust_cruise(&g_app.vehicle, delta); }
 EMSCRIPTEN_KEEPALIVE void ds_action_cycle_camera(void) {
     g_app.settings.camera_mode = (ds_camera_mode_t)((g_app.settings.camera_mode + 1U) % DS_CAM_COUNT);
+}
+EMSCRIPTEN_KEEPALIVE void ds_set_minimap_expanded(int expanded) {
+    g_app.minimap_expanded = (expanded != 0);
+}
+EMSCRIPTEN_KEEPALIVE void ds_set_render_paused(int paused) {
+    g_app.render_paused = (paused != 0);
 }
 
 int main(void) {

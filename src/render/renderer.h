@@ -50,7 +50,8 @@ void ds_renderer_draw_frame(
     const ds_vehicle_def_t *vdef,
     ds_camera_mode_t cam_mode,
     double sim_time_s,
-    bool show_hud
+    bool show_hud,
+    bool minimap_expanded
 );
 
 void ds_renderer_destroy(ds_renderer_t *r);

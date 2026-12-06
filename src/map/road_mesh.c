@@ -218,8 +218,9 @@ static void emit_building(ds_vbuf_t *vb, const ds_dsmt_bldg_t *b, const ds_dsmt_
         ? (ds_vec4_t){0.54f, 0.30f, 0.24f, 1.0f}
         : (ds_vec4_t){0.42f, 0.44f, 0.47f, 1.0f};
 
-    float y0 = b->base_y;
-    float y1 = b->base_y + b->height_m;
+    /* v0.1.0 renders roads on flat ground y=0; clamp tile DEM elevations so buildings sit flush on ground. */
+    float y0 = 0.0f;
+    float y1 = b->height_m;
     ds_vec2_t z = {0.0f, 0.0f};
 
     /* Extruded exterior walls. Note: pts are CCW in (x, z), where +Z points South ->
@@ -299,10 +300,10 @@ static int sign_atlas_slot(const ds_dsmt_sign_t *s) {
 }
 
 static void emit_sign(ds_vbuf_t *solid, ds_vbuf_t *signs, const ds_dsmt_sign_t *s) {
-    /* Galvanized steel post (height 2.55m). */
+    /* Galvanized steel post (height 2.55m), clamped to flat ground y=0 in v0.1.0. */
     ds_vec4_t pole_col = {0.66f, 0.68f, 0.71f, 1.0f};
     ds_vec4_t back_col = {0.48f, 0.50f, 0.53f, 1.0f};
-    vb_box(solid, (ds_vec3_t){s->x, s->y + 1.25f, s->z}, 0.0f, 0.038f, 1.25f, 0.038f, pole_col);
+    vb_box(solid, (ds_vec3_t){s->x, 1.25f, s->z}, 0.0f, 0.038f, 1.25f, 0.038f, pole_col);
 
     /* Sign face points in direction (sin(yaw), 0, -cos(yaw)) — matching fetch_osm.py heading_yaw_from_vec(dx, dz)=atan2(dx, -dz)!
      * Wait: verify fetch_osm.py: heading_yaw_from_vec(dx, dz) = atan2(dx, -dz).
@@ -316,7 +317,7 @@ static void emit_sign(ds_vbuf_t *solid, ds_vbuf_t *signs, const ds_dsmt_sign_t *
 
     float half_w = 0.36f;
     float half_h = 0.36f;
-    float cy = s->y + 2.35f;
+    float cy = 2.35f;
     float off_f = 0.055f;
 
     ds_vec3_t p0 = {s->x + nx * off_f - rx * half_w, cy - half_h, s->z + nz * off_f - rz * half_w};
@@ -350,14 +351,14 @@ static void emit_tlight_pole(ds_vbuf_t *solid, const ds_dsmt_tlight_t *t) {
     ds_vec4_t pole_col = {0.26f, 0.28f, 0.30f, 1.0f};
     ds_vec4_t housing_col = {0.11f, 0.12f, 0.14f, 1.0f};
 
-    /* Main vertical dark-steel mast (4.6 m tall). */
-    vb_box(solid, (ds_vec3_t){t->x, t->y + 2.3f, t->z}, 0.0f, 0.075f, 2.3f, 0.075f, pole_col);
+    /* Main vertical dark-steel mast (4.6 m tall), clamped to flat ground y=0 in v0.1.0. */
+    vb_box(solid, (ds_vec3_t){t->x, 2.3f, t->z}, 0.0f, 0.075f, 2.3f, 0.075f, pole_col);
 
     /* Signal housing box at y = 3.5m facing oncoming traffic (sin(yaw), 0, -cos(yaw)). */
     float nx = sinf(t->yaw_rad);
     float nz = -cosf(t->yaw_rad);
     float box_yaw = -t->yaw_rad;
-    ds_vec3_t hc = {t->x + nx * 0.18f, t->y + 3.55f, t->z + nz * 0.18f};
+    ds_vec3_t hc = {t->x + nx * 0.18f, 3.55f, t->z + nz * 0.18f};
     vb_box(solid, hc, box_yaw, 0.22f, 0.56f, 0.16f, housing_col);
 }
 

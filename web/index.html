@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>DriveSim 2: Your Streets</title>
-  <link rel="stylesheet" href="style.css?v=0.1.0-3">
+  <link rel="stylesheet" href="style.css?v=0.1.0-4">
 </head>
 <body>
   <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
@@ -37,7 +37,7 @@
       <footer class="panel-footer">
         <span id="cat-country-badge" class="pill"></span>
         <span id="cat-license-badge" class="pill pill-muted"></span>
-        <span id="cat-version-badge" class="pill pill-muted"></span>
+        <button id="cat-version-badge" class="pill pill-btn" type="button"></button>
       </footer>
     </div>
   </div>
@@ -70,11 +70,23 @@
     <div class="hud-top">
       <div class="hud-top-left">
         <button id="btn-hud-menu" class="btn btn-surface btn-sm" type="button">☰</button>
+        <button id="btn-hud-map" class="btn btn-surface btn-sm" type="button" title="Overview Map (M)">🗺</button>
         <button id="btn-hud-settings" class="btn btn-surface btn-sm" type="button">⚙</button>
         <button id="btn-hud-changelog" class="btn btn-surface btn-sm" type="button">★</button>
         <div id="hud-street" class="hud-pill street-pill">Friedrich-Ebert-Allee</div>
       </div>
       <div id="hud-notice" class="hud-notice hidden"></div>
+    </div>
+
+    <!-- Clickable hitbox over WebGL2 minimap to open enlarged Overview Map (M) -->
+    <button id="btn-minimap-hit" class="minimap-hitbox" type="button" title="Overview Map (M)" aria-label="Overview Map">
+      <span class="minimap-expand-badge" aria-hidden="true">⤢</span>
+    </button>
+
+    <!-- Enlarged Overview Map close bar (visible while minimap is zoomed) -->
+    <div id="minimap-zoom-bar" class="minimap-zoom-bar hidden">
+      <strong id="minimap-zoom-title">Overview Map (M)</strong>
+      <button id="btn-close-minimap-zoom" class="btn btn-surface btn-sm" type="button" aria-label="Close">✕</button>
     </div>
 
     <!-- Permanent high-visibility Handbrake warning indicator -->
@@ -84,7 +96,7 @@
     </div>
 
     <!-- Instrument cluster & quick actions -->
-    <div class="hud-cluster">
+    <div id="hud-cluster" class="hud-cluster">
       <div class="cluster-indicators">
         <span id="ind-left" class="ind-lamp" title="Left blinker (Q)">◀</span>
         <span id="ind-low" class="ind-lamp" title="Low beam (L)">🔦</span>
@@ -184,6 +196,11 @@
         <label id="lbl-audio" for="chk-audio"></label>
       </div>
 
+      <div class="settings-version-bar">
+        <button id="btn-open-changelog-from-set" class="btn btn-secondary btn-sm" type="button"></button>
+        <button id="set-version-badge" class="pill pill-btn" type="button"></button>
+      </div>
+
       <div class="modal-footer">
         <button id="btn-done-settings" class="btn btn-primary" type="button"></button>
       </div>
@@ -216,7 +233,7 @@
     </div>
   </div>
 
-  <script src="glue.js?v=0.1.0-3"></script>
-  <script async src="drivesim.js?v=0.1.0-3"></script>
+  <script src="glue.js?v=0.1.0-4"></script>
+  <script async src="drivesim.js?v=0.1.0-4"></script>
 </body>
 </html>

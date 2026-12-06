@@ -205,6 +205,10 @@ static void update_current_street(ds_app_t *app) {
 
 void ds_app_frame(ds_app_t *app) {
     if (app == nullptr) return;
+    if (app->render_paused) {
+        app->last_time_s = emscripten_get_now() * 0.001;
+        return;
+    }
     ds_gl_ctx_resize(&app->gl, "#canvas");
 
     double now_s = emscripten_get_now() * 0.001;
@@ -302,7 +306,8 @@ void ds_app_frame(ds_app_t *app) {
         &app->vehicle_def,
         app->screen == DS_SCREEN_DRIVING ? app->settings.camera_mode : DS_CAM_CHASE,
         app->sim_time_s,
-        app->screen == DS_SCREEN_DRIVING
+        app->screen == DS_SCREEN_DRIVING,
+        app->minimap_expanded
     );
 }
 

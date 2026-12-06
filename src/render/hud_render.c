@@ -76,21 +76,32 @@ void ds_hud_draw_minimap(
     const ds_vehicle_state_t *veh,
     int fb_w,
     int fb_h,
-    float dpr
+    float dpr,
+    bool expanded
 ) {
     if (hud == nullptr || sh == nullptr || tiles == nullptr || veh == nullptr || fb_w < 100 || fb_h < 100) return;
 
-    float size = (fb_w / dpr < 640.0f) ? (122.0f * dpr) : (164.0f * dpr);
-    float margin = 14.0f * dpr;
-    float x1 = (float)fb_w - margin;
-    float x0 = x1 - size;
-    float y0 = 64.0f * dpr; /* Below top HUD bar */
-    float y1 = y0 + size;
+    float size, x0, x1, y0, y1, world_radius_m;
+    if (expanded) {
+        size = fminf((float)fb_w, (float)fb_h) * 0.78f;
+        x0 = 0.5f * ((float)fb_w - size);
+        y0 = 0.5f * ((float)fb_h - size);
+        x1 = x0 + size;
+        y1 = y0 + size;
+        world_radius_m = 460.0f;
+    } else {
+        size = (fb_w / dpr < 640.0f) ? (122.0f * dpr) : (164.0f * dpr);
+        float margin = 14.0f * dpr;
+        x1 = (float)fb_w - margin;
+        x0 = x1 - size;
+        y0 = 64.0f * dpr; /* Below top HUD bar */
+        y1 = y0 + size;
+        world_radius_m = 165.0f;
+    }
     float cx = 0.5f * (x0 + x1);
     float cy = 0.5f * (y0 + y1);
 
     /* Heading-up rotation: player forward always points UP on the minimap. */
-    float world_radius_m = 165.0f;
     float px_per_m = (size * 0.5f) / world_radius_m;
     float c_rot = cosf(-veh->yaw_rad);
     float s_rot = sinf(-veh->yaw_rad);
@@ -98,9 +109,9 @@ void ds_hud_draw_minimap(
     ds_hud_buf_t buf = {};
 
     /* Crisp white-theme card border + clean light map backdrop (single atomic VBO batch). */
-    float bw = 2.0f * dpr;
+    float bw = (expanded ? 3.0f : 2.0f) * dpr;
     hb_rect(&buf, x0, y0, x1, y1, (ds_vec4_t){0.74f, 0.80f, 0.88f, 1.0f});
-    hb_rect(&buf, x0 + bw, y0 + bw, x1 - bw, y1 - bw, (ds_vec4_t){0.96f, 0.98f, 0.96f, 0.96f});
+    hb_rect(&buf, x0 + bw, y0 + bw, x1 - bw, y1 - bw, (ds_vec4_t){0.96f, 0.98f, 0.96f, 0.97f});
 
     /* Draw roads and traffic signal dots from loaded .dsmt tiles. */
     for (int si = 0; si < DS_TILE_CACHE_SLOTS; ++si) {
@@ -115,7 +126,7 @@ void ds_hud_draw_minimap(
             ds_vec4_t col = major
                 ? (ds_vec4_t){0.27f, 0.33f, 0.42f, 0.96f}
                 : (ds_vec4_t){0.64f, 0.69f, 0.76f, 0.92f};
-            float half_w = fmaxf(1.2f * dpr, r->width_m * 0.48f * px_per_m);
+            float half_w = fmaxf((expanded ? 1.5f : 1.2f) * dpr, r->width_m * 0.48f * px_per_m);
 
             for (uint32_t pi = 0; pi + 1U < r->pt_count; ++pi) {
                 ds_dsmt_pt3_t a = slot->data.road_pts[r->first_pt + pi];
@@ -155,20 +166,22 @@ void ds_hud_draw_minimap(
             float raz = -s_rot * ax + c_rot * az;
             float sx = cx + rax * px_per_m;
             float sy = cy + raz * px_per_m;
-            float rdot = 2.4f * dpr;
+            float rdot = (expanded ? 3.2f : 2.4f) * dpr;
             hb_rect(&buf, sx - rdot, sy - rdot, sx + rdot, sy + rdot, (ds_vec4_t){0.92f, 0.30f, 0.22f, 0.92f});
         }
     }
 
     /* Bright blue player directional chevron at minimap center. */
-    float ar = 7.5f * dpr;
+    float ar = (expanded ? 11.0f : 7.5f) * dpr;
     ds_vec4_t blue = {0.08f, 0.39f, 1.0f, 1.0f};
     hb_push(&buf, cx, cy - ar * 1.25f, blue);
     hb_push(&buf, cx - ar * 0.85f, cy + ar * 0.85f, blue);
     hb_push(&buf, cx + ar * 0.85f, cy + ar * 0.85f, blue);
 
-    /* Re-draw outer 2px frame on top of clipped roads so borders stay razor-sharp. */
-    ds_vec4_t border_col = {0.72f, 0.78f, 0.86f, 1.0f};
+    /* Re-draw outer frame on top of clipped roads so borders stay razor-sharp. */
+    ds_vec4_t border_col = expanded
+        ? (ds_vec4_t){0.08f, 0.39f, 1.0f, 1.0f}
+        : (ds_vec4_t){0.72f, 0.78f, 0.86f, 1.0f};
     hb_rect(&buf, x0, y0, x1, y0 + bw, border_col);
     hb_rect(&buf, x0, y1 - bw, x1, y1, border_col);
     hb_rect(&buf, x0, y0, x0 + bw, y1, border_col);
@@ -178,14 +191,24 @@ void ds_hud_draw_minimap(
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glEnable(GL_SCISSOR_TEST);
-    glScissor((GLint)x0, (GLint)(fb_h - (int)y1), (GLsizei)size, (GLsizei)size);
 
     ds_mat4_t proj = ds_mat4_ortho(0.0f, (float)fb_w, (float)fb_h, 0.0f, -1.0f, 1.0f);
     glUseProgram(sh->hud_prog);
     glUniformMatrix4fv(sh->hud_u_proj, 1, GL_FALSE, proj.m);
     glBindVertexArray(hud->vao);
     glBindBuffer(GL_ARRAY_BUFFER, hud->vbo);
+
+    if (expanded) {
+        /* Dim full viewport behind the enlarged overview map card. */
+        ds_hud_buf_t dim = {};
+        hb_rect(&dim, 0.0f, 0.0f, (float)fb_w, (float)fb_h, (ds_vec4_t){0.06f, 0.09f, 0.16f, 0.56f});
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(dim.count * sizeof(ds_hud_vtx_t)), dim.data, GL_STREAM_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, (GLsizei)dim.count);
+        free(dim.data);
+    }
+
+    glEnable(GL_SCISSOR_TEST);
+    glScissor((GLint)x0, (GLint)(fb_h - (int)y1), (GLsizei)size, (GLsizei)size);
     if (buf.count > 0) {
         glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(buf.count * sizeof(ds_hud_vtx_t)), buf.data, GL_STREAM_DRAW);
         glDrawArrays(GL_TRIANGLES, 0, (GLsizei)buf.count);

@@ -26,7 +26,8 @@ void ds_hud_draw_minimap(
     const ds_vehicle_state_t *veh,
     int fb_w,
     int fb_h,
-    float dpr
+    float dpr,
+    bool expanded
 );
 void ds_hud_destroy(ds_hud_renderer_t *hud);
 

@@ -55,6 +55,8 @@ typedef struct {
     int notice_str_id; /* 0 = none, else ds_str_id_t */
     float notice_timer;
     bool pending_click_audio;
+    bool minimap_expanded;
+    bool render_paused;
 
     /* Cached JSON output buffers for thin JS glue */
     char hud_json[768];

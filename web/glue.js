@@ -6,6 +6,7 @@
 
 (() => {
   const STORAGE_KEY = 'drivesim2_settings_v1';
+  const LIVE_URL = 'https://c.drivesim.org';
   const LANG_CODES = ['en', 'de', 'ru', 'es', 'fr'];
 
   // String IDs matching src/i18n/i18n.h
@@ -19,7 +20,12 @@
     EXIT_CONFIRM_BODY: 25, CONTINUE: 26, EXIT: 27, HANDBRAKE: 28,
     CRUISE_CONTROL: 29, SPEED_UNIT_KMH: 30, COUNTRY_ACTIVE: 31,
     TRANSMISSION_AUTO: 32, CONTROLS_HINT: 33, LICENSE_NOTICE: 34,
+    CURRENT_VERSION: 35, OPEN_LATEST: 36, ARCHIVE_BANNER: 37,
+    VERSION_HISTORY: 38, MAP_OVERVIEW: 39,
   };
+
+  let minimapExpanded = false;
+  let currentScreen = 0;
 
   let ready = false;
   let vehicleCatalog = [];
@@ -155,12 +161,22 @@
     document.documentElement.lang = langCode;
     document.title = t(STR.APP_TITLE);
 
+    const verStr = Module.ccall('ds_get_version', 'string', [], []);
+    const histTitle = t(STR.VERSION_HISTORY);
+    const mapTitle = t(STR.MAP_OVERVIEW);
     $('cat-app-title').textContent = t(STR.APP_TITLE);
     $('cat-subtitle').textContent = t(STR.SUBTITLE);
     $('cat-heading').textContent = t(STR.SELECT_CATEGORY);
     $('cat-country-badge').textContent = t(STR.COUNTRY_ACTIVE);
     $('cat-license-badge').textContent = t(STR.LICENSE_NOTICE);
-    $('cat-version-badge').textContent = `v${Module.ccall('ds_get_version', 'string', [], [])}`;
+    $('cat-version-badge').textContent = `v${verStr}`;
+    $('cat-version-badge').title = histTitle;
+    $('set-version-badge').textContent = `v${verStr}`;
+    $('set-version-badge').title = histTitle;
+    $('btn-open-changelog-from-set').textContent = `★ ${histTitle}`;
+    $('btn-hud-map').title = mapTitle;
+    $('btn-minimap-hit').title = mapTitle;
+    $('minimap-zoom-title').textContent = mapTitle;
 
     $('btn-whats-new-cat').textContent = t(STR.WHATS_NEW);
     $('btn-settings-cat').textContent = t(STR.SETTINGS);
@@ -189,7 +205,7 @@
     $('lbl-audio').textContent = t(STR.AUDIO_ENABLED);
     $('btn-done-settings').textContent = t(STR.CLOSE);
 
-    $('chg-title').textContent = t(STR.WHATS_NEW);
+    $('chg-title').textContent = histTitle;
     $('btn-done-changelog').textContent = t(STR.CLOSE);
 
     $('exit-title').textContent = t(STR.EXIT_CONFIRM_TITLE);
@@ -261,28 +277,82 @@
     }
   }
 
+  function isArchivedBuild() {
+    return /\/v\d+\.\d+\.\d+(?:\/|$)/.test(window.location.pathname) ||
+      window.location.hostname.endsWith('github.io');
+  }
+
   function renderChangelog() {
     const lang = Module._ds_get_lang();
     const count = Module._ds_get_changelog_count();
+    const runningVer = Module.ccall('ds_get_version', 'string', [], []);
     const container = $('changelog-list');
     container.innerHTML = '';
+
+    if (isArchivedBuild()) {
+      const banner = document.createElement('div');
+      banner.className = 'archive-banner';
+      const txt = document.createElement('span');
+      txt.className = 'archive-banner-text';
+      txt.textContent = t(STR.ARCHIVE_BANNER);
+      const link = document.createElement('a');
+      link.className = 'btn btn-primary btn-sm';
+      link.href = LIVE_URL;
+      link.textContent = t(STR.OPEN_LATEST);
+      banner.append(txt, link);
+      container.appendChild(banner);
+    }
+
+    const curLabel = t(STR.CURRENT_VERSION);
+
     for (let i = 0; i < count; i++) {
+      const ver = Module.ccall('ds_get_changelog_version', 'string', ['number'], [i]);
       const title = Module.ccall('ds_get_changelog_title', 'string', ['number', 'number'], [i, lang]);
       const body = Module.ccall('ds_get_changelog_body', 'string', ['number', 'number'], [i, lang]);
+      const isCurrent = ver === runningVer;
+
       const el = document.createElement('div');
-      el.className = 'changelog-entry';
+      el.className = `changelog-entry${isCurrent ? ' changelog-entry-current' : ''}`;
+      const head = document.createElement('div');
+      head.className = 'changelog-entry-head';
       const h3 = document.createElement('h3');
       h3.textContent = title;
+      head.appendChild(h3);
+      if (isCurrent) {
+        const badge = document.createElement('span');
+        badge.className = 'ver-badge-current';
+        badge.textContent = curLabel;
+        head.appendChild(badge);
+      }
       const pre = document.createElement('pre');
       pre.textContent = body;
-      el.appendChild(h3);
-      el.appendChild(pre);
+      el.append(head, pre);
       container.appendChild(el);
     }
   }
 
+  function syncRenderPaused() {
+    if (!ready || !Module._ds_set_render_paused) return;
+    const modalOpen = !$('modal-settings').classList.contains('hidden') ||
+      !$('modal-changelog').classList.contains('hidden');
+    Module._ds_set_render_paused(modalOpen ? 1 : 0);
+  }
+
+  function setMinimapExpanded(on) {
+    minimapExpanded = !!on;
+    if (ready && Module._ds_set_minimap_expanded) {
+      Module._ds_set_minimap_expanded(minimapExpanded ? 1 : 0);
+    }
+    $('minimap-zoom-bar').classList.toggle('hidden', !minimapExpanded);
+    $('btn-minimap-hit').classList.toggle('hidden', minimapExpanded);
+    $('hud-cluster').classList.toggle('hidden', minimapExpanded);
+    $('btn-hud-map').classList.toggle('active', minimapExpanded);
+  }
+
   function showScreen(screenId) {
     if (!ready) return;
+    currentScreen = screenId;
+    if (screenId !== 2 && minimapExpanded) setMinimapExpanded(false);
     Module._ds_set_screen(screenId);
     $('screen-category').classList.toggle('hidden', screenId !== 0);
     $('screen-vehicle').classList.toggle('hidden', screenId !== 1);
@@ -311,9 +381,19 @@
     try {
       history.pushState({ dsGuard: true }, '', window.location.href);
       window.addEventListener('popstate', () => {
-        // Intercept smartphone Back button with confirmation modal instead of closing tab
+        // Intercept smartphone Back button: close zoomed minimap or modals before exit confirmation
         history.pushState({ dsGuard: true }, '', window.location.href);
-        $('modal-exit').classList.remove('hidden');
+        if (minimapExpanded) {
+          setMinimapExpanded(false);
+        } else if (!$('modal-changelog').classList.contains('hidden')) {
+          $('modal-changelog').classList.add('hidden');
+          syncRenderPaused();
+        } else if (!$('modal-settings').classList.contains('hidden')) {
+          $('modal-settings').classList.add('hidden');
+          syncRenderPaused();
+        } else {
+          $('modal-exit').classList.remove('hidden');
+        }
       });
     } catch (_) {}
   }
@@ -347,8 +427,18 @@
     window.addEventListener('keydown', (e) => {
       if (!ready) return;
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+      if (e.code === 'Escape') {
+        if (minimapExpanded) { setMinimapExpanded(false); return; }
+        if (!$('modal-changelog').classList.contains('hidden')) { $('modal-changelog').classList.add('hidden'); syncRenderPaused(); return; }
+        if (!$('modal-settings').classList.contains('hidden')) { $('modal-settings').classList.add('hidden'); syncRenderPaused(); return; }
+      }
       audio.ensure();
       if (!e.repeat) {
+        if (e.code === 'KeyM') {
+          if (minimapExpanded) setMinimapExpanded(false);
+          else if (currentScreen === 2) setMinimapExpanded(true);
+          return;
+        }
         if (e.code === 'Space') { e.preventDefault(); Module._ds_action_handbrake(); }
         else if (e.code === 'KeyQ') Module._ds_action_blinker_left();
         else if (e.code === 'KeyE') Module._ds_action_blinker_right();
@@ -395,10 +485,14 @@
     $('act-hb').addEventListener('click', () => { audio.ensure(); Module._ds_action_handbrake(); });
     $('act-cam').addEventListener('click', () => { audio.ensure(); Module._ds_action_cycle_camera(); saveSettings(); });
 
-    // Navigation buttons
+    // Navigation & Minimap enlarge buttons
     $('btn-back-cat').addEventListener('click', () => showScreen(0));
     $('btn-start-drive').addEventListener('click', () => { audio.ensure(); showScreen(2); });
     $('btn-hud-menu').addEventListener('click', () => showScreen(0));
+    $('btn-minimap-hit').addEventListener('click', () => setMinimapExpanded(true));
+    $('btn-hud-map').addEventListener('click', () => setMinimapExpanded(!minimapExpanded));
+    $('btn-close-minimap-zoom').addEventListener('click', () => setMinimapExpanded(false));
+    $('canvas').addEventListener('click', () => { if (minimapExpanded) setMinimapExpanded(false); });
 
     // Settings modal
     const openSettings = () => {
@@ -411,8 +505,12 @@
       $('sel-cam-mode').value = String(s.camera_mode);
       $('chk-audio').checked = !!s.audio_enabled;
       $('modal-settings').classList.remove('hidden');
+      syncRenderPaused();
     };
-    const closeSettings = () => $('modal-settings').classList.add('hidden');
+    const closeSettings = () => {
+      $('modal-settings').classList.add('hidden');
+      syncRenderPaused();
+    };
 
     $('btn-settings-cat').addEventListener('click', openSettings);
     $('btn-settings-veh').addEventListener('click', openSettings);
@@ -448,12 +546,23 @@
       saveSettings();
     });
 
-    // What's new modal
-    const openChg = () => { renderChangelog(); $('modal-changelog').classList.remove('hidden'); };
-    const closeChg = () => $('modal-changelog').classList.add('hidden');
+    // What's new / Version history modal (also accessible from Settings & clicking version badges)
+    const openChg = () => {
+      $('modal-settings').classList.add('hidden');
+      renderChangelog();
+      $('modal-changelog').classList.remove('hidden');
+      syncRenderPaused();
+    };
+    const closeChg = () => {
+      $('modal-changelog').classList.add('hidden');
+      syncRenderPaused();
+    };
     $('btn-whats-new-cat').addEventListener('click', openChg);
     $('btn-whats-new-veh').addEventListener('click', openChg);
     $('btn-hud-changelog').addEventListener('click', openChg);
+    $('cat-version-badge').addEventListener('click', openChg);
+    $('set-version-badge').addEventListener('click', openChg);
+    $('btn-open-changelog-from-set').addEventListener('click', openChg);
     $('btn-close-changelog').addEventListener('click', closeChg);
     $('btn-done-changelog').addEventListener('click', closeChg);
 
@@ -514,7 +623,7 @@
     requestAnimationFrame(tick);
   }
 
-  const ASSET_VER = '0.1.0-3';
+  const ASSET_VER = '0.1.0-4';
 
   window.Module = {
     canvas: $('canvas'),
