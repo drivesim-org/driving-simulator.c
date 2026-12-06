@@ -7,26 +7,26 @@
       "config": "assets/vehicles/compact_hatch/vehicle.json",
       "model": "assets/vehicles/compact_hatch/model.glb",
       "name": {
-        "en": "Baunatal Compact",
-        "de": "Baunatal Kompakt",
-        "ru": "Баунаталь Компакт",
-        "es": "Baunatal Compacto",
-        "fr": "Baunatal Compacte"
+        "en": "Wolfsburg Compact (Golf-Class)",
+        "de": "Wolfsburg Kompakt (Golf-Klasse)",
+        "ru": "Вольфсбург Компакт (класс Golf)",
+        "es": "Wolfsburg Compacto (clase Golf)",
+        "fr": "Wolfsburg Compacte (classe Golf)"
       },
       "description": {
-        "en": "Agile German driving-school hatchback — ideal for city streets and parking.",
-        "de": "Wendiger Fahrschul-Kompaktwagen — ideal für die Stadt.",
-        "ru": "Манёвренный хэтчбек автошколы — идеален для городских улиц.",
-        "es": "Compacto ágil de autoescuela, ideal para ciudad.",
-        "fr": "Compacte agile d'auto-école, idéale en ville."
+        "en": "Agile 5-door German driving-school hatchback with crisp LED light-bar styling.",
+        "de": "Wendiger 5-Türer der Kompaktklasse — ideal für Stadtverkehr und Einparken.",
+        "ru": "Манёвренный немецкий 5-дверный хэтчбек автошколы в стиле Golf — идеален для города.",
+        "es": "Compacto alemán ágil de 5 puertas con estilo LED moderno, ideal para ciudad.",
+        "fr": "Compacte allemande agile 5 portes à signature LED, idéale en ville et au créneau."
       },
-      "power_kw": 96,
+      "power_kw": 110,
       "length_m": 4.28,
       "mass_kg": 1340,
       "body_rgb": [
-        0.14,
-        0.42,
-        0.8
+        0.09,
+        0.29,
+        0.62
       ]
     },
     {
@@ -35,26 +35,26 @@
       "config": "assets/vehicles/city_sedan/vehicle.json",
       "model": "assets/vehicles/city_sedan/model.glb",
       "name": {
-        "en": "Hessen Touring Sedan",
-        "de": "Hessen Limousine",
-        "ru": "Гессен Седан",
-        "es": "Hessen Berlina",
-        "fr": "Hessen Berline"
+        "en": "Munich Sport Sedan (3-Class)",
+        "de": "München Sport-Limousine (3er-Klasse)",
+        "ru": "Мюнхен Спорт-Седан (класс 3-Series)",
+        "es": "Múnich Berlina Sport (clase 3)",
+        "fr": "Munich Berline Sport (classe 3)"
       },
       "description": {
-        "en": "Balanced mid-size sedan with smooth highway composure.",
-        "de": "Ausgewogene Mittelklasse-Limousine mit ruhigem Fahrverhalten.",
-        "ru": "Сбалансированный седан среднего класса с плавным ходом.",
-        "es": "Berlina equilibrada de conducción suave.",
-        "fr": "Berline équilibrée au comportement routier fluide."
+        "en": "Dynamic German 3-box sport sedan with long sculpted hood, twin kidney grilles & Autobahn poise.",
+        "de": "Dynamische Mittelklasse-Sportlimousine mit langer Haube, Doppelniere und Autobahn-Stabilität.",
+        "ru": "Динамичный немецкий спорт-седан в стиле BMW 3 с длинным капотом, двойными ноздрями и чётким ходом.",
+        "es": "Berlina deportiva alemana con capó esculpido, parrilla doble y gran estabilidad en autopista.",
+        "fr": "Berline sportive allemande au long capot sculpté, double calandre et tenue d'Autobahn."
       },
-      "power_kw": 118,
-      "length_m": 4.68,
-      "mass_kg": 1520,
+      "power_kw": 135,
+      "length_m": 4.71,
+      "mass_kg": 1545,
       "body_rgb": [
-        0.82,
-        0.85,
-        0.89
+        0.76,
+        0.8,
+        0.85
       ]
     },
     {
@@ -63,26 +63,26 @@
       "config": "assets/vehicles/family_suv/vehicle.json",
       "model": "assets/vehicles/family_suv/model.glb",
       "name": {
-        "en": "Kassel Cross SUV",
-        "de": "Kassel Cross SUV",
-        "ru": "Кассель Кросс SUV",
-        "es": "Kassel Cross SUV",
-        "fr": "Kassel Cross SUV"
+        "en": "Stuttgart Luxury Crossover (GLC-Class)",
+        "de": "Stuttgart Premium-SUV (GLC-Klasse)",
+        "ru": "Штутгарт Премиум-Кроссовер (класс GLC)",
+        "es": "Stuttgart SUV Premium (clase GLC)",
+        "fr": "Stuttgart SUV Premium (classe GLC)"
       },
       "description": {
-        "en": "Elevated driving position and extra stability for urban & rural roads.",
-        "de": "Erhöhte Sitzposition und hohe Übersicht für Stadt und Landstraße.",
-        "ru": "Высокая посадка и отличный обзор на городских и загородных дорогах.",
-        "es": "Posición elevada y excelente visibilidad.",
-        "fr": "Position de conduite surélevée et excellente visibilité."
+        "en": "Elevated German luxury crossover SUV with chrome twin-louvre grille, roof rails & commanding view.",
+        "de": "Gehobenes deutsches Premium-SUV mit Chrom-Kühlergrill, Dachreling und souveräner Übersicht.",
+        "ru": "Премиальный немецкий кроссовер в стиле Mercedes GLC с хромированной решёткой, рейлингами и высокой посадкой.",
+        "es": "SUV alemán premium con parrilla cromada, barras de techo y gran visibilidad.",
+        "fr": "SUV allemand premium à calandre chromée, barres de toit et position dominante."
       },
-      "power_kw": 125,
-      "length_m": 4.52,
-      "mass_kg": 1680,
+      "power_kw": 150,
+      "length_m": 4.66,
+      "mass_kg": 1790,
       "body_rgb": [
-        0.68,
-        0.16,
-        0.22
+        0.58,
+        0.1,
+        0.15
       ]
     }
   ]

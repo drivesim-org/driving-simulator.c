@@ -35,7 +35,10 @@ typedef struct {
     GLsizei index_count;
     GLuint texture;
     ds_vec4_t base_color;
+    float metallic;
+    float roughness;
     bool has_texture;
+    bool is_transparent;
 } ds_glb_prim_t;
 
 typedef struct {

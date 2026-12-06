@@ -26,8 +26,8 @@ void test_i18n_run(void) {
     }
 
     /* "What's new" changelog MUST be translated into all 5 languages, including Russian. */
-    DS_CHECK(ds_changelog_count() >= 3);
-    DS_CHECK(strcmp(ds_changelog_get(0)->version, "0.2.1") == 0);
+    DS_CHECK(ds_changelog_count() >= 4);
+    DS_CHECK(strcmp(ds_changelog_get(0)->version, "0.2.2") == 0);
     for (size_t i = 0; i < ds_changelog_count(); ++i) {
         const ds_changelog_entry_t *e = ds_changelog_get(i);
         DS_CHECK(e != nullptr);
@@ -38,8 +38,13 @@ void test_i18n_run(void) {
         }
     }
 
-    /* License categories: all 8 registered, only B active in v0.1.0. */
+    /* License categories: all 9 registered (AM, A, B, BE, C, CE, D, DE, LT), only B active. */
     DS_CHECK(ds_license_cat_count() == DS_LIC_COUNT);
+    DS_CHECK(ds_license_cat_count() == 9U);
+    const ds_license_cat_t *cat_am = ds_license_cat_find_by_code("AM");
+    DS_CHECK(cat_am != nullptr && !cat_am->available && !cat_am->has_trailer);
+    const ds_license_cat_t *cat_a = ds_license_cat_find_by_code("A");
+    DS_CHECK(cat_a != nullptr && !cat_a->available && !cat_a->has_trailer);
     const ds_license_cat_t *cat_b = ds_license_cat_find_by_code("B");
     DS_CHECK(cat_b != nullptr && cat_b->available && !cat_b->has_trailer);
     const ds_license_cat_t *cat_be = ds_license_cat_find_by_code("BE");

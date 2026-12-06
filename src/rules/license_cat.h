@@ -8,15 +8,16 @@
 #include "i18n/i18n.h"
 
 typedef enum : uint8_t {
-    DS_LIC_AM_A = 0, /* AM / A1 / A2 / A — Motorcycles & mopeds */
-    DS_LIC_B = 1, /* B — Passenger cars up to 3.5 t */
-    DS_LIC_BE = 2, /* BE — Passenger cars with heavy trailer */
-    DS_LIC_C = 3, /* C1 / C — Trucks */
-    DS_LIC_CE = 4, /* C1E / CE — Trucks with trailer */
-    DS_LIC_D = 5, /* D1 / D — Buses */
-    DS_LIC_DE = 6, /* D1E / DE — Buses with trailer */
-    DS_LIC_LT = 7, /* L / T — Agricultural & forestry tractors */
-    DS_LIC_COUNT = 8,
+    DS_LIC_AM = 0, /* AM — Mopeds & light scooters */
+    DS_LIC_A = 1, /* A1 / A2 / A — Motorcycles */
+    DS_LIC_B = 2, /* B — Passenger cars up to 3.5 t */
+    DS_LIC_BE = 3, /* BE — Passenger cars with heavy trailer */
+    DS_LIC_C = 4, /* C1 / C — Trucks */
+    DS_LIC_CE = 5, /* C1E / CE — Trucks with trailer */
+    DS_LIC_D = 6, /* D1 / D — Buses */
+    DS_LIC_DE = 7, /* D1E / DE — Buses with trailer */
+    DS_LIC_LT = 8, /* L / T — Agricultural & forestry tractors */
+    DS_LIC_COUNT = 9,
 } ds_license_cat_id_t;
 
 typedef struct {

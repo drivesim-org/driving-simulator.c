@@ -6,7 +6,7 @@
 // C23 simulation state onto the light-theme HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.2.1-3';
+  const ASSET_VER = '0.2.2-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
   const TILES_BASE = 'https://drivesim-org.github.io/driving-simulator.c';
@@ -337,6 +337,83 @@
     renderFavoritesList();
   }
 
+  const CAT_SVGS = {
+    AM: `<svg viewBox="0 0 64 36" fill="currentColor" aria-hidden="true">
+      <rect x="15" y="13.5" width="13.5" height="3.2" rx="1.6"/>
+      <path d="M11 23.5 Q12 17 18.5 16.5 L28 16.5 Q31 16.5 31 19.5 L30.5 23 L40.5 23 L44.5 12 L41.5 11.2 L41.5 9 L47.5 9 L48.5 11.8 L51.5 12.2 L51.5 15 L48 15.8 L45.5 25 L26 25 L22.5 22.8 Z"/>
+      <circle cx="17" cy="27" r="6.2" fill="var(--cat-cut)"/><circle cx="17" cy="27" r="5.0"/><circle cx="17" cy="27" r="2.1" fill="var(--cat-cut)"/>
+      <circle cx="48" cy="27" r="6.2" fill="var(--cat-cut)"/><circle cx="48" cy="27" r="5.0"/><circle cx="48" cy="27" r="2.1" fill="var(--cat-cut)"/>
+    </svg>`,
+    A: `<svg viewBox="0 0 64 36" fill="currentColor" aria-hidden="true">
+      <path d="M11 16.5 L22.5 17.5 L29.5 14.5 Q34 11.8 39 11.5 L42.5 9.5 L46 10.2 L44.2 12.5 L48.5 14.5 L47.5 17.2 L44.5 16.5 L48.5 26 L45.8 26.5 L42 17.8 L38.5 19.5 L37.5 25.5 L25 25.5 L21.5 19.8 L11 19.5 Z"/>
+      <path d="M15 24.5 L26.5 24.5 L26.5 22.2 L15 22.8 Z"/>
+      <circle cx="15" cy="26.5" r="7.0" fill="var(--cat-cut)"/><circle cx="15" cy="26.5" r="5.8"/><circle cx="15" cy="26.5" r="2.6" fill="var(--cat-cut)"/>
+      <circle cx="49" cy="26.5" r="7.0" fill="var(--cat-cut)"/><circle cx="49" cy="26.5" r="5.8"/><circle cx="49" cy="26.5" r="2.6" fill="var(--cat-cut)"/>
+    </svg>`,
+    B: `<svg viewBox="0 0 64 36" fill="currentColor" aria-hidden="true">
+      <path d="M7.5 25 L7.5 20 Q7.5 17 11.5 16 L18 10.5 Q20 9 23 9 L37.5 9 Q40.5 9 42.8 11 L48 16 L54 17.4 Q56.5 18 56.5 20.8 L56.5 25 Z"/>
+      <path fill="var(--cat-cut)" d="M19.2 16 L22.4 11.2 L30.2 11.2 L30.2 16 Z M32.2 16 L32.2 11.2 L38.8 11.2 L44.2 16 Z"/>
+      <circle cx="18.5" cy="26" r="5.6" fill="var(--cat-cut)"/><circle cx="18.5" cy="26" r="4.3"/><circle cx="18.5" cy="26" r="1.8" fill="var(--cat-cut)"/>
+      <circle cx="45.5" cy="26" r="5.6" fill="var(--cat-cut)"/><circle cx="45.5" cy="26" r="4.3"/><circle cx="45.5" cy="26" r="1.8" fill="var(--cat-cut)"/>
+    </svg>`,
+    BE: `<svg viewBox="0 0 64 36" fill="currentColor" aria-hidden="true">
+      <rect x="3" y="14.5" width="17" height="10" rx="1.6"/>
+      <rect x="20" y="22.4" width="6.5" height="2"/>
+      <path d="M26 24.5 L26 20 Q26 17.8 29 17.2 L33.5 12.2 Q35 11 37.5 11 L47.5 11 Q49.8 11 51.5 12.5 L55.2 17 L59.5 18 Q61.2 18.5 61.2 20.8 L61.2 24.5 Z"/>
+      <path fill="var(--cat-cut)" d="M34.5 17 L36.8 13 L42.4 13 L42.4 17 Z M44.2 17 L44.2 13 L48.8 13 L52.5 17 Z"/>
+      <circle cx="11.5" cy="26" r="4.5" fill="var(--cat-cut)"/><circle cx="11.5" cy="26" r="3.4"/><circle cx="11.5" cy="26" r="1.4" fill="var(--cat-cut)"/>
+      <circle cx="34.5" cy="26" r="4.7" fill="var(--cat-cut)"/><circle cx="34.5" cy="26" r="3.6"/><circle cx="34.5" cy="26" r="1.5" fill="var(--cat-cut)"/>
+      <circle cx="53.5" cy="26" r="4.7" fill="var(--cat-cut)"/><circle cx="53.5" cy="26" r="3.6"/><circle cx="53.5" cy="26" r="1.5" fill="var(--cat-cut)"/>
+    </svg>`,
+    C: `<svg viewBox="0 0 64 36" fill="currentColor" aria-hidden="true">
+      <rect x="7" y="7.5" width="34" height="16.5" rx="1.6"/>
+      <path d="M43 11 L52.5 11 Q54.5 11 55.5 13 L57.5 18 L57.5 25 L43 25 Z"/>
+      <rect x="9" y="23.2" width="47" height="2.4"/>
+      <path fill="var(--cat-cut)" d="M45.5 13 L52.5 13 L54.6 17.5 L45.5 17.5 Z"/>
+      <circle cx="18" cy="26.2" r="5.5" fill="var(--cat-cut)"/><circle cx="18" cy="26.2" r="4.3"/><circle cx="18" cy="26.2" r="1.8" fill="var(--cat-cut)"/>
+      <circle cx="49.5" cy="26.2" r="5.5" fill="var(--cat-cut)"/><circle cx="49.5" cy="26.2" r="4.3"/><circle cx="49.5" cy="26.2" r="1.8" fill="var(--cat-cut)"/>
+    </svg>`,
+    CE: `<svg viewBox="0 0 64 36" fill="currentColor" aria-hidden="true">
+      <rect x="3" y="8" width="38.5" height="14.5" rx="1.4"/>
+      <rect x="38" y="22" width="8" height="2.8"/>
+      <path d="M45.5 11 L56 11 Q58 11 59 13 L61 18 L61 25 L45.5 25 Z"/>
+      <path fill="var(--cat-cut)" d="M48 13 L55.5 13 L57.8 17.5 L48 17.5 Z"/>
+      <circle cx="9.5" cy="26.2" r="4.3" fill="var(--cat-cut)"/><circle cx="9.5" cy="26.2" r="3.3"/><circle cx="9.5" cy="26.2" r="1.3" fill="var(--cat-cut)"/>
+      <circle cx="18" cy="26.2" r="4.3" fill="var(--cat-cut)"/><circle cx="18" cy="26.2" r="3.3"/><circle cx="18" cy="26.2" r="1.3" fill="var(--cat-cut)"/>
+      <circle cx="43.5" cy="26.2" r="4.5" fill="var(--cat-cut)"/><circle cx="43.5" cy="26.2" r="3.5"/><circle cx="43.5" cy="26.2" r="1.4" fill="var(--cat-cut)"/>
+      <circle cx="55.5" cy="26.2" r="4.5" fill="var(--cat-cut)"/><circle cx="55.5" cy="26.2" r="3.5"/><circle cx="55.5" cy="26.2" r="1.4" fill="var(--cat-cut)"/>
+    </svg>`,
+    D: `<svg viewBox="0 0 64 36" fill="currentColor" aria-hidden="true">
+      <path d="M8 9 L53.5 9 Q56.5 9 57.5 12 L58.5 18 L58.5 25 L6.5 25 L6.5 11.5 Q6.5 9 8 9 Z"/>
+      <rect fill="var(--cat-cut)" x="9.5" y="11.5" width="9" height="6" rx="0.9"/>
+      <rect fill="var(--cat-cut)" x="20.5" y="11.5" width="9" height="6" rx="0.9"/>
+      <rect fill="var(--cat-cut)" x="31.5" y="11.5" width="9" height="6" rx="0.9"/>
+      <rect fill="var(--cat-cut)" x="42.5" y="11.5" width="7" height="6" rx="0.9"/>
+      <path fill="var(--cat-cut)" d="M51.5 11.5 L55.2 11.5 L56.4 17.5 L51.5 17.5 Z"/>
+      <circle cx="18" cy="26.2" r="5.4" fill="var(--cat-cut)"/><circle cx="18" cy="26.2" r="4.2"/><circle cx="18" cy="26.2" r="1.7" fill="var(--cat-cut)"/>
+      <circle cx="47.5" cy="26.2" r="5.4" fill="var(--cat-cut)"/><circle cx="47.5" cy="26.2" r="4.2"/><circle cx="47.5" cy="26.2" r="1.7" fill="var(--cat-cut)"/>
+    </svg>`,
+    DE: `<svg viewBox="0 0 64 36" fill="currentColor" aria-hidden="true">
+      <rect x="3" y="14.5" width="14.5" height="10" rx="1.4"/>
+      <rect x="17.5" y="22.4" width="5" height="2"/>
+      <path d="M23.5 9.5 L57 9.5 Q59.5 9.5 60.4 12 L61.2 17.5 L61.2 24.5 L22 24.5 L22 11.5 Q22 9.5 23.5 9.5 Z"/>
+      <rect fill="var(--cat-cut)" x="24.5" y="12" width="8.5" height="5.4" rx="0.8"/>
+      <rect fill="var(--cat-cut)" x="35" y="12" width="8.5" height="5.4" rx="0.8"/>
+      <rect fill="var(--cat-cut)" x="45.5" y="12" width="7.2" height="5.4" rx="0.8"/>
+      <path fill="var(--cat-cut)" d="M54.5 12 L58 12 L59.1 17.4 L54.5 17.4 Z"/>
+      <circle cx="10.2" cy="26.2" r="4.3" fill="var(--cat-cut)"/><circle cx="10.2" cy="26.2" r="3.3"/><circle cx="10.2" cy="26.2" r="1.3" fill="var(--cat-cut)"/>
+      <circle cx="31.5" cy="26.2" r="4.6" fill="var(--cat-cut)"/><circle cx="31.5" cy="26.2" r="3.6"/><circle cx="31.5" cy="26.2" r="1.5" fill="var(--cat-cut)"/>
+      <circle cx="53.5" cy="26.2" r="4.6" fill="var(--cat-cut)"/><circle cx="53.5" cy="26.2" r="3.6"/><circle cx="53.5" cy="26.2" r="1.5" fill="var(--cat-cut)"/>
+    </svg>`,
+    LT: `<svg viewBox="0 0 64 36" fill="currentColor" aria-hidden="true">
+      <rect x="44.5" y="7.5" width="2.6" height="7.5" rx="1"/>
+      <path d="M13 7 L30.5 7 L32.5 14.5 L49.5 14.5 Q51.5 14.5 51.5 17 L51.5 24 L13 24 Z"/>
+      <path fill="var(--cat-cut)" d="M15.8 9.2 L28.4 9.2 L30 15.8 L15.8 15.8 Z"/>
+      <circle cx="20.5" cy="24.2" r="8.8" fill="var(--cat-cut)"/><circle cx="20.5" cy="24.2" r="7.5"/><circle cx="20.5" cy="24.2" r="3.2" fill="var(--cat-cut)"/>
+      <circle cx="48" cy="27.2" r="5.6" fill="var(--cat-cut)"/><circle cx="48" cy="27.2" r="4.4"/><circle cx="48" cy="27.2" r="1.8" fill="var(--cat-cut)"/>
+    </svg>`,
+  };
+
   function renderCategories() {
     const raw = Module.ccall('ds_get_categories_json', 'string', [], []);
     const cats = JSON.parse(raw);
@@ -348,12 +425,18 @@
     for (const c of cats) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `cat-card ${c.available ? 'active' : 'disabled'}`;
-      btn.disabled = !c.available;
+      btn.className = `cat-circle-btn ${c.available ? 'active' : 'disabled'}`;
+      btn.dataset.cat = c.code;
+      const tip = `${c.label} — ${c.desc} (${c.available ? verText : soonText})`;
+      btn.title = tip;
+      btn.dataset.tooltip = tip;
+      btn.setAttribute('aria-label', tip);
+      if (!c.available) btn.setAttribute('aria-disabled', 'true');
+
+      const svg = CAT_SVGS[c.code] || CAT_SVGS.B;
       btn.innerHTML = `
-        <div class="cat-code">${c.label}</div>
-        <div class="cat-desc">${c.desc}</div>
-        <span class="cat-badge">${c.available ? verText : soonText}</span>
+        <span class="cat-circle">${svg}</span>
+        <span class="cat-code-label">${c.label}</span>
       `;
       if (c.available) {
         btn.addEventListener('click', () => {

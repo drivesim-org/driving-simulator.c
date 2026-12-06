@@ -139,23 +139,36 @@ ds_result_t ds_glb_load_memory(const uint8_t *data, size_t len, ds_glb_model_t *
             if (verts == nullptr) continue;
 
             ds_vec4_t base_col = {1.0f, 1.0f, 1.0f, 1.0f};
+            float metallic = 0.08f;
+            float roughness = 0.55f;
+            bool is_transparent = false;
             GLuint gl_tex = 0;
             bool has_tex = false;
-            if (cp->material != nullptr && cp->material->has_pbr_metallic_roughness) {
-                const cgltf_pbr_metallic_roughness *pbr = &cp->material->pbr_metallic_roughness;
-                base_col = (ds_vec4_t){
-                    pbr->base_color_factor[0],
-                    pbr->base_color_factor[1],
-                    pbr->base_color_factor[2],
-                    pbr->base_color_factor[3],
-                };
-                if (pbr->base_color_texture.texture != nullptr &&
-                    pbr->base_color_texture.texture->image != nullptr) {
-                    ptrdiff_t img_idx = pbr->base_color_texture.texture->image - gltf->images;
-                    if (img_idx >= 0 && (size_t)img_idx < out->texture_count && out->textures[img_idx] != 0) {
-                        gl_tex = out->textures[img_idx];
-                        has_tex = true;
-                        base_col = (ds_vec4_t){1.0f, 1.0f, 1.0f, 1.0f};
+            if (cp->material != nullptr) {
+                if (cp->material->alpha_mode == cgltf_alpha_mode_blend) {
+                    is_transparent = true;
+                }
+                if (cp->material->has_pbr_metallic_roughness) {
+                    const cgltf_pbr_metallic_roughness *pbr = &cp->material->pbr_metallic_roughness;
+                    base_col = (ds_vec4_t){
+                        pbr->base_color_factor[0],
+                        pbr->base_color_factor[1],
+                        pbr->base_color_factor[2],
+                        pbr->base_color_factor[3],
+                    };
+                    metallic = pbr->metallic_factor;
+                    roughness = pbr->roughness_factor;
+                    if (base_col.w < 0.98f) {
+                        is_transparent = true;
+                    }
+                    if (pbr->base_color_texture.texture != nullptr &&
+                        pbr->base_color_texture.texture->image != nullptr) {
+                        ptrdiff_t img_idx = pbr->base_color_texture.texture->image - gltf->images;
+                        if (img_idx >= 0 && (size_t)img_idx < out->texture_count && out->textures[img_idx] != 0) {
+                            gl_tex = out->textures[img_idx];
+                            has_tex = true;
+                            base_col = (ds_vec4_t){1.0f, 1.0f, 1.0f, base_col.w};
+                        }
                     }
                 }
             }
@@ -191,8 +204,11 @@ ds_result_t ds_glb_load_memory(const uint8_t *data, size_t len, ds_glb_model_t *
 
             ds_glb_prim_t *dp = &dn->prims[dn->prim_count++];
             dp->base_color = base_col;
+            dp->metallic = metallic;
+            dp->roughness = roughness;
             dp->texture = gl_tex;
             dp->has_texture = has_tex;
+            dp->is_transparent = is_transparent;
             dp->index_count = (GLsizei)icount;
 
             glGenVertexArrays(1, &dp->vao);

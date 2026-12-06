@@ -5,21 +5,38 @@
 #include <string.h>
 
 static const ds_license_cat_t DS_LICENSE_CATS[DS_LIC_COUNT] = {
-    [DS_LIC_AM_A] = {
-        .id = DS_LIC_AM_A,
+    [DS_LIC_AM] = {
+        .id = DS_LIC_AM,
+        .code = "AM",
+        .short_label = "AM",
+        .available = false,
+        .has_trailer = false,
+        .max_mass_kg = 350,
+        .max_speed_rural_kmh = 45,
+        .max_speed_motorway_kmh = 0,
+        .desc = {
+            [DS_LANG_EN] = "Mopeds & Light Scooters (up to 45 km/h)",
+            [DS_LANG_DE] = "Kleinkrafträder & Mopeds (bis 45 km/h)",
+            [DS_LANG_RU] = "Мопеды и скутеры (до 45 км/ч)",
+            [DS_LANG_ES] = "Ciclomotores (hasta 45 km/h)",
+            [DS_LANG_FR] = "Cyclomoteurs (jusqu'à 45 km/h)",
+        },
+    },
+    [DS_LIC_A] = {
+        .id = DS_LIC_A,
         .code = "A",
-        .short_label = "AM / A1 / A2 / A",
+        .short_label = "A1/A2/A",
         .available = false,
         .has_trailer = false,
         .max_mass_kg = 500,
         .max_speed_rural_kmh = 100,
         .max_speed_motorway_kmh = 130,
         .desc = {
-            [DS_LANG_EN] = "Mopeds & Motorcycles",
-            [DS_LANG_DE] = "Mopeds & Motorräder",
-            [DS_LANG_RU] = "Мопеды и мотоциклы",
-            [DS_LANG_ES] = "Ciclomotores y motocicletas",
-            [DS_LANG_FR] = "Cyclomoteurs et motos",
+            [DS_LANG_EN] = "Motorcycles (A1, A2, A)",
+            [DS_LANG_DE] = "Motorräder (A1, A2, A)",
+            [DS_LANG_RU] = "Мотоциклы (A1, A2, A)",
+            [DS_LANG_ES] = "Motocicletas (A1, A2, A)",
+            [DS_LANG_FR] = "Motos (A1, A2, A)",
         },
     },
     [DS_LIC_B] = {

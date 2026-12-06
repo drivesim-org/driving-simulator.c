@@ -63,55 +63,78 @@ void ds_vehicle_def_init_builtin(ds_vehicle_def_t *def, const char *vehicle_id) 
         .model_path = "assets/vehicles/compact_hatch/model.glb",
         .license_category = DS_LIC_B,
         .length_m = 4.28f,
-        .width_m = 1.80f,
-        .height_m = 1.48f,
+        .width_m = 1.79f,
+        .height_m = 1.46f,
         .wheelbase_m = 2.63f,
         .mass_kg = 1340.0f,
-        .power_kw = 96.0f,
-        .max_speed_kmh = 195.0f,
-        .max_steer_deg = 35.0f,
-        .accel_mps2 = 4.2f,
-        .brake_mps2 = 8.8f,
-        .drag_coeff = 0.30f,
+        .power_kw = 110.0f,
+        .max_speed_kmh = 216.0f,
+        .max_steer_deg = 36.0f,
+        .accel_mps2 = 4.5f,
+        .brake_mps2 = 9.2f,
+        .drag_coeff = 0.275f,
         .hitch_supported = true,
-        .hitch_pos = {0.0f, 0.42f, 2.29f},
-        .cam_chase_offset = {0.0f, 2.35f, 6.49f},
-        .cam_chase_target = {0.0f, 1.05f, -2.0f},
-        .cam_hood_pos = {0.0f, 1.16f, -0.63f},
-        .cam_cockpit_pos = {-0.36f, 1.24f, 0.18f},
+        .hitch_pos = {0.0f, 0.34f, 2.29f},
+        .cam_chase_offset = {0.0f, 1.87f, 6.29f},
+        .cam_chase_target = {0.0f, 1.02f, -2.2f},
+        .cam_hood_pos = {0.0f, 1.18f, -0.62f},
+        .cam_cockpit_pos = {-0.36f, 1.22f, 0.16f},
         .cam_cockpit_fov_deg = 68.0f,
         .wheel_count = 4U,
         .wheels = {
-            {.node_name = "wheel_fl", .pos = {-0.82f, 0.32f, -1.315f}, .radius_m = 0.32f, .steerable = true, .driven = true},
-            {.node_name = "wheel_fr", .pos = {0.82f, 0.32f, -1.315f}, .radius_m = 0.32f, .steerable = true, .driven = true},
-            {.node_name = "wheel_rl", .pos = {-0.82f, 0.32f, 1.315f}, .radius_m = 0.32f, .steerable = false, .driven = false},
-            {.node_name = "wheel_rr", .pos = {0.82f, 0.32f, 1.315f}, .radius_m = 0.32f, .steerable = false, .driven = false},
+            {.node_name = "wheel_fl", .pos = {-0.775f, 0.32f, -1.315f}, .radius_m = 0.32f, .steerable = true, .driven = true},
+            {.node_name = "wheel_fr", .pos = {0.775f, 0.32f, -1.315f}, .radius_m = 0.32f, .steerable = true, .driven = true},
+            {.node_name = "wheel_rl", .pos = {-0.775f, 0.32f, 1.315f}, .radius_m = 0.32f, .steerable = false, .driven = false},
+            {.node_name = "wheel_rr", .pos = {0.775f, 0.32f, 1.315f}, .radius_m = 0.32f, .steerable = false, .driven = false},
         },
     };
 
     if (vehicle_id != nullptr && strcmp(vehicle_id, "city_sedan") == 0) {
         copy_str(def->id, sizeof(def->id), "city_sedan", 10);
         copy_str(def->model_path, sizeof(def->model_path), "assets/vehicles/city_sedan/model.glb", 36);
-        def->length_m = 4.68f;
-        def->width_m = 1.84f;
-        def->height_m = 1.46f;
-        def->wheelbase_m = 2.82f;
-        def->mass_kg = 1520.0f;
-        def->power_kw = 118.0f;
-        def->max_speed_kmh = 210.0f;
-        def->cam_chase_offset = (ds_vec3_t){0.0f, 2.35f, 6.69f};
+        def->length_m = 4.71f;
+        def->width_m = 1.83f;
+        def->height_m = 1.44f;
+        def->wheelbase_m = 2.85f;
+        def->mass_kg = 1545.0f;
+        def->power_kw = 135.0f;
+        def->max_speed_kmh = 235.0f;
+        def->max_steer_deg = 35.0f;
+        def->accel_mps2 = 5.1f;
+        def->brake_mps2 = 9.6f;
+        def->drag_coeff = 0.23f;
+        def->hitch_pos = (ds_vec3_t){0.0f, 0.33f, 2.50f};
+        def->cam_chase_offset = (ds_vec3_t){0.0f, 1.85f, 6.51f};
+        def->cam_chase_target = (ds_vec3_t){0.0f, 1.00f, -2.2f};
+        def->cam_hood_pos = (ds_vec3_t){0.0f, 1.16f, -0.48f};
+        def->cam_cockpit_pos = (ds_vec3_t){-0.36f, 1.20f, 0.16f};
+        def->wheels[0] = (ds_wheel_def_t){.node_name = "wheel_fl", .pos = {-0.787f, 0.335f, -1.425f}, .radius_m = 0.335f, .steerable = true, .driven = false};
+        def->wheels[1] = (ds_wheel_def_t){.node_name = "wheel_fr", .pos = {0.787f, 0.335f, -1.425f}, .radius_m = 0.335f, .steerable = true, .driven = false};
+        def->wheels[2] = (ds_wheel_def_t){.node_name = "wheel_rl", .pos = {-0.787f, 0.335f, 1.425f}, .radius_m = 0.335f, .steerable = false, .driven = true};
+        def->wheels[3] = (ds_wheel_def_t){.node_name = "wheel_rr", .pos = {0.787f, 0.335f, 1.425f}, .radius_m = 0.335f, .steerable = false, .driven = true};
     } else if (vehicle_id != nullptr && strcmp(vehicle_id, "family_suv") == 0) {
         copy_str(def->id, sizeof(def->id), "family_suv", 10);
         copy_str(def->model_path, sizeof(def->model_path), "assets/vehicles/family_suv/model.glb", 36);
-        def->length_m = 4.52f;
-        def->width_m = 1.88f;
-        def->height_m = 1.66f;
-        def->wheelbase_m = 2.72f;
-        def->mass_kg = 1680.0f;
-        def->power_kw = 125.0f;
-        def->max_speed_kmh = 200.0f;
-        def->cam_chase_offset = (ds_vec3_t){0.0f, 2.55f, 6.61f};
-        def->cam_cockpit_pos = (ds_vec3_t){-0.36f, 1.42f, 0.18f};
+        def->length_m = 4.66f;
+        def->width_m = 1.89f;
+        def->height_m = 1.64f;
+        def->wheelbase_m = 2.87f;
+        def->mass_kg = 1790.0f;
+        def->power_kw = 150.0f;
+        def->max_speed_kmh = 221.0f;
+        def->max_steer_deg = 35.0f;
+        def->accel_mps2 = 4.8f;
+        def->brake_mps2 = 9.0f;
+        def->drag_coeff = 0.29f;
+        def->hitch_pos = (ds_vec3_t){0.0f, 0.39f, 2.48f};
+        def->cam_chase_offset = (ds_vec3_t){0.0f, 2.03f, 6.48f};
+        def->cam_chase_target = (ds_vec3_t){0.0f, 1.16f, -2.2f};
+        def->cam_hood_pos = (ds_vec3_t){0.0f, 1.32f, -0.54f};
+        def->cam_cockpit_pos = (ds_vec3_t){-0.36f, 1.40f, 0.16f};
+        def->wheels[0] = (ds_wheel_def_t){.node_name = "wheel_fl", .pos = {-0.809f, 0.365f, -1.435f}, .radius_m = 0.365f, .steerable = true, .driven = true};
+        def->wheels[1] = (ds_wheel_def_t){.node_name = "wheel_fr", .pos = {0.809f, 0.365f, -1.435f}, .radius_m = 0.365f, .steerable = true, .driven = true};
+        def->wheels[2] = (ds_wheel_def_t){.node_name = "wheel_rl", .pos = {-0.809f, 0.365f, 1.435f}, .radius_m = 0.365f, .steerable = false, .driven = true};
+        def->wheels[3] = (ds_wheel_def_t){.node_name = "wheel_rr", .pos = {0.809f, 0.365f, 1.435f}, .radius_m = 0.365f, .steerable = false, .driven = true};
     }
 }
 

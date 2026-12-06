@@ -293,6 +293,29 @@ static void init_ground_quad_and_poi(ds_renderer_t *r) {
     glEnableVertexAttribArray(3);
     glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, r));
 
+    /* Unit XZ quad facing +Y for soft ambient-occlusion contact shadow under vehicles. */
+    const ds_rvtx_t cverts[6] = {
+        {-0.5f, 0.0f,  0.5f, 0, 1, 0, 0, 1, 1, 1, 1, 1},
+        { 0.5f, 0.0f,  0.5f, 0, 1, 0, 1, 1, 1, 1, 1, 1},
+        { 0.5f, 0.0f, -0.5f, 0, 1, 0, 1, 0, 1, 1, 1, 1},
+        {-0.5f, 0.0f,  0.5f, 0, 1, 0, 0, 1, 1, 1, 1, 1},
+        { 0.5f, 0.0f, -0.5f, 0, 1, 0, 1, 0, 1, 1, 1, 1},
+        {-0.5f, 0.0f, -0.5f, 0, 1, 0, 0, 0, 1, 1, 1, 1},
+    };
+    glGenVertexArrays(1, &r->contact_vao);
+    glGenBuffers(1, &r->contact_vbo);
+    glBindVertexArray(r->contact_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, r->contact_vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(cverts), cverts, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, px));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, nx));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, u));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, r));
+
     glBindVertexArray(0);
 }
 
@@ -396,6 +419,7 @@ static void draw_vehicle(
     const ds_renderer_t *r,
     const ds_camera_t *cam,
     const ds_vehicle_state_t *veh,
+    const ds_vehicle_def_t *vdef,
     const ds_settings_t *settings,
     ds_camera_mode_t cam_mode
 ) {
@@ -407,70 +431,132 @@ static void draw_vehicle(
     bool right_blink = ds_vehicle_lights_right_lit(&veh->lights);
     float cockpit_alpha = (settings != nullptr) ? ds_clampf(settings->cockpit_opacity, 0.25f, 1.0f) : 1.0f;
 
-    glUniform1i(sh->u_asphalt_mode, 0);
+    /* 1. Soft ground contact shadow directly beneath the chassis & 4 tires (exterior cameras). */
+    if (cam_mode != DS_CAM_COCKPIT && r->contact_vao != 0) {
+        float cw = (vdef != nullptr && vdef->width_m > 0.5f) ? (vdef->width_m * 1.24f) : 2.25f;
+        float cl = (vdef != nullptr && vdef->length_m > 1.0f) ? (vdef->length_m * 1.16f) : 5.10f;
+        ds_mat4_t cmat = ds_mat4_mul(
+            car_world,
+            ds_mat4_mul(ds_mat4_translate((ds_vec3_t){0.0f, 0.025f, 0.0f}), ds_mat4_scale((ds_vec3_t){cw, 1.0f, cl}))
+        );
+        ds_mat4_t cmvp = ds_mat4_mul(cam->vp, cmat);
+
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(-2.0f, -2.0f);
+
+        glUniform1i(sh->u_asphalt_mode, 4);
+        glUniform1i(sh->u_use_tex, 0);
+        glUniform1i(sh->u_alpha_cutout, 0);
+        glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+        glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+        glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, cmat.m);
+        glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, cmvp.m);
+
+        glBindVertexArray(r->contact_vao);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+    }
+
+    /* 2. Two-pass automotive metallic clearcoat PBR (pass 0: opaque body/wheels/interior, pass 1: tinted glass). */
+    glUniform1i(sh->u_asphalt_mode, 3);
     glUniform1i(sh->u_alpha_cutout, 0);
 
-    for (size_t ni = 0; ni < r->vehicle_model.node_count; ++ni) {
-        const ds_glb_node_t *node = &r->vehicle_model.nodes[ni];
-
-        if (cam_mode == DS_CAM_COCKPIT) {
-            if (node->role != DS_NODE_STEERING_WHEEL && node->role != DS_NODE_COCKPIT_INTERIOR) continue;
-        } else {
-            if (node->role == DS_NODE_COCKPIT_INTERIOR) continue;
-        }
-
-        ds_mat4_t local = ds_mat4_translate(node->translation);
-        if (node->role == DS_NODE_WHEEL_FL || node->role == DS_NODE_WHEEL_FR) {
-            local = ds_mat4_mul(local, ds_mat4_rotate_y(veh->steer_angle_rad));
-            local = ds_mat4_mul(local, ds_mat4_rotate_x(veh->wheel_roll_rad));
-        } else if (node->role == DS_NODE_WHEEL_RL || node->role == DS_NODE_WHEEL_RR) {
-            local = ds_mat4_mul(local, ds_mat4_rotate_x(veh->wheel_roll_rad));
-        } else if (node->role == DS_NODE_STEERING_WHEEL) {
-            local = ds_mat4_mul(local, ds_mat4_rotate_z(veh->steer_angle_rad * 2.8f));
-        }
-
-        ds_vec3_t emissive = {0.0f, 0.0f, 0.0f};
-        if (node->role == DS_NODE_HEADLIGHT_L || node->role == DS_NODE_HEADLIGHT_R) {
-            if (veh->lights.high_beam) emissive = (ds_vec3_t){1.4f, 1.38f, 1.25f};
-            else if (veh->lights.low_beam) emissive = (ds_vec3_t){0.9f, 0.88f, 0.78f};
-        } else if (node->role == DS_NODE_TAILLIGHT_L || node->role == DS_NODE_TAILLIGHT_R) {
-            if (veh->lights.brake_lights) emissive = (ds_vec3_t){1.25f, 0.06f, 0.04f};
-            else if (veh->lights.low_beam) emissive = (ds_vec3_t){0.45f, 0.03f, 0.02f};
-        } else if (node->role == DS_NODE_BLINKER_FL || node->role == DS_NODE_BLINKER_RL) {
-            if (left_blink) emissive = (ds_vec3_t){1.35f, 0.65f, 0.0f};
-        } else if (node->role == DS_NODE_BLINKER_FR || node->role == DS_NODE_BLINKER_RR) {
-            if (right_blink) emissive = (ds_vec3_t){1.35f, 0.65f, 0.0f};
-        }
-
-        bool use_blend = (cam_mode == DS_CAM_COCKPIT && cockpit_alpha < 0.99f);
-        if (use_blend) {
+    for (int pass = 0; pass < 2; ++pass) {
+        bool glass_pass = (pass == 1);
+        if (glass_pass && cam_mode == DS_CAM_COCKPIT) continue;
+        if (glass_pass) {
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
         }
 
-        ds_mat4_t model = ds_mat4_mul(car_world, local);
-        ds_mat4_t mvp = ds_mat4_mul(cam->vp, model);
-        glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, model.m);
-        glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
-        glUniform3f(sh->u_emissive, emissive.x, emissive.y, emissive.z);
-        glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, use_blend ? cockpit_alpha : 1.0f);
+        for (size_t ni = 0; ni < r->vehicle_model.node_count; ++ni) {
+            const ds_glb_node_t *node = &r->vehicle_model.nodes[ni];
 
-        for (size_t pi = 0; pi < node->prim_count; ++pi) {
-            const ds_glb_prim_t *dp = &node->prims[pi];
-            if (dp->has_texture && dp->texture != 0) {
-                glActiveTexture(GL_TEXTURE0);
-                glBindTexture(GL_TEXTURE_2D, dp->texture);
-                glUniform1i(sh->u_use_tex, 1);
-                glUniform1i(sh->u_tex, 0);
+            if (cam_mode == DS_CAM_COCKPIT) {
+                if (node->role != DS_NODE_STEERING_WHEEL && node->role != DS_NODE_COCKPIT_INTERIOR) continue;
             } else {
-                glUniform1i(sh->u_use_tex, 0);
+                if (node->role == DS_NODE_COCKPIT_INTERIOR) continue;
             }
-            glBindVertexArray(dp->vao);
-            glDrawElements(GL_TRIANGLES, dp->index_count, GL_UNSIGNED_INT, nullptr);
+
+            bool has_pass_prim = false;
+            for (size_t pi = 0; pi < node->prim_count; ++pi) {
+                if (node->prims[pi].is_transparent == glass_pass) {
+                    has_pass_prim = true;
+                    break;
+                }
+            }
+            if (!has_pass_prim) continue;
+
+            ds_mat4_t local = ds_mat4_translate(node->translation);
+            if (node->role == DS_NODE_WHEEL_FL || node->role == DS_NODE_WHEEL_FR) {
+                local = ds_mat4_mul(local, ds_mat4_rotate_y(veh->steer_angle_rad));
+                local = ds_mat4_mul(local, ds_mat4_rotate_x(veh->wheel_roll_rad));
+            } else if (node->role == DS_NODE_WHEEL_RL || node->role == DS_NODE_WHEEL_RR) {
+                local = ds_mat4_mul(local, ds_mat4_rotate_x(veh->wheel_roll_rad));
+            } else if (node->role == DS_NODE_STEERING_WHEEL) {
+                local = ds_mat4_mul(local, ds_mat4_rotate_z(veh->steer_angle_rad * 2.8f));
+            }
+
+            ds_vec3_t emissive = {0.0f, 0.0f, 0.0f};
+            if (node->role == DS_NODE_HEADLIGHT_L || node->role == DS_NODE_HEADLIGHT_R) {
+                if (veh->lights.high_beam) emissive = (ds_vec3_t){1.4f, 1.38f, 1.25f};
+                else if (veh->lights.low_beam) emissive = (ds_vec3_t){0.9f, 0.88f, 0.78f};
+            } else if (node->role == DS_NODE_TAILLIGHT_L || node->role == DS_NODE_TAILLIGHT_R) {
+                if (veh->lights.brake_lights) emissive = (ds_vec3_t){1.25f, 0.06f, 0.04f};
+                else if (veh->lights.low_beam) emissive = (ds_vec3_t){0.45f, 0.03f, 0.02f};
+            } else if (node->role == DS_NODE_BLINKER_FL || node->role == DS_NODE_BLINKER_RL) {
+                if (left_blink) emissive = (ds_vec3_t){1.35f, 0.65f, 0.0f};
+            } else if (node->role == DS_NODE_BLINKER_FR || node->role == DS_NODE_BLINKER_RR) {
+                if (right_blink) emissive = (ds_vec3_t){1.35f, 0.65f, 0.0f};
+            }
+
+            bool cockpit_blend = (!glass_pass && cam_mode == DS_CAM_COCKPIT && cockpit_alpha < 0.99f);
+            if (cockpit_blend) {
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            }
+
+            ds_mat4_t model = ds_mat4_mul(car_world, local);
+            ds_mat4_t mvp = ds_mat4_mul(cam->vp, model);
+            glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, model.m);
+            glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
+            glUniform3f(sh->u_emissive, emissive.x, emissive.y, emissive.z);
+            glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, cockpit_blend ? cockpit_alpha : 1.0f);
+
+            for (size_t pi = 0; pi < node->prim_count; ++pi) {
+                const ds_glb_prim_t *dp = &node->prims[pi];
+                if (dp->is_transparent != glass_pass) continue;
+                glUniform2f(sh->u_pbr_params, dp->metallic, dp->roughness);
+                if (dp->has_texture && dp->texture != 0) {
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, dp->texture);
+                    glUniform1i(sh->u_use_tex, 1);
+                    glUniform1i(sh->u_tex, 0);
+                } else {
+                    glUniform1i(sh->u_use_tex, 0);
+                }
+                glBindVertexArray(dp->vao);
+                glDrawElements(GL_TRIANGLES, dp->index_count, GL_UNSIGNED_INT, nullptr);
+            }
+            if (cockpit_blend) glDisable(GL_BLEND);
         }
-        if (use_blend) glDisable(GL_BLEND);
+
+        if (glass_pass) {
+            glDepthMask(GL_TRUE);
+            glDisable(GL_BLEND);
+        }
     }
+
     glBindVertexArray(0);
+    glUniform1i(sh->u_asphalt_mode, 0);
+    glUniform2f(sh->u_pbr_params, 0.0f, 0.55f);
     glUniform1i(sh->u_use_tex, 0);
     glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
     glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
@@ -876,6 +962,7 @@ static void render_scene_pass(
     const ds_country_profile_t *country,
     const ds_settings_t *settings,
     const ds_vehicle_state_t *veh,
+    const ds_vehicle_def_t *vdef,
     const ds_route_t *route,
     const ds_mat4_t *light_vp,
     ds_camera_mode_t cam_mode,
@@ -912,6 +999,8 @@ static void render_scene_pass(
     glUniform3f(sh->u_sun_color, sun->sun_color.x, sun->sun_color.y, sun->sun_color.z);
     glUniform3f(sh->u_ambient, sun->ambient_color.x, sun->ambient_color.y, sun->ambient_color.z);
     glUniform3f(sh->u_fog_color, sun->sky_horizon_color.x, sun->sky_horizon_color.y, sun->sky_horizon_color.z);
+    glUniform3f(sh->u_sky_zenith, sun->sky_zenith_color.x, sun->sky_zenith_color.y, sun->sky_zenith_color.z);
+    glUniform2f(sh->u_pbr_params, 0.0f, 0.55f);
     glUniform1f(sh->u_fog_density, fog_density);
     glUniform3f(sh->u_cam_pos, cam->eye.x, cam->eye.y, cam->eye.z);
     glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
@@ -1064,14 +1153,15 @@ static void render_scene_pass(
         draw_route_ribbon(r, cam, tiles, route);
     }
 
-    /* 10. Player 3D vehicle (skip in mirror pass to avoid self-occlusion) */
-    if (!is_mirror_pass && veh != nullptr) {
-        draw_vehicle(r, cam, veh, settings, cam_mode);
-    }
-
-    /* 11. GPU-instanced vegetation (skip in tiny rear-view mirror FBO to keep mobile FPS locked high) */
+    /* 10. GPU-instanced opaque vegetation drawn before vehicle glass so foliage shows cleanly through tinted glazing. */
     if (!is_mirror_pass && tiles != nullptr) {
         draw_instanced_vegetation(r, cam, sun, tiles, light_vp, fog_density, shadows_on, vegt_ratio);
+    }
+
+    /* 11. Player 3D vehicle (soft contact shadow + opaque metallic PBR + semi-transparent tinted glass). */
+    if (!is_mirror_pass && veh != nullptr) {
+        glUseProgram(sh->world_prog);
+        draw_vehicle(r, cam, veh, vdef, settings, cam_mode);
     }
 }
 
@@ -1151,13 +1241,13 @@ void ds_renderer_draw_frame(
             ds_camera_t mcam_l = {};
             ds_camera_build_mirror(&mcam_l, veh, vdef, false, m_aspect, 220.0f);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->mirror_tex_l, 0);
-            render_scene_pass(r, &mcam_l, sun, tiles, country, settings, veh, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
+            render_scene_pass(r, &mcam_l, sun, tiles, country, settings, veh, vdef, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
         }
         if (do_r) {
             ds_camera_t mcam_r = {};
             ds_camera_build_mirror(&mcam_r, veh, vdef, true, m_aspect, 220.0f);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->mirror_tex_r, 0);
-            render_scene_pass(r, &mcam_r, sun, tiles, country, settings, veh, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
+            render_scene_pass(r, &mcam_r, sun, tiles, country, settings, veh, vdef, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
         }
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1165,7 +1255,7 @@ void ds_renderer_draw_frame(
 
     /* Main 3D viewport pass. */
     glViewport(0, 0, gl->width, gl->height);
-    render_scene_pass(r, cam, sun, tiles, country, settings, veh, route, &light_vp, cam_mode, sim_time_s, shadows_on, false);
+    render_scene_pass(r, cam, sun, tiles, country, settings, veh, vdef, route, &light_vp, cam_mode, sim_time_s, shadows_on, false);
 
     /* Composite Virtual Rear-View Mirrors (F2). */
     if (draw_mirrors) {
@@ -1199,6 +1289,8 @@ void ds_renderer_destroy(ds_renderer_t *r) {
     if (r->poi_vbo) glDeleteBuffers(1, &r->poi_vbo);
     if (r->route_vao) glDeleteVertexArrays(1, &r->route_vao);
     if (r->route_vbo) glDeleteBuffers(1, &r->route_vbo);
+    if (r->contact_vao) glDeleteVertexArrays(1, &r->contact_vao);
+    if (r->contact_vbo) glDeleteBuffers(1, &r->contact_vbo);
     for (int k = 0; k < DS_VEGT_KIND_COUNT; ++k) {
         if (r->vegt_proto[k].vao) glDeleteVertexArrays(1, &r->vegt_proto[k].vao);
         if (r->vegt_proto[k].vbo) glDeleteBuffers(1, &r->vegt_proto[k].vbo);

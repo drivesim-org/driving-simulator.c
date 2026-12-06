@@ -32,10 +32,12 @@ typedef struct {
     GLint u_cam_pos;
     GLint u_use_tex;
     GLint u_alpha_cutout;
-    GLint u_asphalt_mode; /* 0 = standard, 1 = PBR asphalt, 2 = terrain/grass */
+    GLint u_asphalt_mode; /* 0 = standard, 1 = PBR asphalt, 2 = terrain/grass, 3 = automotive PBR, 4 = contact shadow */
     GLint u_shadows_on;
     GLint u_emissive;
     GLint u_tint;
+    GLint u_pbr_params; /* vec2(metallic, roughness) for automotive PBR mode */
+    GLint u_sky_zenith; /* vec3 zenith color for procedural sky/Fresnel reflections */
     GLint u_headlight_pos;
     GLint u_headlight_dir;
     GLint u_headlight_strength;

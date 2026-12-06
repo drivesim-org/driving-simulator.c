@@ -37,6 +37,8 @@ typedef struct {
     GLuint ground_vbo;
     GLuint quad_vao;
     GLuint quad_vbo;
+    GLuint contact_vao;
+    GLuint contact_vbo;
     GLuint poi_vao;
     GLuint poi_vbo;
     GLsizei poi_vert_count;

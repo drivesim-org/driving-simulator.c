@@ -5,6 +5,49 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.2.2",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.2.2 — Sculpted German Category B 3D cars, glossy metallic PBR & glass shader, contact shadows & compact circular license picker",
+            [DS_LANG_DE] = "v0.2.2 — Neue deutsche 3D-Fahrzeuge (Klasse B), Metallic-Lack & Glas-Shader, Kontaktschatten & kompakte runde Klassenwahl",
+            [DS_LANG_RU] = "v0.2.2 — Новые немецкие 3D-модели категории B, металлик-шейдер с тонировкой и тенью под кузовом, компактный выбор категорий прав",
+            [DS_LANG_ES] = "v0.2.2 — Nuevos coches alemanes 3D (Clase B), pintura metálica PBR y cristales, sombra de contacto y selector circular compacto",
+            [DS_LANG_FR] = "v0.2.2 — Nouvelles voitures allemandes 3D (Catégorie B), peinture métallisée PBR & vitres, ombre de contact et sélecteur circulaire",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Sculpted German Category B 3D lineup (100% FOSS AGPLv3, debadged): Wolfsburg Compact (Golf-class hatchback in Atlantic Blue Metallic), Munich Sport Sedan (BMW 3-class with twin kidney grilles, Hofmeister kink & L-shaped LED taillights in Mineral Silver Metallic), and Stuttgart Luxury Crossover (Mercedes GLC-class with chrome twin-louvre grille & brushed aluminum roof rails in Hyacinth Red Metallic).\n"
+                "- High-detail automotive geometry & real dimensions: lofted smooth bodywork, round wheel arches with inner wells, profiled tires on 3D multi-spoke alloy wheels with brake rotors & calipers, curved aerodynamic side mirrors, visible two-tone interior cabin with turning steering wheel, working LED headlights/taillights/blinkers, and crisp maureranton.com rear Euro plate.\n"
+                "- Upgraded WebGL2 automotive shaders: metallic clearcoat paint with Fresnel sky/horizon reflections, two-pass semi-transparent tinted glazing revealing the interior cabin, and a soft ambient-occlusion ground contact shadow beneath the chassis and all four tires.\n"
+                "- Compact circular license category picker: replaced bulky square cards with 9 crisp circular StVO-style SVG vehicle silhouettes (AM, A1/A2/A, B, BE, C1/C, C1E/CE, D1/D, D1E/DE, L/T) with compact labels and full localized hover descriptions.\n"
+                "- Documented 3D asset provenance, FOSS evaluation, and debadging policy in assets/vehicles/LICENSES.md.",
+            [DS_LANG_DE] =
+                "- Neu modellierte deutsche 3D-Fahrzeuge der Klasse B (100% FOSS AGPLv3, ohne Markenembleme): Wolfsburg Kompakt (Golf-Klasse in Atlantikblau Metallic), München Sport-Limousine (3er-Klasse mit Doppelniere, Hofmeister-Knick & L-förmigen LED-Rückleuchten in Mineralsilber Metallic) und Stuttgart Premium-SUV (GLC-Klasse mit Chrom-Kühlergrill & Dachreling in Hyazinthrot Metallic).\n"
+                "- Detailreiche Karosserie & reale Abmessungen: sanft geschwungene Formen, runde Radhäuser, profilierte Reifen auf 3D-Mehrspeichen-Alufelgen mit Bremsscheiben & Bremssätteln, aerodynamische Seitenspiegel, sichtbarer Innenraum mit drehendem Lenkrad, funktionierende LED-Beleuchtung und gut lesbares maureranton.com-Heckkennzeichen.\n"
+                "- Verbesserter WebGL2-Fahrzeug-Shader: glänzender Metallic-Klarlack mit Fresnel-Himmel-/Horizont-Reflexion, halbtransparent getönte Scheiben mit Blick in den Innenraum und weicher Boden-Kontaktschatten unter Karosserie und Rädern.\n"
+                "- Kompakte runde Führerscheinklassen-Auswahl: Die großen Kacheln wurden durch 9 kompakte runde SVG-Fahrzeugsilhouetten (AM, A1/A2/A, B, BE, C1/C, C1E/CE, D1/D, D1E/DE, L/T) mit Kurzcode und lokalisiertem Tooltip ersetzt.\n"
+                "- Vollständige Lizenz- und Herkunftsdokumentation aller 3D-Modelle in assets/vehicles/LICENSES.md.",
+            [DS_LANG_RU] =
+                "- Новая линейка 3D-автомобилей категории B в стиле немецких марок (100% FOSS AGPLv3, без защищённых шильдиков): Вольфсбург Компакт (хэтчбек класса VW Golf в цвете Atlantic Blue Metallic), Мюнхен Спорт-Седан (класс BMW 3 Series с двойной решёткой, изгибом Хофмайстера и L-образными LED-фонарями в Mineral Silver Metallic) и Штутгарт Премиум-Кроссовер (класс Mercedes GLC с хромированной решёткой и рейлингами в Hyacinth Red Metallic).\n"
+                "- Проработанная 3D-геометрия и реальные габариты: плавные обводы кузова, круглые колёсные арки с нишами, профилированные шины на 3D-дисках со спицами, тормозные диски с суппортами, боковые зеркала, видимый двухцветный салон с вращающимся рулём, рабочие LED-фары/стоп-сигналы/поворотники и чёткий номерной знак maureranton.com сзади.\n"
+                "- Улучшенные WebGL2-материалы автомобилей: глянцевый металлик с лаковым блеском и отражением неба по Френелю, полупрозрачные тонированные стёкла с видом салона и мягкая контактная тень (AO) под днищем и колёсами.\n"
+                "- Компактный выбор категорий водительских прав: громоздкие карточки заменены на 9 аккуратных круглых SVG-силуэтов транспорта (AM, A1/A2/A, B, BE, C1/C, C1E/CE, D1/D, D1E/DE, L/T) с подписями и всплывающими подсказками.\n"
+                "- Зафиксированы источники, проверка FOSS-репозиториев и лицензии 3D-моделей в assets/vehicles/LICENSES.md.",
+            [DS_LANG_ES] =
+                "- Nueva gama 3D alemana de categoría B (100% FOSS AGPLv3, sin emblemas registrados): Wolfsburg Compacto (clase Golf en azul metálico), Múnich Berlina Sport (clase BMW 3 con parrilla doble, curva Hofmeister y pilotos LED en L en plata mineral) y Stuttgart SUV Premium (clase Mercedes GLC con parrilla cromada y barras de techo en rojo jacinto).\n"
+                "- Geometría automotriz detallada y escala real: carrocería suave esculpida, pasos de rueda redondos, neumáticos perfilados con llantas multirradio 3D y pinzas de freno, retrovisores aerodinámicos, interior visible con volante giratorio, luces LED funcionales y matrícula trasera maureranton.com nítida.\n"
+                "- Shaders WebGL2 mejorados para vehículos: pintura metálica con barniz brillante y reflejo Fresnel del cielo/horizonte, cristales tintados semitransparentes que muestran el habitáculo y sombra suave de contacto bajo el chasis y las ruedas.\n"
+                "- Selector circular compacto de categorías de permiso: se sustituyeron las tarjetas grandes por 9 siluetas SVG circulares (AM, A1/A2/A, B, BE, C1/C, C1E/CE, D1/D, D1E/DE, L/T) con código corto y descripción emergente.\n"
+                "- Procedencia y licencias 3D documentadas en assets/vehicles/LICENSES.md.",
+            [DS_LANG_FR] =
+                "- Nouvelle gamme allemande 3D catégorie B (100 % FOSS AGPLv3, sans logos déposés) : Wolfsburg Compacte (classe Golf bleu métallisé), Munich Berline Sport (classe BMW Série 3 avec double calandre, pli Hofmeister et feux LED en L argent minéral) et Stuttgart SUV Premium (classe Mercedes GLC à calandre chromée et barres de toit rouge jacinthe).\n"
+                "- Géométrie détaillée à l'échelle réelle : carrosserie sculptée fluide, passages de roue arrondis, pneus profilés sur jantes alliage 3D multibranches avec disques et étriers, rétroviseurs profilés, habitacle visible avec volant mobile, éclairage LED complet et plaque arrière maureranton.com nette.\n"
+                "- Shaders WebGL2 automobiles améliorés : peinture métallisée vernie avec reflets ciel/horizon Fresnel, vitrages teintés semi-transparents laissant voir l'intérieur et ombre de contact douce sous le châssis et les quatre pneus.\n"
+                "- Sélecteur circulaire compact des catégories de permis : remplacement des grandes cartes par 9 silhouettes SVG circulaires (AM, A1/A2/A, B, BE, C1/C, C1E/CE, D1/D, D1E/DE, L/T) avec libellé court et infobulle traduite.\n"
+                "- Licences et provenance des modèles 3D documentées dans assets/vehicles/LICENSES.md.",
+        },
+    },
+    {
         .version = "0.2.1",
         .date = "2026-12",
         .title = {

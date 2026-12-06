@@ -2,122 +2,122 @@
   "id": "city_sedan",
   "license_category": "B",
   "name": {
-    "en": "Hessen Touring Sedan",
-    "de": "Hessen Limousine",
-    "ru": "Гессен Седан",
-    "es": "Hessen Berlina",
-    "fr": "Hessen Berline"
+    "en": "Munich Sport Sedan (3-Class)",
+    "de": "München Sport-Limousine (3er-Klasse)",
+    "ru": "Мюнхен Спорт-Седан (класс 3-Series)",
+    "es": "Múnich Berlina Sport (clase 3)",
+    "fr": "Munich Berline Sport (classe 3)"
   },
   "description": {
-    "en": "Balanced mid-size sedan with smooth highway composure.",
-    "de": "Ausgewogene Mittelklasse-Limousine mit ruhigem Fahrverhalten.",
-    "ru": "Сбалансированный седан среднего класса с плавным ходом.",
-    "es": "Berlina equilibrada de conducción suave.",
-    "fr": "Berline équilibrée au comportement routier fluide."
+    "en": "Dynamic German 3-box sport sedan with long sculpted hood, twin kidney grilles & Autobahn poise.",
+    "de": "Dynamische Mittelklasse-Sportlimousine mit langer Haube, Doppelniere und Autobahn-Stabilität.",
+    "ru": "Динамичный немецкий спорт-седан в стиле BMW 3 с длинным капотом, двойными ноздрями и чётким ходом.",
+    "es": "Berlina deportiva alemana con capó esculpido, parrilla doble y gran estabilidad en autopista.",
+    "fr": "Berline sportive allemande au long capot sculpté, double calandre et tenue d'Autobahn."
   },
   "model": "assets/vehicles/city_sedan/model.glb",
   "branding": {
     "rear_bumper_text": "maureranton.com"
   },
   "dimensions": {
-    "length_m": 4.68,
-    "width_m": 1.84,
-    "height_m": 1.46,
-    "wheelbase_m": 2.82,
-    "track_width_m": 1.68,
-    "ground_clearance_m": 0.22,
-    "mass_kg": 1520
+    "length_m": 4.71,
+    "width_m": 1.83,
+    "height_m": 1.44,
+    "wheelbase_m": 2.85,
+    "track_width_m": 1.57,
+    "ground_clearance_m": 0.15,
+    "mass_kg": 1545
   },
   "wheels": [
     {
       "node": "wheel_fl",
       "pos": [
-        -0.8400000000000001,
-        0.33,
-        -1.41
+        -0.787,
+        0.335,
+        -1.425
       ],
-      "radius_m": 0.33,
+      "radius_m": 0.335,
       "steerable": true,
-      "driven": true
+      "driven": false
     },
     {
       "node": "wheel_fr",
       "pos": [
-        0.8400000000000001,
-        0.33,
-        -1.41
+        0.787,
+        0.335,
+        -1.425
       ],
-      "radius_m": 0.33,
+      "radius_m": 0.335,
       "steerable": true,
-      "driven": true
+      "driven": false
     },
     {
       "node": "wheel_rl",
       "pos": [
-        -0.8400000000000001,
-        0.33,
-        1.41
+        -0.787,
+        0.335,
+        1.425
       ],
-      "radius_m": 0.33,
+      "radius_m": 0.335,
       "steerable": false,
-      "driven": false
+      "driven": true
     },
     {
       "node": "wheel_rr",
       "pos": [
-        0.8400000000000001,
-        0.33,
-        1.41
+        0.787,
+        0.335,
+        1.425
       ],
-      "radius_m": 0.33,
+      "radius_m": 0.335,
       "steerable": false,
-      "driven": false
+      "driven": true
     }
   ],
   "hitch": {
     "supported": true,
     "pos": [
       0.0,
-      0.4,
-      2.4899999999999998
+      0.33,
+      2.5
     ]
   },
   "cameras": {
     "chase": {
       "offset": [
         0.0,
-        2.35,
-        6.6899999999999995
+        1.85,
+        6.51
       ],
       "look_at": [
         0.0,
-        1.05,
-        -2.0
+        1.0,
+        -2.2
       ]
     },
     "hood": {
       "pos": [
         0.0,
-        1.1448,
-        -0.7
+        1.16,
+        -0.48
       ]
     },
     "cockpit": {
       "pos": [
         -0.36,
-        1.22,
-        0.18
+        1.2,
+        0.16
       ],
       "fov_deg": 68.0
     }
   },
   "physics": {
-    "engine_power_kw": 118,
-    "max_speed_kmh": 210,
+    "engine_power_kw": 135,
+    "max_speed_kmh": 235,
     "max_steer_deg": 35.0,
-    "accel_mps2": 4.2,
-    "brake_mps2": 8.8,
-    "drag_coeff": 0.3,
+    "accel_mps2": 5.1,
+    "brake_mps2": 9.6,
+    "drag_coeff": 0.23,
     "default_transmission": "auto",
     "supports_manual": true
   }

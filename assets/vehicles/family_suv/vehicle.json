@@ -2,122 +2,122 @@
   "id": "family_suv",
   "license_category": "B",
   "name": {
-    "en": "Kassel Cross SUV",
-    "de": "Kassel Cross SUV",
-    "ru": "Кассель Кросс SUV",
-    "es": "Kassel Cross SUV",
-    "fr": "Kassel Cross SUV"
+    "en": "Stuttgart Luxury Crossover (GLC-Class)",
+    "de": "Stuttgart Premium-SUV (GLC-Klasse)",
+    "ru": "Штутгарт Премиум-Кроссовер (класс GLC)",
+    "es": "Stuttgart SUV Premium (clase GLC)",
+    "fr": "Stuttgart SUV Premium (classe GLC)"
   },
   "description": {
-    "en": "Elevated driving position and extra stability for urban & rural roads.",
-    "de": "Erhöhte Sitzposition und hohe Übersicht für Stadt und Landstraße.",
-    "ru": "Высокая посадка и отличный обзор на городских и загородных дорогах.",
-    "es": "Posición elevada y excelente visibilidad.",
-    "fr": "Position de conduite surélevée et excellente visibilité."
+    "en": "Elevated German luxury crossover SUV with chrome twin-louvre grille, roof rails & commanding view.",
+    "de": "Gehobenes deutsches Premium-SUV mit Chrom-Kühlergrill, Dachreling und souveräner Übersicht.",
+    "ru": "Премиальный немецкий кроссовер в стиле Mercedes GLC с хромированной решёткой, рейлингами и высокой посадкой.",
+    "es": "SUV alemán premium con parrilla cromada, barras de techo y gran visibilidad.",
+    "fr": "SUV allemand premium à calandre chromée, barres de toit et position dominante."
   },
   "model": "assets/vehicles/family_suv/model.glb",
   "branding": {
     "rear_bumper_text": "maureranton.com"
   },
   "dimensions": {
-    "length_m": 4.52,
-    "width_m": 1.88,
-    "height_m": 1.66,
-    "wheelbase_m": 2.72,
-    "track_width_m": 1.72,
-    "ground_clearance_m": 0.29,
-    "mass_kg": 1680
+    "length_m": 4.66,
+    "width_m": 1.89,
+    "height_m": 1.64,
+    "wheelbase_m": 2.87,
+    "track_width_m": 1.62,
+    "ground_clearance_m": 0.21,
+    "mass_kg": 1790
   },
   "wheels": [
     {
       "node": "wheel_fl",
       "pos": [
-        -0.86,
-        0.36,
-        -1.36
+        -0.809,
+        0.365,
+        -1.435
       ],
-      "radius_m": 0.36,
+      "radius_m": 0.365,
       "steerable": true,
       "driven": true
     },
     {
       "node": "wheel_fr",
       "pos": [
-        0.86,
-        0.36,
-        -1.36
+        0.809,
+        0.365,
+        -1.435
       ],
-      "radius_m": 0.36,
+      "radius_m": 0.365,
       "steerable": true,
       "driven": true
     },
     {
       "node": "wheel_rl",
       "pos": [
-        -0.86,
-        0.36,
-        1.36
+        -0.809,
+        0.365,
+        1.435
       ],
-      "radius_m": 0.36,
+      "radius_m": 0.365,
       "steerable": false,
-      "driven": false
+      "driven": true
     },
     {
       "node": "wheel_rr",
       "pos": [
-        0.86,
-        0.36,
-        1.36
+        0.809,
+        0.365,
+        1.435
       ],
-      "radius_m": 0.36,
+      "radius_m": 0.365,
       "steerable": false,
-      "driven": false
+      "driven": true
     }
   ],
   "hitch": {
     "supported": true,
     "pos": [
       0.0,
-      0.47,
-      2.4099999999999997
+      0.39,
+      2.48
     ]
   },
   "cameras": {
     "chase": {
       "offset": [
         0.0,
-        2.35,
-        6.609999999999999
+        2.03,
+        6.48
       ],
       "look_at": [
         0.0,
-        1.05,
-        -2.0
+        1.16,
+        -2.2
       ]
     },
     "hood": {
       "pos": [
         0.0,
-        1.2824,
-        -0.63
+        1.32,
+        -0.54
       ]
     },
     "cockpit": {
       "pos": [
         -0.36,
-        1.42,
-        0.18
+        1.4,
+        0.16
       ],
       "fov_deg": 68.0
     }
   },
   "physics": {
-    "engine_power_kw": 125,
-    "max_speed_kmh": 200,
+    "engine_power_kw": 150,
+    "max_speed_kmh": 221,
     "max_steer_deg": 35.0,
-    "accel_mps2": 4.2,
-    "brake_mps2": 8.8,
-    "drag_coeff": 0.3,
+    "accel_mps2": 4.8,
+    "brake_mps2": 9.0,
+    "drag_coeff": 0.29,
     "default_transmission": "auto",
     "supports_manual": true
   }

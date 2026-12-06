@@ -2,18 +2,18 @@
   "id": "compact_hatch",
   "license_category": "B",
   "name": {
-    "en": "Baunatal Compact",
-    "de": "Baunatal Kompakt",
-    "ru": "Баунаталь Компакт",
-    "es": "Baunatal Compacto",
-    "fr": "Baunatal Compacte"
+    "en": "Wolfsburg Compact (Golf-Class)",
+    "de": "Wolfsburg Kompakt (Golf-Klasse)",
+    "ru": "Вольфсбург Компакт (класс Golf)",
+    "es": "Wolfsburg Compacto (clase Golf)",
+    "fr": "Wolfsburg Compacte (classe Golf)"
   },
   "description": {
-    "en": "Agile German driving-school hatchback — ideal for city streets and parking.",
-    "de": "Wendiger Fahrschul-Kompaktwagen — ideal für die Stadt.",
-    "ru": "Манёвренный хэтчбек автошколы — идеален для городских улиц.",
-    "es": "Compacto ágil de autoescuela, ideal para ciudad.",
-    "fr": "Compacte agile d'auto-école, idéale en ville."
+    "en": "Agile 5-door German driving-school hatchback with crisp LED light-bar styling.",
+    "de": "Wendiger 5-Türer der Kompaktklasse — ideal für Stadtverkehr und Einparken.",
+    "ru": "Манёвренный немецкий 5-дверный хэтчбек автошколы в стиле Golf — идеален для города.",
+    "es": "Compacto alemán ágil de 5 puertas con estilo LED moderno, ideal para ciudad.",
+    "fr": "Compacte allemande agile 5 portes à signature LED, idéale en ville et au créneau."
   },
   "model": "assets/vehicles/compact_hatch/model.glb",
   "branding": {
@@ -21,18 +21,18 @@
   },
   "dimensions": {
     "length_m": 4.28,
-    "width_m": 1.8,
-    "height_m": 1.48,
+    "width_m": 1.79,
+    "height_m": 1.46,
     "wheelbase_m": 2.63,
-    "track_width_m": 1.64,
-    "ground_clearance_m": 0.24,
+    "track_width_m": 1.55,
+    "ground_clearance_m": 0.16,
     "mass_kg": 1340
   },
   "wheels": [
     {
       "node": "wheel_fl",
       "pos": [
-        -0.8200000000000001,
+        -0.775,
         0.32,
         -1.315
       ],
@@ -43,7 +43,7 @@
     {
       "node": "wheel_fr",
       "pos": [
-        0.8200000000000001,
+        0.775,
         0.32,
         -1.315
       ],
@@ -54,7 +54,7 @@
     {
       "node": "wheel_rl",
       "pos": [
-        -0.8200000000000001,
+        -0.775,
         0.32,
         1.315
       ],
@@ -65,7 +65,7 @@
     {
       "node": "wheel_rr",
       "pos": [
-        0.8200000000000001,
+        0.775,
         0.32,
         1.315
       ],
@@ -78,7 +78,7 @@
     "supported": true,
     "pos": [
       0.0,
-      0.42,
+      0.34,
       2.29
     ]
   },
@@ -86,38 +86,38 @@
     "chase": {
       "offset": [
         0.0,
-        2.35,
-        6.49
+        1.87,
+        6.29
       ],
       "look_at": [
         0.0,
-        1.05,
-        -2.0
+        1.02,
+        -2.2
       ]
     },
     "hood": {
       "pos": [
         0.0,
-        1.1648,
-        -0.63
+        1.18,
+        -0.62
       ]
     },
     "cockpit": {
       "pos": [
         -0.36,
-        1.24,
-        0.18
+        1.22,
+        0.16
       ],
       "fov_deg": 68.0
     }
   },
   "physics": {
-    "engine_power_kw": 96,
-    "max_speed_kmh": 195,
-    "max_steer_deg": 35.0,
-    "accel_mps2": 4.2,
-    "brake_mps2": 8.8,
-    "drag_coeff": 0.3,
+    "engine_power_kw": 110,
+    "max_speed_kmh": 216,
+    "max_steer_deg": 36.0,
+    "accel_mps2": 4.5,
+    "brake_mps2": 9.2,
+    "drag_coeff": 0.275,
     "default_transmission": "auto",
     "supports_manual": true
   }
