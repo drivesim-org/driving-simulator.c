@@ -22,7 +22,6 @@ on:
 permissions:
   contents: write
   pages: write
-  id-token: write
 
 concurrency:
   group: "github-pages-site"
@@ -30,7 +29,7 @@ concurrency:
 
 jobs:
   build-tiles:
-    name: Build Baunatal-Kassel .dsmt v1 Tiles + DEM + Routing Graph
+    name: Build Baunatal-Kassel .dsmt v1 Tiles + DEM + Routing Graph & Publish
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -77,7 +76,7 @@ jobs:
           ls -lh map-pages/
           du -sh map-pages/
 
-      - name: Merge map tiles into unified gh-pages store (preserving release archives)
+      - name: Publish map tiles to unified gh-pages branch (preserving release archives)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -139,30 +138,7 @@ jobs:
           git -C gh-pages-repo branch -M gh-pages
           git -C gh-pages-repo push --force origin gh-pages
 
-          mkdir -p pages-stage
-          cp -a gh-pages-repo/. pages-stage/
-          rm -rf pages-stage/.git
-          ls -lh pages-stage/
-          du -sh pages-stage/
-
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true
-
-      - name: Upload GitHub Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: pages-stage
-
-  deploy-pages:
-    name: Publish Unified Site to GitHub Pages (CORS)
-    needs: build-tiles
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+          # Trigger immediate GitHub Pages rebuild from the new unique gh-pages commit SHA.
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/pages/builds" >/dev/null || true
+          ls -lh gh-pages-repo/
+          du -sh gh-pages-repo/
