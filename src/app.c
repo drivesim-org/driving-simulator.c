@@ -129,15 +129,34 @@ static ds_chassis_sample_t sample_vehicle_chassis(
 }
 
 static void try_snap_to_road(ds_app_t *app) {
+    /* Wait until the exact destination tile has finished downloading so we NEVER
+     * snap to an old cached tile from a previous city (e.g. Baunatal when teleporting to Kassel)
+     * or to an outer corner tile that happened to arrive before the center tile on boot.
+     */
+    bool target_missing = false;
+    if (!ds_tile_mgr_has_tile_at(&app->tiles, app->target_spawn, &target_missing)) {
+        if (target_missing) {
+            app->pending_snap = false;
+        }
+        return;
+    }
+
+    ds_vec3_t target_local = ds_geo_to_local(&app->tiles.world_origin, app->target_spawn, 0.0f);
     ds_snap_result_t best = {};
     for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
         const ds_tile_slot_t *slot = &app->tiles.slots[i];
         if (slot->state != DS_TILE_READY) continue;
         ds_vec3_t toff = ds_tile_mgr_slot_offset(&app->tiles, slot);
-        ds_snap_query_tile(&slot->data, toff, app->vehicle.pos, &app->country, &best);
+        if (target_local.x < toff.x + slot->data.header.min_x - 160.0f ||
+            target_local.x > toff.x + slot->data.header.max_x + 160.0f ||
+            target_local.z < toff.z + slot->data.header.min_z - 160.0f ||
+            target_local.z > toff.z + slot->data.header.max_z + 160.0f) {
+            continue;
+        }
+        ds_snap_query_tile(&slot->data, toff, target_local, &app->country, &best);
     }
 
-    if (best.found) {
+    if (best.found && best.dist_m <= 160.0f) {
         ds_chassis_sample_t cs = sample_vehicle_chassis(&app->tiles, best.pos, best.yaw_rad, &app->vehicle_def, false);
         app->vehicle.pos = (ds_vec3_t){best.pos.x, cs.ground_y, best.pos.z};
         app->vehicle.yaw_rad = best.yaw_rad;
@@ -151,6 +170,14 @@ static void try_snap_to_road(ds_app_t *app) {
         if (best.street_name[0] != '\0') {
             memcpy(app->current_street, best.street_name, sizeof(app->current_street));
         }
+        app->pending_snap = false;
+        app->snapped_once = true;
+    } else {
+        /* Destination tile is ready but has no road within 160m: place cleanly on terrain surface. */
+        float gy = ds_tile_mgr_sample_surface(&app->tiles, target_local, 0.0f, false, nullptr, nullptr);
+        app->vehicle.pos = (ds_vec3_t){target_local.x, gy, target_local.z};
+        app->vehicle.speed_mps = 0.0f;
+        ds_camera_reset(&app->camera, &app->vehicle);
         app->pending_snap = false;
         app->snapped_once = true;
     }
@@ -175,11 +202,11 @@ void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
     ds_vehicle_def_init_builtin(&app->vehicle_def, app->settings.selected_vehicle);
 
     char cfg_url[160];
-    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.2.1-2", app->settings.selected_vehicle);
+    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.2.1-3", app->settings.selected_vehicle);
     fetch_asset(cfg_url, on_vehicle_json_fetched, app);
 
     char glb_url[160];
-    snprintf(glb_url, sizeof(glb_url), "assets/vehicles/%s/model.glb?v=0.2.1-2", app->settings.selected_vehicle);
+    snprintf(glb_url, sizeof(glb_url), "assets/vehicles/%s/model.glb?v=0.2.1-3", app->settings.selected_vehicle);
     fetch_asset(glb_url, on_vehicle_glb_fetched, app);
 }
 
@@ -188,12 +215,17 @@ void ds_app_teleport_geo(ds_app_t *app, double lat, double lon) {
     ds_latlon_t ll = {lat, lon};
     app->target_spawn = ll;
     ds_tile_mgr_set_origin(&app->tiles, ll);
-    float gy = ds_tile_mgr_sample_surface(&app->tiles, (ds_vec3_t){0, 0, 0}, 0.0f, false, nullptr, nullptr);
+    bool dest_missing = false;
+    bool dest_ready = ds_tile_mgr_has_tile_at(&app->tiles, ll, &dest_missing);
+    float gy = dest_ready
+        ? ds_tile_mgr_sample_surface(&app->tiles, (ds_vec3_t){0, 0, 0}, 0.0f, false, nullptr, nullptr)
+        : 0.0f;
     ds_vehicle_state_init(&app->vehicle, (ds_vec3_t){0.0f, gy, 0.0f}, 0.0f);
     ds_app_apply_settings(app);
     app->camera.photo_mode = false;
     app->pending_snap = true;
     app->snapped_once = false;
+    app->current_street[0] = '\0';
     ds_tile_mgr_update(&app->tiles, app->vehicle.pos);
     try_snap_to_road(app);
     ds_trail_reset(&app->trail);
@@ -304,10 +336,10 @@ ds_result_t ds_app_init(ds_app_t *app) {
     app->pending_snap = true;
 
     /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb). */
-    fetch_asset("assets/rules/DE/profile.json?v=0.2.1-2", on_profile_fetched, app);
-    fetch_asset("assets/signs/DE/atlas.png?v=0.2.1-2", on_signs_atlas_fetched, app);
-    fetch_asset("assets/textures/facade_de.png?v=0.2.1-2", on_facade_tex_fetched, app);
-    fetch_asset("assets/textures/roof_tiles_de.png?v=0.2.1-2", on_roof_tex_fetched, app);
+    fetch_asset("assets/rules/DE/profile.json?v=0.2.1-3", on_profile_fetched, app);
+    fetch_asset("assets/signs/DE/atlas.png?v=0.2.1-3", on_signs_atlas_fetched, app);
+    fetch_asset("assets/textures/facade_de.png?v=0.2.1-3", on_facade_tex_fetched, app);
+    fetch_asset("assets/textures/roof_tiles_de.png?v=0.2.1-3", on_roof_tex_fetched, app);
 
     char rg_url[256];
     snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg", DS_TILES_BASE_URL);
@@ -327,9 +359,15 @@ static void update_current_street(ds_app_t *app) {
         const ds_tile_slot_t *slot = &app->tiles.slots[i];
         if (slot->state != DS_TILE_READY) continue;
         ds_vec3_t toff = ds_tile_mgr_slot_offset(&app->tiles, slot);
+        if (app->vehicle.pos.x < toff.x + slot->data.header.min_x - 80.0f ||
+            app->vehicle.pos.x > toff.x + slot->data.header.max_x + 80.0f ||
+            app->vehicle.pos.z < toff.z + slot->data.header.min_z - 80.0f ||
+            app->vehicle.pos.z > toff.z + slot->data.header.max_z + 80.0f) {
+            continue;
+        }
         ds_snap_query_tile(&slot->data, toff, app->vehicle.pos, &app->country, &best);
     }
-    if (best.found) {
+    if (best.found && best.dist_m <= 55.0f) {
         if (best.street_name[0] != '\0') {
             memcpy(app->current_street, best.street_name, sizeof(app->current_street));
         }
@@ -382,6 +420,10 @@ void ds_app_frame(ds_app_t *app) {
         if (app->camera.photo_mode) {
             /* Physics frozen in Photo Mode (F): free-fly camera across Baunatal & Kassel! */
             ds_camera_step_photo(&app->camera, app->photo_fwd, app->photo_right, app->photo_up, app->photo_fast, aspect, dt);
+        } else if (app->pending_snap) {
+            /* Hold vehicle cleanly while destination .dsmt tile streams in after teleport/spawn. */
+            try_snap_to_road(app);
+            ds_camera_update_v2(&app->camera, &app->settings, &app->vehicle, &app->vehicle_def, aspect, dt);
         } else {
             /* Unified 4-wheel contact query against exact road/bridge surface geometry (with DEM fallback). */
             ds_chassis_sample_t cs = sample_vehicle_chassis(

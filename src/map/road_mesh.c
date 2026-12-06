@@ -1172,7 +1172,7 @@ void ds_tile_gpu_build(
         }
     }
 
-    /* 0. Road-conforming 49x49 DEM terrain mesh (zero grass poking through asphalt). */
+    /* 0. Road-conforming 25x25 DEM terrain mesh (zero grass poking through asphalt). */
     emit_terrain(&terrain, tile, road_aabbs);
 
     ds_vec4_t mark_col = profile
@@ -1250,41 +1250,71 @@ void ds_tile_gpu_build(
                 }
             }
 
-            /* Curbs & sidewalks on ground roads (skipped on elevated bridges/high ramps). */
+            /* Curbs & sidewalks on ground roads: 2.8m junction clearance with merged <=11.2m slope runs (~3.7x fewer tris). */
             if (!emit_bridge && !emit_ramp && (has_curb || sw_r || sw_l)) {
                 int chunks = (int)ceilf(seg_len / 2.8f);
                 if (chunks < 1) chunks = 1;
                 if (chunks > 64) chunks = 64;
-                bool prev_r = false, prev_l = false;
-                for (int ci = 0; ci < chunks; ++ci) {
-                    float t0 = (float)ci / (float)chunks;
-                    float t1 = (float)(ci + 1) / (float)chunks;
-                    float tm = 0.5f * (t0 + t1);
-                    ds_vec3_t ca = {pa.x + dx * t0, 0.0f, pa.z + dz * t0};
-                    ds_vec3_t cb = {pa.x + dx * t1, 0.0f, pa.z + dz * t1};
-                    float ref_y = ds_road_surface_eval(tile, r, pa, pb, tm, 0.5f * (ca.x + cb.x), 0.5f * (ca.z + cb.z));
+                for (int side = 0; side < 2; ++side) {
+                    float sgn = (side == 0) ? 1.0f : -1.0f;
+                    bool has_sw = (side == 0) ? sw_r : sw_l;
+                    if (!has_curb && !has_sw) continue;
+                    float edge_off = sgn * hw;
 
-                    bool ok_r = (has_curb || sw_r) && sidewalk_span_clear(tile, road_aabbs, ri, ca, cb, rx, rz, 1.0f, hw, ref_y);
-                    if (ok_r) {
-                        emit_curb_and_sidewalk(&solid, tile, r, pa, pb, t0, t1, ca, cb, rx, rz, hw, 1.0f, has_curb, sw_r);
-                        if (!prev_r && ci > 0 && has_curb) {
-                            emit_curb_round_cap(&solid, tile, r, pa, pb, t0, (ds_vec3_t){ca.x + rx * hw, 0, ca.z + rz * hw}, -ux, -uz, rx, rz, 1.0f);
+                    int run_start = -1;
+                    bool prev_ok = false;
+                    for (int ci = 0; ci <= chunks; ++ci) {
+                        bool ok = false;
+                        float t0 = 0.0f;
+                        ds_vec3_t ca = {};
+                        if (ci < chunks) {
+                            t0 = (float)ci / (float)chunks;
+                            float t1 = (float)(ci + 1) / (float)chunks;
+                            float tm = 0.5f * (t0 + t1);
+                            ca = (ds_vec3_t){pa.x + dx * t0, 0.0f, pa.z + dz * t0};
+                            ds_vec3_t cb = {pa.x + dx * t1, 0.0f, pa.z + dz * t1};
+                            float ref_y = ds_road_surface_eval(tile, r, pa, pb, tm, 0.5f * (ca.x + cb.x), 0.5f * (ca.z + cb.z));
+                            ok = sidewalk_span_clear(tile, road_aabbs, ri, ca, cb, rx, rz, sgn, hw, ref_y);
                         }
-                    } else if (prev_r && has_curb) {
-                        emit_curb_round_cap(&solid, tile, r, pa, pb, t0, (ds_vec3_t){ca.x + rx * hw, 0, ca.z + rz * hw}, ux, uz, rx, rz, 1.0f);
-                    }
-                    prev_r = ok_r;
 
-                    bool ok_l = (has_curb || sw_l) && sidewalk_span_clear(tile, road_aabbs, ri, ca, cb, rx, rz, -1.0f, hw, ref_y);
-                    if (ok_l) {
-                        emit_curb_and_sidewalk(&solid, tile, r, pa, pb, t0, t1, ca, cb, rx, rz, -hw, -1.0f, has_curb, sw_l);
-                        if (!prev_l && ci > 0 && has_curb) {
-                            emit_curb_round_cap(&solid, tile, r, pa, pb, t0, (ds_vec3_t){ca.x - rx * hw, 0, ca.z - rz * hw}, -ux, -uz, rx, rz, -1.0f);
+                        if (ok) {
+                            if (run_start < 0) {
+                                run_start = ci;
+                                if (!prev_ok && ci > 0 && has_curb) {
+                                    emit_curb_round_cap(
+                                        &solid, tile, r, pa, pb, t0,
+                                        (ds_vec3_t){ca.x + rx * edge_off, 0, ca.z + rz * edge_off},
+                                        -ux, -uz, rx, rz, sgn
+                                    );
+                                }
+                            }
+                            if ((ci - run_start + 1) >= 4) {
+                                float rt0 = (float)run_start / (float)chunks;
+                                float rt1 = (float)(ci + 1) / (float)chunks;
+                                ds_vec3_t ra = {pa.x + dx * rt0, 0.0f, pa.z + dz * rt0};
+                                ds_vec3_t rb = {pa.x + dx * rt1, 0.0f, pa.z + dz * rt1};
+                                emit_curb_and_sidewalk(&solid, tile, r, pa, pb, rt0, rt1, ra, rb, rx, rz, edge_off, sgn, has_curb, has_sw);
+                                run_start = -1;
+                            }
+                        } else {
+                            if (run_start >= 0) {
+                                float rt0 = (float)run_start / (float)chunks;
+                                float rt1 = (float)ci / (float)chunks;
+                                ds_vec3_t ra = {pa.x + dx * rt0, 0.0f, pa.z + dz * rt0};
+                                ds_vec3_t rb = {pa.x + dx * rt1, 0.0f, pa.z + dz * rt1};
+                                emit_curb_and_sidewalk(&solid, tile, r, pa, pb, rt0, rt1, ra, rb, rx, rz, edge_off, sgn, has_curb, has_sw);
+                                run_start = -1;
+                            }
+                            if (prev_ok && ci < chunks && has_curb) {
+                                emit_curb_round_cap(
+                                    &solid, tile, r, pa, pb, t0,
+                                    (ds_vec3_t){ca.x + rx * edge_off, 0, ca.z + rz * edge_off},
+                                    ux, uz, rx, rz, sgn
+                                );
+                            }
                         }
-                    } else if (prev_l && has_curb) {
-                        emit_curb_round_cap(&solid, tile, r, pa, pb, t0, (ds_vec3_t){ca.x - rx * hw, 0, ca.z - rz * hw}, ux, uz, rx, rz, -1.0f);
+                        prev_ok = ok;
                     }
-                    prev_l = ok_l;
                 }
             }
 

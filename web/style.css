@@ -371,39 +371,39 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
 /* Horizontal Proportional Touch Steering Slider with Prominent Yellow Thumb */
 .touch-steer-slider {
   position: relative; width: 196px; height: 70px; border-radius: 35px;
-  background: rgba(255, 255, 255, 0.84); backdrop-filter: blur(8px);
-  border: 2px solid rgba(148, 163, 184, 0.65); box-shadow: var(--shadow);
+  background: rgba(255, 255, 255, 0.90);
+  border: 2px solid rgba(148, 163, 184, 0.72); box-shadow: var(--shadow);
   touch-action: none; user-select: none; -webkit-user-select: none; cursor: ew-resize;
 }
 .steer-track-rail {
   position: absolute; left: 20px; right: 20px; top: 50%; height: 10px;
-  transform: translateY(-50%); border-radius: 999px;
-  background: rgba(148, 163, 184, 0.38); box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.16);
+  margin-top: -5px; border-radius: 999px;
+  background: rgba(148, 163, 184, 0.40); box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.16);
   pointer-events: none;
 }
 .steer-center-mark {
   position: absolute; left: 50%; top: 50%; width: 3px; height: 28px;
-  transform: translate(-50%, -50%); border-radius: 2px;
+  margin-left: -1.5px; margin-top: -14px; border-radius: 2px;
   background: rgba(71, 85, 105, 0.65); pointer-events: none;
 }
 .steer-thumb {
   position: absolute; left: 50%; top: 50%; width: 64px; height: 54px; border-radius: 27px;
-  transform: translate(-50%, -50%);
+  margin-left: -32px; margin-top: -27px;
+  transform: translateX(0px);
   background: linear-gradient(180deg, #fef08a 0%, #facc15 52%, #eab308 100%);
   border: 2.5px solid #ca8a04; color: #422006;
   box-shadow: 0 5px 14px rgba(202, 138, 4, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.75);
   display: flex; align-items: center; justify-content: center; pointer-events: none;
-  will-change: transform;
 }
 .steer-thumb-arrows { font-size: 0.78rem; font-weight: 900; letter-spacing: 0.5px; line-height: 1; }
-.touch-steer-slider.dragging { border-color: #eab308; background: rgba(255, 255, 255, 0.94); }
+.touch-steer-slider.dragging { border-color: #eab308; background: rgba(255, 255, 255, 0.96); }
 .touch-steer-slider.dragging .steer-thumb {
   background: linear-gradient(180deg, #fef9c3 0%, #fde047 50%, #facc15 100%);
   box-shadow: 0 6px 18px rgba(234, 179, 8, 0.60), inset 0 1px 2px rgba(255, 255, 255, 0.9);
 }
 @media (max-width: 390px) {
   .touch-steer-slider { width: 172px; height: 66px; }
-  .steer-thumb { width: 58px; height: 50px; }
+  .steer-thumb { width: 58px; height: 50px; margin-left: -29px; margin-top: -25px; }
   .touch-pedal { width: 70px; height: 100px; }
 }
 

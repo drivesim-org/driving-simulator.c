@@ -667,6 +667,38 @@ static void draw_route_ribbon(
     free(verts);
 }
 
+static bool tile_is_visible(
+    const ds_camera_t *cam,
+    const ds_tile_slot_t *slot,
+    ds_vec3_t off,
+    ds_vec3_t sc,
+    float max_dist
+) {
+    float min_x = off.x + slot->data.header.min_x * sc.x;
+    float max_x = off.x + slot->data.header.max_x * sc.x;
+    float min_z = off.z + slot->data.header.min_z * sc.z;
+    float max_z = off.z + slot->data.header.max_z * sc.z;
+
+    float cx = ds_clampf(cam->eye.x, min_x, max_x);
+    float cz = ds_clampf(cam->eye.z, min_z, max_z);
+    float dx = cam->eye.x - cx;
+    float dz = cam->eye.z - cz;
+    if (dx * dx + dz * dz > max_dist * max_dist) return false;
+
+    /* Behind-camera half-space cull using tile horizontal bounding sphere. */
+    float mid_x = 0.5f * (min_x + max_x);
+    float mid_z = 0.5f * (min_z + max_z);
+    float rad = hypotf(0.5f * (max_x - min_x), 0.5f * (max_z - min_z)) + 45.0f;
+    float fx = cam->target.x - cam->eye.x;
+    float fz = cam->target.z - cam->eye.z;
+    float fl = hypotf(fx, fz);
+    if (fl > 1e-3f) {
+        float dot = ((mid_x - cam->eye.x) * fx + (mid_z - cam->eye.z) * fz) / fl;
+        if (dot < -rad) return false;
+    }
+    return true;
+}
+
 static void draw_instanced_vegetation(
     const ds_renderer_t *r,
     const ds_camera_t *cam,
@@ -703,11 +735,14 @@ static void draw_instanced_vegetation(
             GLsizei cnt = slot->gpu.vegt_count[k];
             if (cnt <= 0 || slot->gpu.vegt_vbo[k] == 0) continue;
 
+            ds_vec3_t off = ds_tile_mgr_slot_offset(tiles, slot);
+            ds_vec3_t sc = ds_tile_mgr_slot_scale(tiles, slot);
+            if (!tile_is_visible(cam, slot, off, sc, 460.0f)) continue;
+
             GLsizei draw_cnt = (GLsizei)((float)cnt * vegt_ratio);
             if (draw_cnt < 1) draw_cnt = 1;
             if (draw_cnt > cnt) draw_cnt = cnt;
 
-            ds_vec3_t off = ds_tile_mgr_slot_offset(tiles, slot);
             glUniform3f(sh->inst_u_tile_off, off.x, off.y, off.z);
 
             glBindBuffer(GL_ARRAY_BUFFER, slot->gpu.vegt_vbo[k]);
@@ -919,12 +954,14 @@ static void render_scene_pass(
     }
 
     if (tiles != nullptr) {
+        float max_tile_dist = is_mirror_pass ? 220.0f : ((q == DS_GFX_LOW) ? 480.0f : 680.0f);
         for (int si = 0; si < DS_TILE_CACHE_SLOTS; ++si) {
             const ds_tile_slot_t *slot = &tiles->slots[si];
             if (slot->state != DS_TILE_READY) continue;
 
             ds_vec3_t off = ds_tile_mgr_slot_offset(tiles, slot);
             ds_vec3_t sc = ds_tile_mgr_slot_scale(tiles, slot);
+            if (!tile_is_visible(cam, slot, off, sc, max_tile_dist)) continue;
             ds_mat4_t model = ds_mat4_mul(ds_mat4_translate(off), ds_mat4_scale(sc));
             ds_mat4_t mvp = ds_mat4_mul(cam->vp, model);
             glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, model.m);

@@ -6,7 +6,7 @@
 // C23 simulation state onto the light-theme HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.2.1-2';
+  const ASSET_VER = '0.2.1-3';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
   const TILES_BASE = 'https://drivesim-org.github.io/driving-simulator.c';
@@ -1099,7 +1099,7 @@
     const maxTravel = Math.max(20, (trackW - thumbW) * 0.5 - 6);
     const normX = Math.max(-1, Math.min(1, -touch.steerVal));
     const px = normX * maxTravel;
-    thumb.style.transform = `translate(calc(-50% + ${px.toFixed(1)}px), -50%)`;
+    thumb.style.transform = `translateX(${px.toFixed(1)}px)`;
     track.setAttribute('aria-valuenow', String(Math.round(normX * 100)));
   }
 
@@ -1147,6 +1147,8 @@
     track.addEventListener('pointerup', release);
     track.addEventListener('pointercancel', release);
     track.addEventListener('lostpointercapture', release);
+    window.addEventListener('resize', renderSteerSliderThumb);
+    renderSteerSliderThumb();
   }
 
   function bindTouchHold(el, field) {
