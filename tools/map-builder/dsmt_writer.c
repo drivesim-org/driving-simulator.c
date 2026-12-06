@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* DriveSim 2: Your Streets — Native C23 Map Builder (.dsmt v1 binary compiler)
  *
- * Reads intermediate line-delimited tile text emitted by fetch_osm.py, compiles
- * a binary .dsmt v1 tile using the shared engine serializer, verifies CRC32 and
- * round-trip parsing, and writes the .dsmt output file.
+ * Compiles intermediate tile text (including v0.2.0 DEMH, VEGT, PROP, POIS)
+ * into binary .dsmt v1 files with CRC32 and round-trip parse verification.
  */
 
 #include "map/dsmt_format.h"
@@ -22,7 +21,6 @@ static uint32_t str_pool_add(str_pool_t *pool, const char *s) {
     if (s == nullptr || s[0] == '\0') return 0U;
     size_t slen = strlen(s);
 
-    /* Deduplicate existing string entries. */
     uint32_t off = 0;
     while (off < pool->len) {
         const char *cur = pool->data + off;
@@ -59,7 +57,7 @@ static uint32_t str_pool_add(str_pool_t *pool, const char *s) {
     (arr)[(count)++] = (val); \
 } while (0)
 
-static void unescape_tab(char *s) {
+static void strip_eol(char *s) {
     for (char *p = s; *p != '\0'; ++p) {
         if (*p == '\r' || *p == '\n') {
             *p = '\0';
@@ -96,7 +94,6 @@ int main(int argc, char **argv) {
 
     ds_tile_data_t tile = {};
     str_pool_t pool = {};
-    /* Reserve offset 0 as the empty string. */
     pool.cap = 1024U;
     pool.data = calloc(1, pool.cap);
     pool.len = 1U;
@@ -104,10 +101,11 @@ int main(int argc, char **argv) {
     uint32_t road_cap = 0, road_pt_cap = 0;
     uint32_t bldg_cap = 0, bldg_pt_cap = 0;
     uint32_t sign_cap = 0, tlight_cap = 0, xing_cap = 0;
+    uint32_t vegt_cap = 0, prop_cap = 0, poi_cap = 0;
 
     static char line[262144];
     while (fgets(line, (int)sizeof(line), fp) != nullptr) {
-        unescape_tab(line);
+        strip_eol(line);
         if (line[0] == '\0' || line[0] == '#') continue;
 
         char *cur = line;
@@ -127,6 +125,21 @@ int main(int argc, char **argv) {
             tile.header.max_x = strtof(next_field(&cur), nullptr);
             tile.header.min_z = strtof(next_field(&cur), nullptr);
             tile.header.max_z = strtof(next_field(&cur), nullptr);
+        } else if (strcmp(tag, "DEMH") == 0) {
+            uint16_t dw = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
+            uint16_t dh = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
+            size_t cnt = (size_t)dw * (size_t)dh;
+            if (dw >= 2U && dh >= 2U && dw <= 129U && dh <= 129U) {
+                free(tile.dem_heights);
+                tile.dem_heights = calloc(cnt, sizeof(float));
+                tile.dem_w = dw;
+                tile.dem_h = dh;
+                char *p = next_field(&cur);
+                for (size_t i = 0; i < cnt && p != nullptr && *p != '\0'; ++i) {
+                    tile.dem_heights[i] = strtof(p, &p);
+                    if (*p == ',' || *p == ';') p++;
+                }
+            }
         } else if (strcmp(tag, "ROAD") == 0) {
             ds_dsmt_road_t r = {};
             r.osm_id = strtoull(next_field(&cur), nullptr, 10);
@@ -141,9 +154,7 @@ int main(int argc, char **argv) {
             r.ref_off = str_pool_add(&pool, next_field(&cur));
             uint32_t npts = (uint32_t)strtoul(next_field(&cur), nullptr, 10);
             r.first_pt = tile.road_pt_count;
-            r.pt_count = npts;
-            char *pts_str = next_field(&cur);
-            char *p = pts_str;
+            char *p = next_field(&cur);
             uint32_t parsed = 0;
             while (parsed < npts && p != nullptr && *p != '\0') {
                 ds_dsmt_pt3_t pt = {};
@@ -171,8 +182,7 @@ int main(int argc, char **argv) {
             b.name_off = str_pool_add(&pool, next_field(&cur));
             uint32_t npts = (uint32_t)strtoul(next_field(&cur), nullptr, 10);
             b.first_pt = tile.bldg_pt_count;
-            char *pts_str = next_field(&cur);
-            char *p = pts_str;
+            char *p = next_field(&cur);
             uint32_t parsed = 0;
             while (parsed < npts && p != nullptr && *p != '\0') {
                 ds_dsmt_pt2_t pt = {};
@@ -217,6 +227,31 @@ int main(int argc, char **argv) {
             x.width_m = strtof(next_field(&cur), nullptr);
             x.kind = (ds_xing_kind_t)strtoul(next_field(&cur), nullptr, 10);
             DS_VEC_PUSH(tile.xings, tile.xing_count, xing_cap, x);
+        } else if (strcmp(tag, "VEGT") == 0) {
+            ds_dsmt_vegt_t v = {};
+            v.x = strtof(next_field(&cur), nullptr);
+            v.y = strtof(next_field(&cur), nullptr);
+            v.z = strtof(next_field(&cur), nullptr);
+            v.scale = strtof(next_field(&cur), nullptr);
+            v.yaw_rad = strtof(next_field(&cur), nullptr);
+            v.kind = (ds_vegt_kind_t)strtoul(next_field(&cur), nullptr, 10);
+            DS_VEC_PUSH(tile.vegts, tile.vegt_count, vegt_cap, v);
+        } else if (strcmp(tag, "PROP") == 0) {
+            ds_dsmt_prop_t pr = {};
+            pr.x = strtof(next_field(&cur), nullptr);
+            pr.y = strtof(next_field(&cur), nullptr);
+            pr.z = strtof(next_field(&cur), nullptr);
+            pr.yaw_rad = strtof(next_field(&cur), nullptr);
+            pr.kind = (ds_prop_kind_t)strtoul(next_field(&cur), nullptr, 10);
+            DS_VEC_PUSH(tile.props, tile.prop_count, prop_cap, pr);
+        } else if (strcmp(tag, "POIS") == 0) {
+            ds_dsmt_poi_t po = {};
+            po.x = strtof(next_field(&cur), nullptr);
+            po.y = strtof(next_field(&cur), nullptr);
+            po.z = strtof(next_field(&cur), nullptr);
+            po.category = (ds_poi_cat_t)strtoul(next_field(&cur), nullptr, 10);
+            po.name_off = str_pool_add(&pool, next_field(&cur));
+            DS_VEC_PUSH(tile.pois, tile.poi_count, poi_cap, po);
         }
     }
     fclose(fp);
@@ -233,10 +268,11 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* Round-trip verify with the exact engine parser before writing to disk. */
     ds_tile_data_t verify = {};
     res = ds_tile_parse(bin, bin_len, &verify);
-    if (res != DS_OK || verify.road_count != tile.road_count || verify.bldg_count != tile.bldg_count) {
+    if (res != DS_OK || verify.road_count != tile.road_count || verify.bldg_count != tile.bldg_count ||
+        verify.vegt_count != tile.vegt_count || verify.prop_count != tile.prop_count ||
+        verify.poi_count != tile.poi_count) {
         fprintf(stderr, "Round-trip verification failed (%d)\n", (int)res);
         free(bin);
         ds_tile_free(&verify);
