@@ -45,14 +45,29 @@ jobs:
           cmake -B build-tools -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release
           cmake --build build-tools --target dsmt_writer -j
 
-      - name: Download Geofabrik Hessen OSM extract and clip Baunatal-Kassel
+      - name: Cache daily Hessen OSM extract
+        id: osm-cache
+        uses: actions/cache@v4
+        with:
+          path: map-work/hessen-latest.osm.pbf
+          key: osm-hessen-v1-${{ github.run_id }}
+          restore-keys: |
+            osm-hessen-v1-
+
+      - name: Download Hessen OSM extract (Geofabrik with OSM.fr fallback) and clip Baunatal-Kassel
         run: |
           mkdir -p map-work
           BBOX="${{ github.event.inputs.bbox || '51.235,9.380,51.335,9.530' }}"
           IFS=',' read -r MIN_LAT MIN_LON MAX_LAT MAX_LON <<< "$BBOX"
-          curl -fSL --retry 3 --retry-delay 5 \
-            https://download.geofabrik.de/europe/germany/hessen-latest.osm.pbf \
-            -o map-work/hessen-latest.osm.pbf
+          if [ ! -s map-work/hessen-latest.osm.pbf ]; then
+            (curl -fSL --retry 4 --retry-delay 8 --retry-all-errors -A "DriveSim2-MapBuilder/0.2" \
+              https://download.geofabrik.de/europe/germany/hessen-latest.osm.pbf \
+              -o map-work/hessen.tmp \
+            || curl -fSL --retry 4 --retry-delay 8 --retry-all-errors -A "DriveSim2-MapBuilder/0.2" \
+              https://download.openstreetmap.fr/extracts/europe/germany/hessen-latest.osm.pbf \
+              -o map-work/hessen.tmp)
+            mv map-work/hessen.tmp map-work/hessen-latest.osm.pbf
+          fi
           osmium extract \
             --bbox="${MIN_LON},${MIN_LAT},${MAX_LON},${MAX_LAT}" \
             --strategy=complete_ways \
