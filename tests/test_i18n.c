@@ -26,10 +26,11 @@ void test_i18n_run(void) {
     }
 
     /* "What's new" changelog MUST be translated into all 5 languages, including Russian. */
-    DS_CHECK(ds_changelog_count() >= 1);
+    DS_CHECK(ds_changelog_count() >= 2);
     for (size_t i = 0; i < ds_changelog_count(); ++i) {
         const ds_changelog_entry_t *e = ds_changelog_get(i);
         DS_CHECK(e != nullptr);
+        DS_CHECK(e->version != nullptr && strlen(e->version) >= 5);
         for (uint8_t lang = 0; lang < DS_LANG_COUNT; ++lang) {
             DS_CHECK(e->title[lang] != nullptr && strlen(e->title[lang]) > 5);
             DS_CHECK(e->body[lang] != nullptr && strlen(e->body[lang]) > 20);

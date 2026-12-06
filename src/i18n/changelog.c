@@ -23,6 +23,7 @@ static const ds_changelog_entry_t DS_CHANGELOG[] = {
                 "- Fullscreen interactive map (M) with driven route trail, click-to-teleport (in map & 3D), Quick Training smart teleports (roundabouts, autobahn ramps, steep hills, rail crossings, Zone 30), Google-Maps-style address/POI autocomplete with keyboard arrows, and C23 A* Route Advisor with optional voice turn guidance.\n"
                 "- Photo Mode (F) with free camera, live GPS coordinates, and direct Google Maps / Google Earth links.\n"
                 "- Virtual mirrors (F2), smart cockpit look, shoulder check (Z/B), free look, upgraded 3D cockpit with opacity/seat/FOV adjustment (F4), Web Gamepad/Wheel support, adjustable engine power, real graphics settings, and optional Manual Transmission (MT) with clutch, engine stall (Abwürgen), and hill rollback.\n"
+                "- Click/tap HUD minimap to open the fullscreen map (close with ×, M, Esc, or smartphone Back button) and switch between archived release builds directly from What's new / Version history.\n"
                 "- Full 5-language UI and changelog localization (EN, DE, RU, ES, FR).",
             [DS_LANG_DE] =
                 "- Erweiterte echte 3D-OSM-Karte für Baunatal <-> Kassel mit realem Höhenprofil (DEMH) und echten Steigungen.\n"
@@ -32,6 +33,7 @@ static const ds_changelog_entry_t DS_CHANGELOG[] = {
                 "- Vollbildkarte (M) mit gefahrener Spur, Klick-Teleport (Karte & 3D), Schnelltraining-Teleports (Kreisverkehr, Autobahnauffahrt, Anfahren am Berg, Bahnübergang, Zone 30), intelligenter Adress-/POI-Suche mit Pfeiltasten-Navigation und C23-A*-Navi mit optionaler Sprachansage.\n"
                 "- Fotomodus (F) mit freier Kamera, aktuellen GPS-Koordinaten sowie direkten Google-Maps- und Google-Earth-Links.\n"
                 "- Virtuelle Spiegel (F2), Smart-Cockpit-Blick, Schulterblick (Z/B), freie Kamera, überarbeitetes 3D-Cockpit mit Transparenz-/Sitz-/FOV-Einstellung (F4), Lenkrad-/Gamepad-Unterstützung, einstellbare Motorleistung, echte Grafikoptionen und optionales Schaltgetriebe (MT) mit Kupplung, Abwürgen und Rückrollen am Berg.\n"
+                "- Klick/Tippen auf die HUD-Minikarte öffnet die Vollbildkarte (Schließen per ×, M, Esc oder Zurück-Taste) sowie direkter Wechsel zu archivierten Versionen unter Was ist neu / Versionsverlauf.\n"
                 "- Vollständige Lokalisierung von UI und Versionshistorie in allen 5 Sprachen (EN, DE, RU, ES, FR).",
             [DS_LANG_RU] =
                 "- Расширение 3D-карты на Баунаталь ↔ Кассель и окрестности Гессена с реальным рельефом высот (DEMH) и подъёмами/спусками.\n"
@@ -41,6 +43,7 @@ static const ds_changelog_entry_t DS_CHANGELOG[] = {
                 "- Полноэкранная карта (M) с отрисовкой пройденного маршрута, телепортацией по клику на карте и в 3D, «Быстрой тренировкой» (кольцо, выезд на автобан, крутой подъём, ж/д переезд, зона 30), умным поиском адресов/POI со стрелками клавиатуры и навигатором А→Б (A* на C23) с визуальными и голосовыми подсказками.\n"
                 "- Фоторежим (F): свободная пауза-камера, текущие GPS-координаты и прямые ссылки на Google Maps / Google Earth.\n"
                 "- Виртуальные зеркала (F2), умный поворот камеры в кабине, взгляд через плечо (Z/B), свободный обзор, улучшенный 3D-салон с полупрозрачностью, настройкой сиденья и FOV (F4), поддержка рулей и геймпадов (Web Gamepad API), настройка мощности двигателя и графики, а также опциональная МКПП со сцеплением, возможностью заглохнуть (Abwürgen) и откатом на подъёме.\n"
+                "- Нажатие на мини-карту в HUD раскрывает полноэкранную карту (закрытие по ×, M, Esc или кнопке «Назад» на смартфоне), а в окне «Что нового / История версий» доступен переход на архивные релизные сборки.\n"
                 "- Полная локализация всего интерфейса и раздела «Что нового» на все 5 языков (EN, DE, RU, ES, FR).",
             [DS_LANG_ES] =
                 "- Mapa 3D OSM ampliado a Baunatal <-> Kassel con relieve real (DEMH) y pendientes.\n"
@@ -50,6 +53,7 @@ static const ds_changelog_entry_t DS_CHANGELOG[] = {
                 "- Mapa interactivo a pantalla completa (M) con ruta recorrida, teletransporte con clic (mapa y 3D), Práctica rápida (rotonda, autopista, cuesta, paso a nivel, Zona 30), búsqueda inteligente de direcciones/POI con flechas de teclado y navegador A* en C23 con guía por voz opcional.\n"
                 "- Modo Foto (F) con cámara libre, coordenadas GPS y enlaces directos a Google Maps y Google Earth.\n"
                 "- Espejos virtuales (F2), mirada inteligente en cabina, vistazo por encima del hombro (Z/B), cámara libre, cabina 3D mejorada con opacidad/asiento/FOV (F4), soporte de volante/gamepad, potencia ajustable, ajustes gráficos reales y cambio manual opcional (MT) con embrague, calado del motor y retroceso en pendiente.\n"
+                "- Clic/toque en el minimapa del HUD para abrir el mapa completo (cerrar con ×, M, Esc o botón Atrás) y cambio directo a versiones archivadas desde Novedades / Historial.\n"
                 "- Localización completa de toda la interfaz e historial en los 5 idiomas (EN, DE, RU, ES, FR).",
             [DS_LANG_FR] =
                 "- Carte 3D OSM étendue sur Baunatal <-> Kassel avec relief réel (DEMH) et pentes.\n"
@@ -59,6 +63,7 @@ static const ds_changelog_entry_t DS_CHANGELOG[] = {
                 "- Carte plein écran interactive (M) avec trace parcourue, téléportation au clic (carte & 3D), Entraînement rapide (rond-point, autoroute, côte, passage à niveau, Zone 30), recherche d'adresses/POI style Google Maps au clavier et navigateur A* en C23 avec guidage vocal optionnel.\n"
                 "- Mode Photo (F) avec caméra libre, coordonnées GPS et liens directs vers Google Maps et Google Earth.\n"
                 "- Rétroviseurs virtuels (F2), regard intelligent dans l'habitacle, contrôle d'angle mort (Z/B), caméra libre, cockpit 3D amélioré avec opacité/siège/FOV (F4), support volant/manette, puissance réglable, paramètres graphiques réels et boîte manuelle optionnelle (MT) avec embrayage, calage moteur et recul en côte.\n"
+                "- Clic/appui sur la minicarte du HUD pour ouvrir la carte plein écran (fermeture via ×, M, Échap ou bouton Retour) et accès direct aux versions archivées dans Nouveautés / Historique.\n"
                 "- Traduction complète de l'interface et des nouveautés dans les 5 langues (EN, DE, RU, ES, FR).",
         },
     },

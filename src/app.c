@@ -139,11 +139,11 @@ void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
     ds_vehicle_def_init_builtin(&app->vehicle_def, app->settings.selected_vehicle);
 
     char cfg_url[160];
-    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.2.0-3", app->settings.selected_vehicle);
+    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.2.0-4", app->settings.selected_vehicle);
     fetch_asset(cfg_url, on_vehicle_json_fetched, app);
 
     char glb_url[160];
-    snprintf(glb_url, sizeof(glb_url), "assets/vehicles/%s/model.glb?v=0.2.0-3", app->settings.selected_vehicle);
+    snprintf(glb_url, sizeof(glb_url), "assets/vehicles/%s/model.glb?v=0.2.0-4", app->settings.selected_vehicle);
     fetch_asset(glb_url, on_vehicle_glb_fetched, app);
 }
 
@@ -268,10 +268,10 @@ ds_result_t ds_app_init(ds_app_t *app) {
     app->pending_snap = true;
 
     /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb). */
-    fetch_asset("assets/rules/DE/profile.json?v=0.2.0-3", on_profile_fetched, app);
-    fetch_asset("assets/signs/DE/atlas.png?v=0.2.0-3", on_signs_atlas_fetched, app);
-    fetch_asset("assets/textures/facade_de.png?v=0.2.0-3", on_facade_tex_fetched, app);
-    fetch_asset("assets/textures/roof_tiles_de.png?v=0.2.0-3", on_roof_tex_fetched, app);
+    fetch_asset("assets/rules/DE/profile.json?v=0.2.0-4", on_profile_fetched, app);
+    fetch_asset("assets/signs/DE/atlas.png?v=0.2.0-4", on_signs_atlas_fetched, app);
+    fetch_asset("assets/textures/facade_de.png?v=0.2.0-4", on_facade_tex_fetched, app);
+    fetch_asset("assets/textures/roof_tiles_de.png?v=0.2.0-4", on_roof_tex_fetched, app);
 
     char rg_url[256];
     snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg", DS_TILES_BASE_URL);

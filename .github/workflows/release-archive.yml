@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Publish Release Archive to GitHub Pages (/vX.Y.Z/)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git tag or ref to build (e.g. v0.1.0, v0.2.0)"
+        required: true
+        default: "v0.2.0"
+      version:
+        description: "Target archive directory on GitHub Pages (e.g. v0.1.0)"
+        required: true
+        default: "v0.2.0"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "github-pages-site"
+  cancel-in-progress: false
+
+jobs:
+  build-archive:
+    name: Build & Stage Archived Release WASM Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve target ref and version directory
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            REF="${{ github.event.inputs.ref }}"
+            VER="${{ github.event.inputs.version }}"
+          else
+            REF="${{ github.ref_name }}"
+            VER="${{ github.ref_name }}"
+          fi
+          if ! echo "$VER" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z]+)*$'; then
+            echo "Invalid archive version directory: $VER" >&2
+            exit 1
+          fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Building ref=$REF into GitHub Pages subfolder /$VER/"
+
+      - name: Checkout target release ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.ref }}
+
+      - name: Setup Emscripten SDK
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: "4.0.7"
+
+      - name: Configure and build Emscripten WASM bundle
+        run: |
+          emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-wasm -j
+          ls -lh build-wasm/dist/
+          test -s build-wasm/dist/index.html
+          test -s build-wasm/dist/drivesim.js
+          test -s build-wasm/dist/drivesim.wasm
+
+      - name: Merge archived build into unified gh-pages store (preserving tiles & other versions)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCHIVE_VER: ${{ steps.meta.outputs.version }}
+        run: |
+          REPO_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if ! git ls-remote --exit-code --heads "$REPO_URL" gh-pages >/dev/null 2>&1; then
+            echo "ERROR: gh-pages branch not initialized yet. Run Map Builder workflow first." >&2
+            exit 1
+          fi
+          git clone --depth 1 --branch gh-pages "$REPO_URL" gh-pages-repo
+          test -f gh-pages-repo/manifest.json
+
+          rm -rf "gh-pages-repo/${ARCHIVE_VER}"
+          mkdir -p "gh-pages-repo/${ARCHIVE_VER}"
+          cp -a build-wasm/dist/. "gh-pages-repo/${ARCHIVE_VER}/"
+          touch gh-pages-repo/.nojekyll
+
+          python3 - << 'PY'
+          import html, os, re
+          root = "gh-pages-repo"
+          vers = []
+          for name in os.listdir(root):
+              full = os.path.join(root, name)
+              if os.path.isdir(full) and re.match(r"^v\d+\.\d+\.\d+", name) and os.path.isfile(os.path.join(full, "index.html")):
+                  nums = tuple(int(x) for x in re.findall(r"\d+", name)[:3])
+                  vers.append((nums, name))
+          vers.sort(reverse=True)
+          items = "\n".join(
+              f'  <li><a href="{html.escape(name)}/">{html.escape(name)}</a></li>'
+              for _, name in vers
+          ) or "  <li>No archived builds published yet.</li>"
+          page = f"""<!DOCTYPE html>
+          <html lang="en"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>DriveSim 2: Your Streets — Archives &amp; Map Store</title>
+          <style>body{{font-family:system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 16px;color:#141c28}}a{{color:#1463ff}}</style>
+          </head><body>
+          <h1>DriveSim 2: Your Streets</h1>
+          <p>Latest live version: <a href="https://c.drivesim.org"><strong>https://c.drivesim.org</strong></a></p>
+          <h2>Archived Release Builds</h2>
+          <ul>
+          {items}
+          </ul>
+          <h2>Static Map Tiles (.dsmt v1 + DEM + Routing Graph)</h2>
+          <p>CORS-enabled static map store (Baunatal &amp; Kassel, Hesse):</p>
+          <p><a href="manifest.json">manifest.json</a> · <a href="search_index.json">search_index.json</a> · <a href="routing_graph.dsrg">routing_graph.dsrg</a></p>
+          </body></html>
+          """
+          with open(os.path.join(root, "index.html"), "w", encoding="utf-8") as f:
+              f.write(page)
+          PY
+
+          git -C gh-pages-repo config user.name "github-actions[bot]"
+          git -C gh-pages-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C gh-pages-repo checkout --orphan gh-pages-snap
+          git -C gh-pages-repo add -A
+          git -C gh-pages-repo commit -m "Publish archived release ${ARCHIVE_VER} to GitHub Pages"
+          git -C gh-pages-repo branch -M gh-pages
+          git -C gh-pages-repo push --force origin gh-pages
+
+          mkdir -p pages-stage
+          cp -a gh-pages-repo/. pages-stage/
+          rm -rf pages-stage/.git
+          ls -lh pages-stage/
+          du -sh pages-stage/
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages-stage
+
+  deploy-pages:
+    name: Deploy Release Archive to GitHub Pages
+    needs: build-archive
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

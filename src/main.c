@@ -33,6 +33,12 @@ EMSCRIPTEN_KEEPALIVE int ds_get_lang(void) { return (int)g_app.settings.lang; }
 
 EMSCRIPTEN_KEEPALIVE int ds_get_changelog_count(void) { return (int)ds_changelog_count(); }
 
+EMSCRIPTEN_KEEPALIVE const char *ds_get_changelog_version(int idx) {
+    const ds_changelog_entry_t *e = ds_changelog_get((size_t)idx);
+    if (e == nullptr || e->version == nullptr) return "";
+    return e->version;
+}
+
 EMSCRIPTEN_KEEPALIVE const char *ds_get_changelog_title(int idx, int lang) {
     const ds_changelog_entry_t *e = ds_changelog_get((size_t)idx);
     if (e == nullptr || lang < 0 || lang >= DS_LANG_COUNT) return "";

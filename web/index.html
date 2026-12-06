@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>DriveSim 2: Your Streets</title>
-  <link rel="stylesheet" href="style.css?v=0.2.0-3">
+  <link rel="stylesheet" href="style.css?v=0.2.0-4">
 </head>
 <body>
   <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
@@ -37,7 +37,7 @@
       <footer class="panel-footer">
         <span id="cat-country-badge" class="pill"></span>
         <span id="cat-license-badge" class="pill pill-muted"></span>
-        <span id="cat-version-badge" class="pill pill-muted"></span>
+        <button id="cat-version-badge" class="pill pill-btn" type="button"></button>
       </footer>
     </div>
   </div>
@@ -101,7 +101,9 @@
     </div>
 
     <!-- Clickable transparent hitbox over the WebGL2 minimap to open Fullscreen Map -->
-    <button id="btn-minimap-hit" class="minimap-hitbox" type="button" title="Open Fullscreen Map (M)" aria-label="Open Map"></button>
+    <button id="btn-minimap-hit" class="minimap-hitbox" type="button" title="Open Fullscreen Map (M)" aria-label="Open Map">
+      <span class="minimap-expand-badge" aria-hidden="true">⤢</span>
+    </button>
 
     <!-- Permanent high-visibility Handbrake warning indicator -->
     <div id="hud-handbrake-banner" class="handbrake-banner hidden" role="status" aria-live="polite">
@@ -409,6 +411,11 @@
         <label class="form-check"><input id="chk-audio" type="checkbox" checked><span id="lbl-audio"></span></label>
       </div>
 
+      <div class="settings-version-bar">
+        <button id="btn-open-changelog-from-set" class="btn btn-secondary btn-sm" type="button"></button>
+        <button id="set-version-badge" class="pill pill-btn" type="button"></button>
+      </div>
+
       <div class="modal-footer modal-footer-split">
         <button id="btn-open-seat-from-set" class="btn btn-secondary" type="button"></button>
         <button id="btn-done-settings" class="btn btn-primary" type="button"></button>
@@ -442,7 +449,7 @@
     </div>
   </div>
 
-  <script src="glue.js?v=0.2.0-3"></script>
-  <script async src="drivesim.js?v=0.2.0-3"></script>
+  <script src="glue.js?v=0.2.0-4"></script>
+  <script async src="drivesim.js?v=0.2.0-4"></script>
 </body>
 </html>
