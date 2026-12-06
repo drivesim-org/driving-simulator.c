@@ -10,9 +10,9 @@
 /* Default simulation tile zoom level (z = 15 -> ~766m tiles at Baunatal). */
 #define DS_DEFAULT_TILE_ZOOM 15U
 
-/* Default fallback spawn: Friedrich-Ebert-Allee, 34225 Baunatal (Rathaus area). */
-#define DS_BAUNATAL_DEFAULT_LAT 51.255759
-#define DS_BAUNATAL_DEFAULT_LON 9.416488
+/* Default fallback spawn: Friedrich-Ebert-Allee, 34225 Baunatal (Rathaus / Marktplatz). */
+#define DS_BAUNATAL_DEFAULT_LAT 51.255815
+#define DS_BAUNATAL_DEFAULT_LON 9.413452
 
 typedef struct {
     double lat;

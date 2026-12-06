@@ -430,20 +430,20 @@ html, body {
 /* Instrument Cluster */
 .hud-cluster {
   position: fixed;
-  bottom: 14px;
+  bottom: 10px;
   left: 50%;
   transform: translateX(-50%);
   background: var(--bg-surface-alpha);
   border: 1px solid var(--border);
-  border-radius: 18px;
-  padding: 10px 16px;
+  border-radius: 16px;
+  padding: 7px 14px;
   box-shadow: var(--shadow);
   pointer-events: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  min-width: 310px;
+  gap: 4px;
+  min-width: 300px;
 }
 
 .cluster-indicators {

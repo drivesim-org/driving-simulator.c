@@ -63,12 +63,12 @@ void ds_camera_update(
             float dyaw = ds_wrap_angle(veh->yaw_rad - cam->smooth_yaw);
             cam->smooth_yaw = ds_wrap_angle(cam->smooth_yaw + dyaw * ds_clampf(dt * 6.5f, 0.0f, 1.0f));
         }
-        /* Chase offset puts the rear bumper maureranton.com plate squarely and clearly in view. */
-        ds_vec3_t offset = def->cam_chase_offset;
-        ds_vec3_t look = def->cam_chase_target;
+        /* Frame the car cleanly above the bottom HUD cluster with the rear maureranton.com plate crisp and centered. */
+        ds_vec3_t offset = {def->cam_chase_offset.x, def->cam_chase_offset.y + 0.38f, def->cam_chase_offset.z + 0.55f};
+        ds_vec3_t look = {def->cam_chase_target.x, 0.55f, -4.2f};
         cam->eye = transform_local(veh->pos, cam->smooth_yaw, offset);
         cam->target = transform_local(veh->pos, cam->smooth_yaw, look);
-        fov_deg = 54.0f;
+        fov_deg = 52.0f;
     } else if (mode == DS_CAM_HOOD) {
         cam->eye = transform_local(veh->pos, veh->yaw_rad, def->cam_hood_pos);
         cam->target = transform_local(veh->pos, veh->yaw_rad, (ds_vec3_t){0.0f, def->cam_hood_pos.y - 0.12f, -24.0f});

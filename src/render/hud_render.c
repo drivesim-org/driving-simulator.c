@@ -103,6 +103,7 @@ void ds_hud_draw_minimap(
 
     /* Clip all map features cleanly inside the minimap square with GL scissor. */
     glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
@@ -193,6 +194,7 @@ void ds_hud_draw_minimap(
     glDisable(GL_SCISSOR_TEST);
     glBindVertexArray(0);
     glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST);
     free(buf.data);
 }

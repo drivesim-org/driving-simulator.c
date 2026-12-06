@@ -396,6 +396,44 @@ static void emit_crossing(ds_vbuf_t *solid, const ds_dsmt_xing_t *x, const ds_co
     }
 }
 
+typedef struct {
+    float min_x, max_x, min_z, max_z;
+    float half_w;
+} ds_road_aabb_t;
+
+static bool point_hits_other_road(
+    const ds_tile_data_t *tile,
+    const ds_road_aabb_t *aabbs,
+    uint32_t self_ri,
+    float px,
+    float pz
+) {
+    for (uint32_t rj = 0; rj < tile->road_count; ++rj) {
+        if (rj == self_ri) continue;
+        const ds_dsmt_road_t *o = &tile->roads[rj];
+        if (o->pt_count < 2U || o->road_class == DS_ROAD_PEDESTRIAN) continue;
+        const ds_road_aabb_t *ab = &aabbs[rj];
+        float pad = ab->half_w + 0.75f;
+        if (px < ab->min_x - pad || px > ab->max_x + pad || pz < ab->min_z - pad || pz > ab->max_z + pad) {
+            continue;
+        }
+        float thresh_sq = pad * pad;
+        for (uint32_t k = 0; k + 1U < o->pt_count; ++k) {
+            ds_dsmt_pt3_t qa = tile->road_pts[o->first_pt + k];
+            ds_dsmt_pt3_t qb = tile->road_pts[o->first_pt + k + 1U];
+            float dx = qb.x - qa.x;
+            float dz = qb.z - qa.z;
+            float l2 = dx * dx + dz * dz;
+            float t = l2 > 1e-4f ? ds_clampf(((px - qa.x) * dx + (pz - qa.z) * dz) / l2, 0.0f, 1.0f) : 0.0f;
+            float cx = qa.x + dx * t;
+            float cz = qa.z + dz * t;
+            float d2 = (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
+            if (d2 < thresh_sq) return true;
+        }
+    }
+    return false;
+}
+
 void ds_tile_gpu_build(
     const ds_tile_data_t *tile,
     const ds_country_profile_t *profile,
@@ -411,6 +449,26 @@ void ds_tile_gpu_build(
     ds_vec4_t mark_col = profile
         ? (ds_vec4_t){profile->center_line_color.x, profile->center_line_color.y, profile->center_line_color.z, 1.0f}
         : (ds_vec4_t){0.95f, 0.95f, 0.95f, 1.0f};
+
+    /* Precompute per-road AABBs for fast sidewalk/curb clipping at intersections. */
+    ds_road_aabb_t *road_aabbs = nullptr;
+    if (tile->road_count > 0U) {
+        road_aabbs = calloc(tile->road_count, sizeof(ds_road_aabb_t));
+        for (uint32_t ri = 0; ri < tile->road_count && road_aabbs != nullptr; ++ri) {
+            const ds_dsmt_road_t *r = &tile->roads[ri];
+            if (r->pt_count == 0U) continue;
+            ds_dsmt_pt3_t p0 = tile->road_pts[r->first_pt];
+            ds_road_aabb_t ab = {p0.x, p0.x, p0.z, p0.z, r->width_m * 0.5f};
+            for (uint32_t pi = 1; pi < r->pt_count; ++pi) {
+                ds_dsmt_pt3_t pt = tile->road_pts[r->first_pt + pi];
+                if (pt.x < ab.min_x) ab.min_x = pt.x;
+                if (pt.x > ab.max_x) ab.max_x = pt.x;
+                if (pt.z < ab.min_z) ab.min_z = pt.z;
+                if (pt.z > ab.max_z) ab.max_z = pt.z;
+            }
+            road_aabbs[ri] = ab;
+        }
+    }
 
     /* 1. Roads: textured asphalt ribbons + raised Bordsteine + sidewalks + German StVO markings. */
     for (uint32_t ri = 0; ri < tile->road_count; ++ri) {
@@ -449,11 +507,35 @@ void ds_tile_gpu_build(
 
             emit_ribbon_strip(&asphalt, a_ext, b_ext, rx, rz, -hw, hw, ry, dist_acc * 0.1f, (dist_acc + seg_len) * 0.1f, surf_col);
 
-            if (has_curb || sw_r) {
-                emit_curb_and_sidewalk(&solid, a, b, rx, rz, hw, 1.0f, ry, has_curb, sw_r);
-            }
-            if (has_curb || sw_l) {
-                emit_curb_and_sidewalk(&solid, a, b, rx, rz, -hw, -1.0f, ry, has_curb, sw_l);
+            /* Subdivide curbs & sidewalks into ~3m spans and clip cleanly at intersections. */
+            if (has_curb || sw_r || sw_l) {
+                int chunks = (int)ceilf(seg_len / 3.0f);
+                if (chunks < 1) chunks = 1;
+                if (chunks > 64) chunks = 64;
+                for (int ci = 0; ci < chunks; ++ci) {
+                    float t0 = (float)ci / (float)chunks;
+                    float t1 = (float)(ci + 1) / (float)chunks;
+                    float tm = 0.5f * (t0 + t1);
+                    ds_vec3_t ca = {pa.x + dx * t0, ry, pa.z + dz * t0};
+                    ds_vec3_t cb = {pa.x + dx * t1, ry, pa.z + dz * t1};
+                    float mx = pa.x + dx * tm;
+                    float mz = pa.z + dz * tm;
+
+                    if (has_curb || sw_r) {
+                        float sx = mx + rx * (hw + 0.85f);
+                        float sz = mz + rz * (hw + 0.85f);
+                        if (road_aabbs == nullptr || !point_hits_other_road(tile, road_aabbs, ri, sx, sz)) {
+                            emit_curb_and_sidewalk(&solid, ca, cb, rx, rz, hw, 1.0f, ry, has_curb, sw_r);
+                        }
+                    }
+                    if (has_curb || sw_l) {
+                        float sx = mx - rx * (hw + 0.85f);
+                        float sz = mz - rz * (hw + 0.85f);
+                        if (road_aabbs == nullptr || !point_hits_other_road(tile, road_aabbs, ri, sx, sz)) {
+                            emit_curb_and_sidewalk(&solid, ca, cb, rx, rz, -hw, -1.0f, ry, has_curb, sw_l);
+                        }
+                    }
+                }
             }
 
             /* Crisp German StVO edge lines (Zeichen 295). */
@@ -511,6 +593,7 @@ void ds_tile_gpu_build(
     upload_mesh(&solid, &out->solid);
     upload_mesh(&signs, &out->signs);
 
+    free(road_aabbs);
     free(asphalt.data);
     free(solid.data);
     free(signs.data);

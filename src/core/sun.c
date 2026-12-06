@@ -51,8 +51,8 @@ static ds_sun_state_t ds_sun_fill_lighting(float elev_deg, float azim_deg) {
     ds_vec3_t sun_col = ds_vec3_lerp(night_sun, day_sun, day);
     sun_col = ds_vec3_lerp(sun_col, dusk_sun, twilight * 0.55f);
 
-    ds_vec3_t night_amb = {0.10f, 0.13f, 0.20f};
-    ds_vec3_t day_amb = {0.42f, 0.46f, 0.52f};
+    ds_vec3_t night_amb = {0.11f, 0.14f, 0.22f};
+    ds_vec3_t day_amb = {0.60f, 0.61f, 0.63f};
     ds_vec3_t amb_col = ds_vec3_lerp(night_amb, day_amb, day);
 
     return (ds_sun_state_t){
