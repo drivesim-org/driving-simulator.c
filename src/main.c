@@ -222,7 +222,7 @@ EMSCRIPTEN_KEEPALIVE int ds_teleport_screen(float ndc_x, float ndc_y) {
 EMSCRIPTEN_KEEPALIVE int ds_route_to(double lat, double lon, const char *label) {
     return ds_app_route_to(&g_app, lat, lon, label) ? 1 : 0;
 }
-EMSCRIPTEN_KEEPALIVE void ds_route_clear(void) {
+EMSCRIPTEN_KEEPALIVE void ds_action_route_clear(void) {
     ds_app_route_clear(&g_app);
 }
 

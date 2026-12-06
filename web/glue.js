@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM
+// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.2.0)
 // Strictly restricted to browser APIs unavailable directly from WASM:
-// Geolocation, localStorage, history.pushState/popstate, multi-touch,
-// Web Audio API, and reflecting C23 state onto the light-theme HTML shell.
+// Geolocation, localStorage (settings & favorites), history.pushState/popstate,
+// multi-touch, Web Audio API, Web Speech API, Web Gamepad API, and reflecting
+// C23 simulation state onto the light-theme HTML shell & 2D interactive map.
 
 (() => {
+  const ASSET_VER = '0.2.0-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
+  const FAVS_KEY = 'drivesim2_favorites_v1';
+  const TILES_BASE = 'https://drivesim-org.github.io/driving-simulator.c';
   const LANG_CODES = ['en', 'de', 'ru', 'es', 'fr'];
+  const SPEECH_LANGS = ['en-US', 'de-DE', 'ru-RU', 'es-ES', 'fr-FR'];
 
-  // String IDs matching src/i18n/i18n.h
+  // String IDs matching src/i18n/i18n.h verbatim
   const STR = {
     APP_TITLE: 0, SUBTITLE: 1, SELECT_CATEGORY: 2, SELECT_VEHICLE: 3,
     COMING_SOON: 4, START_DRIVING: 5, BACK: 6, SETTINGS: 7, WHATS_NEW: 8,
@@ -19,48 +24,68 @@
     EXIT_CONFIRM_BODY: 25, CONTINUE: 26, EXIT: 27, HANDBRAKE: 28,
     CRUISE_CONTROL: 29, SPEED_UNIT_KMH: 30, COUNTRY_ACTIVE: 31,
     TRANSMISSION_AUTO: 32, CONTROLS_HINT: 33, LICENSE_NOTICE: 34,
+    TRANSMISSION: 35, TRANSMISSION_MANUAL: 36, ENGINE_POWER: 37,
+    GFX_QUALITY: 38, GFX_LOW: 39, GFX_MEDIUM: 40, GFX_HIGH: 41,
+    SHADOWS: 42, ANTIALIAS: 43, SATELLITE_LAYER: 44, VIRTUAL_MIRRORS: 45,
+    SMART_LOOK: 46, COCKPIT_OPACITY: 47, SEAT_FOV: 48, VOICE_GUIDANCE: 49,
+    POI_3D_MARKERS: 50, MAP_TITLE: 51, SEARCH_PLACEHOLDER: 52,
+    FAVORITES: 53, ADD_FAVORITE: 54, FAVORITE_PROMPT: 55, TELEPORT_HERE: 56,
+    ROUTE_HERE: 57, CANCEL_ROUTE: 58, RENAME: 59, DELETE: 60,
+    QUICK_TRAINING: 61, TRAIN_ROUNDABOUT: 62, TRAIN_AUTOBAHN: 63,
+    TRAIN_HILL: 64, TRAIN_RAIL: 65, TRAIN_ZONE30: 66, POI_FILTERS: 67,
+    POI_FUEL: 68, POI_SHOP: 69, POI_SCHOOL: 70, POI_SPORTS: 71,
+    POI_PARKING: 72, POI_HEALTH: 73, POI_FOOD: 74, POI_GOV: 75,
+    POI_LANDMARK: 76, PHOTO_MODE: 77, OPEN_GMAPS: 78, OPEN_GEARTH: 79,
+    ENGINE_STALLED: 80, RESTART_ENGINE: 81, NAV_STRAIGHT: 82, NAV_LEFT: 83,
+    NAV_RIGHT: 84, NAV_SLIGHT_LEFT: 85, NAV_SLIGHT_RIGHT: 86, NAV_UTURN: 87,
+    NAV_ROUNDABOUT: 88, NAV_ARRIVE: 89, GAMEPAD_CONNECTED: 90,
   };
+
+  const POI_COLORS = [
+    '#f57315', '#299ef5', '#f2c71a', '#29c75c', '#2461f0',
+    '#eb2e3d', '#d6528f', '#7585a3', '#a357eb',
+  ];
+  const POI_ICONS = ['⛽', '🛒', '🏫', '⚽', '🅿', '🏥', '☕', '🏛', '🏰'];
 
   let ready = false;
   let vehicleCatalog = [];
   let selectedVehicleId = 'compact_hatch';
   let audioEnabled = true;
+  let voiceGuidance = true;
+  let poiFilterMask = 0x1FF;
+  let satelliteEnabled = false;
+  let clickTeleportMode = false;
+  let latestHud = null;
+  let searchIndex = null;
+  let favorites = [];
+  let trainCursor = {};
 
-  // Input state (merged keyboard + multi-touch)
+  // Input state (merged keyboard + multi-touch + Web Gamepad)
   const keys = new Set();
-  const touch = { left: false, right: false, gas: false, brake: false, horn: false };
+  const touch = { left: false, right: false, gas: false, brake: false, clutch: false, horn: false };
+  const prevGpBtns = new Set();
 
-  // Minimal Web Audio API synthesizer (engine hum, blinker relay click, European dual-tone horn)
+  // Minimal Web Audio API synthesizer
   const audio = {
-    ctx: null,
-    engOsc1: null,
-    engOsc2: null,
-    engGain: null,
-    hornOsc1: null,
-    hornOsc2: null,
-    hornGain: null,
+    ctx: null, engOsc1: null, engOsc2: null, engGain: null,
+    hornOsc1: null, hornOsc2: null, hornGain: null,
     ensure() {
       if (!audioEnabled) return;
       if (!this.ctx) {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
         this.ctx = new AC();
-
         const filter = this.ctx.createBiquadFilter();
         filter.type = 'lowpass';
         filter.frequency.value = 320;
-
         this.engGain = this.ctx.createGain();
         this.engGain.gain.value = 0.0;
-
         this.engOsc1 = this.ctx.createOscillator();
         this.engOsc1.type = 'sawtooth';
         this.engOsc1.frequency.value = 55;
-
         this.engOsc2 = this.ctx.createOscillator();
         this.engOsc2.type = 'triangle';
         this.engOsc2.frequency.value = 110;
-
         this.engOsc1.connect(filter);
         this.engOsc2.connect(filter);
         filter.connect(this.engGain);
@@ -90,12 +115,12 @@
         this.ctx.resume().catch(() => {});
       }
     },
-    update(rpm, driving, hornOn, clickPulse) {
+    update(rpm, driving, hornOn, clickPulse, stalled) {
       if (!this.ctx) return;
       const now = this.ctx.currentTime;
-      const targetGain = (audioEnabled && driving) ? 0.045 : 0.0;
+      const targetGain = (audioEnabled && driving && !stalled && rpm > 100) ? 0.045 : 0.0;
       this.engGain.gain.setTargetAtTime(targetGain, now, 0.06);
-      const baseHz = Math.max(38, (rpm / 60) * 1.9);
+      const baseHz = Math.max(36, (rpm / 60) * 1.9);
       this.engOsc1.frequency.setTargetAtTime(baseHz, now, 0.05);
       this.engOsc2.frequency.setTargetAtTime(baseHz * 2.0, now, 0.05);
 
@@ -126,12 +151,49 @@
     return Module.ccall('ds_get_i18n', 'string', ['number', 'number'], [lang, strId]);
   }
 
+  function speakNav(hud) {
+    if (!audioEnabled || !voiceGuidance || !('speechSynthesis' in window)) return;
+    const manMap = {
+      1: STR.NAV_STRAIGHT, 2: STR.NAV_SLIGHT_LEFT, 3: STR.NAV_LEFT,
+      4: STR.NAV_SLIGHT_RIGHT, 5: STR.NAV_RIGHT, 6: STR.NAV_UTURN,
+      7: STR.NAV_ROUNDABOUT, 8: STR.NAV_ARRIVE,
+    };
+    const phrase = t(manMap[hud.nav_man] || STR.NAV_STRAIGHT);
+    const dist = Math.round(hud.nav_dist / 10) * 10;
+    let text = hud.nav_man === 8 ? phrase : `${dist > 25 ? `${dist} m, ` : ''}${phrase}`;
+    if (hud.nav_street && hud.nav_man !== 8) text += `, ${hud.nav_street}`;
+    try {
+      window.speechSynthesis.cancel();
+      const utt = new SpeechSynthesisUtterance(text);
+      utt.lang = SPEECH_LANGS[Module._ds_get_lang()] || 'en-US';
+      utt.rate = 1.04;
+      window.speechSynthesis.speak(utt);
+    } catch (_) {}
+  }
+
   function saveSettings() {
     if (!ready) return;
     try {
       const json = Module.ccall('ds_get_settings_json', 'string', [], []);
       localStorage.setItem(STORAGE_KEY, json);
     } catch (_) {}
+  }
+
+  function loadFavorites() {
+    try {
+      const raw = localStorage.getItem(FAVS_KEY);
+      favorites = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(favorites)) favorites = [];
+    } catch (_) {
+      favorites = [];
+    }
+  }
+
+  function saveFavorites() {
+    try {
+      localStorage.setItem(FAVS_KEY, JSON.stringify(favorites));
+    } catch (_) {}
+    renderFavoritesList();
   }
 
   function syncUtcClock() {
@@ -148,19 +210,37 @@
     return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
   }
 
+  function formatDist(m) {
+    if (m >= 1000) return `${(m / 1000).toFixed(1)} km`;
+    return `${Math.max(10, Math.round(m / 10) * 10)} m`;
+  }
+
+  function maneuverIcon(code) {
+    switch (code) {
+      case 2: return '↖';
+      case 3: return '←';
+      case 4: return '↗';
+      case 5: return '→';
+      case 6: return '↶';
+      case 7: return '⟳';
+      case 8: return '🏁';
+      default: return '↑';
+    }
+  }
+
   function refreshI18nUI() {
     if (!ready) return;
     const langIdx = Module._ds_get_lang();
-    const langCode = LANG_CODES[langIdx] || 'en';
-    document.documentElement.lang = langCode;
+    document.documentElement.lang = LANG_CODES[langIdx] || 'en';
     document.title = t(STR.APP_TITLE);
 
+    const verStr = Module.ccall('ds_get_version', 'string', [], []);
     $('cat-app-title').textContent = t(STR.APP_TITLE);
     $('cat-subtitle').textContent = t(STR.SUBTITLE);
     $('cat-heading').textContent = t(STR.SELECT_CATEGORY);
     $('cat-country-badge').textContent = t(STR.COUNTRY_ACTIVE);
     $('cat-license-badge').textContent = t(STR.LICENSE_NOTICE);
-    $('cat-version-badge').textContent = `v${Module.ccall('ds_get_version', 'string', [], [])}`;
+    $('cat-version-badge').textContent = `v${verStr}`;
 
     $('btn-whats-new-cat').textContent = t(STR.WHATS_NEW);
     $('btn-settings-cat').textContent = t(STR.SETTINGS);
@@ -174,9 +254,22 @@
     $('hud-cruise-label').textContent = t(STR.CRUISE_CONTROL);
     $('hud-unit').textContent = t(STR.SPEED_UNIT_KMH);
     $('hud-controls-hint').textContent = t(STR.CONTROLS_HINT);
+    $('hud-stall-label').textContent = t(STR.ENGINE_STALLED);
+    $('btn-restart-engine').textContent = t(STR.RESTART_ENGINE);
 
+    $('photo-title').textContent = t(STR.PHOTO_MODE);
+    $('link-gmaps').textContent = t(STR.OPEN_GMAPS);
+    $('link-gearth').textContent = t(STR.OPEN_GEARTH);
+    $('seat-panel-title').textContent = t(STR.SEAT_FOV);
+    $('lbl-seat-op').textContent = t(STR.COCKPIT_OPACITY);
+
+    // Settings labels
     $('set-title').textContent = t(STR.SETTINGS);
     $('lbl-lang').textContent = t(STR.LANGUAGE);
+    $('lbl-trans').textContent = t(STR.TRANSMISSION);
+    $('opt-trans-auto').textContent = t(STR.TRANSMISSION_AUTO);
+    $('opt-trans-manual').textContent = t(STR.TRANSMISSION_MANUAL);
+    $('lbl-power').textContent = t(STR.ENGINE_POWER);
     $('lbl-time-mode').textContent = t(STR.TIME_MODE);
     $('opt-time-day').textContent = t(STR.TIME_DAYTIME);
     $('opt-time-real').textContent = t(STR.TIME_REAL);
@@ -186,8 +279,39 @@
     $('opt-cam-chase').textContent = t(STR.CAM_CHASE);
     $('opt-cam-hood').textContent = t(STR.CAM_HOOD);
     $('opt-cam-cockpit').textContent = t(STR.CAM_COCKPIT);
+    $('lbl-gfx').textContent = t(STR.GFX_QUALITY);
+    $('opt-gfx-low').textContent = t(STR.GFX_LOW);
+    $('opt-gfx-med').textContent = t(STR.GFX_MEDIUM);
+    $('opt-gfx-high').textContent = t(STR.GFX_HIGH);
+    $('lbl-cockpit-op').textContent = t(STR.COCKPIT_OPACITY);
+    $('lbl-shadows').textContent = t(STR.SHADOWS);
+    $('lbl-aa').textContent = t(STR.ANTIALIAS);
+    $('lbl-sat').textContent = t(STR.SATELLITE_LAYER);
+    $('lbl-mirrors').textContent = t(STR.VIRTUAL_MIRRORS);
+    $('lbl-smart-look').textContent = t(STR.SMART_LOOK);
+    $('lbl-poi-3d').textContent = t(STR.POI_3D_MARKERS);
+    $('lbl-voice').textContent = t(STR.VOICE_GUIDANCE);
     $('lbl-audio').textContent = t(STR.AUDIO_ENABLED);
+    $('btn-open-seat-from-set').textContent = t(STR.SEAT_FOV);
     $('btn-done-settings').textContent = t(STR.CLOSE);
+
+    // Map modal & favorites labels
+    $('map-modal-title').textContent = t(STR.MAP_TITLE);
+    $('inp-map-search').placeholder = t(STR.SEARCH_PLACEHOLDER);
+    $('tab-train').textContent = t(STR.QUICK_TRAINING);
+    $('tab-pois').textContent = t(STR.POI_FILTERS);
+    $('tab-favs').textContent = `★ ${t(STR.FAVORITES)}`;
+    $('btn-tp-roundabout').textContent = `⟳ ${t(STR.TRAIN_ROUNDABOUT)}`;
+    $('btn-tp-autobahn').textContent = `🛣 ${t(STR.TRAIN_AUTOBAHN)}`;
+    $('btn-tp-hill').textContent = `⛰ ${t(STR.TRAIN_HILL)}`;
+    $('btn-tp-rail').textContent = `🚆 ${t(STR.TRAIN_RAIL)}`;
+    $('btn-tp-zone30').textContent = `30 ${t(STR.TRAIN_ZONE30)}`;
+    $('lbl-map-sat').textContent = t(STR.SATELLITE_LAYER);
+    $('btn-fav-add-cur').textContent = `★ ${t(STR.ADD_FAVORITE)}`;
+    $('btn-pin-tp').textContent = t(STR.TELEPORT_HERE);
+    $('btn-pin-route').textContent = t(STR.ROUTE_HERE);
+    $('fav-modal-title').textContent = t(STR.ADD_FAVORITE);
+    $('lbl-fav-prompt').textContent = t(STR.FAVORITE_PROMPT);
 
     $('chg-title').textContent = t(STR.WHATS_NEW);
     $('btn-done-changelog').textContent = t(STR.CLOSE);
@@ -200,6 +324,8 @@
     renderCategories();
     renderVehicles();
     renderChangelog();
+    renderPoiFilters();
+    renderFavoritesList();
   }
 
   function renderCategories() {
@@ -208,6 +334,7 @@
     const grid = $('category-grid');
     grid.innerHTML = '';
     const soonText = t(STR.COMING_SOON);
+    const verText = `v${Module.ccall('ds_get_version', 'string', [], [])}`;
 
     for (const c of cats) {
       const btn = document.createElement('button');
@@ -217,7 +344,7 @@
       btn.innerHTML = `
         <div class="cat-code">${c.label}</div>
         <div class="cat-desc">${c.desc}</div>
-        <span class="cat-badge">${c.available ? 'v0.1.0' : soonText}</span>
+        <span class="cat-badge">${c.available ? verText : soonText}</span>
       `;
       if (c.available) {
         btn.addEventListener('click', () => {
@@ -233,7 +360,6 @@
     const langCode = LANG_CODES[Module._ds_get_lang()] || 'en';
     const list = $('vehicle-list');
     list.innerHTML = '';
-
     for (const v of vehicleCatalog) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -281,6 +407,109 @@
     }
   }
 
+  function renderPoiFilters() {
+    const grid = $('poi-filter-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    const ids = [
+      STR.POI_FUEL, STR.POI_SHOP, STR.POI_SCHOOL, STR.POI_SPORTS,
+      STR.POI_PARKING, STR.POI_HEALTH, STR.POI_FOOD, STR.POI_GOV, STR.POI_LANDMARK,
+    ];
+    for (let c = 0; c < 9; c++) {
+      const label = document.createElement('label');
+      label.className = 'poi-chip';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = (poiFilterMask & (1 << c)) !== 0;
+      cb.addEventListener('change', () => {
+        if (cb.checked) poiFilterMask |= (1 << c);
+        else poiFilterMask &= ~(1 << c);
+        Module._ds_set_poi_mask(poiFilterMask);
+        saveSettings();
+        map2d.draw();
+      });
+      const dot = document.createElement('span');
+      dot.className = 'poi-dot';
+      dot.style.background = POI_COLORS[c];
+      const txt = document.createElement('span');
+      txt.textContent = `${POI_ICONS[c]} ${t(ids[c])}`;
+      label.appendChild(cb);
+      label.appendChild(dot);
+      label.appendChild(txt);
+      grid.appendChild(label);
+    }
+  }
+
+  function renderFavoritesList() {
+    const list = $('fav-list');
+    if (!list) return;
+    list.innerHTML = '';
+    if (favorites.length === 0) {
+      const p = document.createElement('p');
+      p.className = 'modal-text';
+      p.textContent = '★';
+      list.appendChild(p);
+      return;
+    }
+    favorites.forEach((f, idx) => {
+      const card = document.createElement('div');
+      card.className = 'fav-card';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'fav-name';
+      nameEl.textContent = `★ ${f.name}`;
+      const metaEl = document.createElement('div');
+      metaEl.className = 'fav-meta';
+      metaEl.textContent = `${f.sub || ''} (${f.lat.toFixed(4)}, ${f.lon.toFixed(4)})`;
+
+      const acts = document.createElement('div');
+      acts.className = 'fav-actions';
+
+      const bTp = document.createElement('button');
+      bTp.className = 'btn btn-primary btn-sm';
+      bTp.textContent = t(STR.TELEPORT_HERE);
+      bTp.addEventListener('click', () => {
+        Module._ds_teleport_geo(f.lat, f.lon);
+        map2d.close();
+      });
+
+      const bRt = document.createElement('button');
+      bRt.className = 'btn btn-secondary btn-sm';
+      bRt.textContent = t(STR.ROUTE_HERE);
+      bRt.addEventListener('click', () => {
+        Module.ccall('ds_route_to', 'number', ['number', 'number', 'string'], [f.lat, f.lon, f.name]);
+        map2d.focus(f.lat, f.lon, 15);
+        map2d.draw();
+      });
+
+      const bRen = document.createElement('button');
+      bRen.className = 'btn btn-ghost btn-sm';
+      bRen.textContent = t(STR.RENAME);
+      bRen.addEventListener('click', () => openFavPrompt(f.lat, f.lon, f.sub, f.name, idx));
+
+      const bDel = document.createElement('button');
+      bDel.className = 'btn btn-ghost btn-sm';
+      bDel.textContent = t(STR.DELETE);
+      bDel.addEventListener('click', () => {
+        favorites.splice(idx, 1);
+        saveFavorites();
+        map2d.draw();
+      });
+
+      acts.append(bTp, bRt, bRen, bDel);
+      card.append(nameEl, metaEl, acts);
+      list.appendChild(card);
+    });
+  }
+
+  // Favorite naming modal
+  let pendingFavTarget = null;
+  function openFavPrompt(lat, lon, sub, defaultName = '', editIdx = -1) {
+    pendingFavTarget = { lat, lon, sub: sub || '', editIdx };
+    $('inp-fav-name').value = defaultName;
+    $('modal-fav-name').classList.remove('hidden');
+    setTimeout(() => $('inp-fav-name').focus(), 30);
+  }
+
   function showScreen(screenId) {
     if (!ready) return;
     Module._ds_set_screen(screenId);
@@ -294,12 +523,8 @@
       /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
     if (isMobile && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          Module._ds_on_gps_position(pos.coords.latitude, pos.coords.longitude);
-        },
-        () => {
-          Module._ds_on_gps_fallback();
-        },
+        (pos) => Module._ds_on_gps_position(pos.coords.latitude, pos.coords.longitude),
+        () => Module._ds_on_gps_fallback(),
         { enableHighAccuracy: true, timeout: 7000, maximumAge: 15000 }
       );
     } else {
@@ -311,22 +536,472 @@
     try {
       history.pushState({ dsGuard: true }, '', window.location.href);
       window.addEventListener('popstate', () => {
-        // Intercept smartphone Back button with confirmation modal instead of closing tab
         history.pushState({ dsGuard: true }, '', window.location.href);
-        $('modal-exit').classList.remove('hidden');
+        if (!$('modal-map').classList.contains('hidden')) {
+          map2d.close();
+        } else {
+          $('modal-exit').classList.remove('hidden');
+        }
       });
     } catch (_) {}
   }
 
+  // Interactive Fullscreen 2D Slippy Map (pan/zoom, OSM/DOP20 tiles, trail, A->B route, POIs, Favorites, click pin)
+  const map2d = {
+    openFlag: false,
+    centerLat: 51.255815,
+    centerLon: 9.413452,
+    zoom: 14,
+    dragging: false,
+    moved: false,
+    lastX: 0,
+    lastY: 0,
+    pin: null,
+    tileCache: new Map(),
+
+    llToWorldPx(lat, lon, z) {
+      const scale = 256 * Math.pow(2, z);
+      const x = ((lon + 180) / 360) * scale;
+      const sinLat = Math.sin(lat * Math.PI / 180);
+      const y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
+      return { x, y };
+    },
+    worldPxToLl(wx, wy, z) {
+      const scale = 256 * Math.pow(2, z);
+      const lon = (wx / scale) * 360 - 180;
+      const n = Math.PI - (2 * Math.PI * wy) / scale;
+      const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+      return { lat, lon };
+    },
+    llToScreen(lat, lon, w, h) {
+      const c = this.llToWorldPx(this.centerLat, this.centerLon, this.zoom);
+      const p = this.llToWorldPx(lat, lon, this.zoom);
+      return { x: w * 0.5 + (p.x - c.x), y: h * 0.5 + (p.y - c.y) };
+    },
+    screenToLl(sx, sy, w, h) {
+      const c = this.llToWorldPx(this.centerLat, this.centerLon, this.zoom);
+      return this.worldPxToLl(c.x + (sx - w * 0.5), c.y + (sy - h * 0.5), this.zoom);
+    },
+    tileUrl(z, tx, ty) {
+      if (satelliteEnabled) {
+        return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty}/${tx}`;
+      }
+      return `https://tile.openstreetmap.org/${z}/${tx}/${ty}.png`;
+    },
+    getTile(z, tx, ty) {
+      const key = `${satelliteEnabled ? 'sat' : 'osm'}:${z}/${tx}/${ty}`;
+      let img = this.tileCache.get(key);
+      if (!img) {
+        img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => { if (this.openFlag) this.draw(); };
+        img.src = this.tileUrl(z, tx, ty);
+        if (this.tileCache.size > 180) this.tileCache.clear();
+        this.tileCache.set(key, img);
+      }
+      return img;
+    },
+    open() {
+      this.openFlag = true;
+      if (latestHud) {
+        this.centerLat = latestHud.lat;
+        this.centerLon = latestHud.lon;
+      }
+      $('chk-map-sat').checked = satelliteEnabled;
+      $('modal-map').classList.remove('hidden');
+      this.resizeAndDraw();
+    },
+    close() {
+      this.openFlag = false;
+      $('modal-map').classList.add('hidden');
+      $('map-search-results').classList.add('hidden');
+    },
+    focus(lat, lon, zoom) {
+      this.centerLat = lat;
+      this.centerLon = lon;
+      if (zoom) this.zoom = zoom;
+      this.draw();
+    },
+    setPin(lat, lon, title, sub) {
+      this.pin = { lat, lon, title: title || `${lat.toFixed(5)}, ${lon.toFixed(5)}`, sub: sub || `${lat.toFixed(5)}, ${lon.toFixed(5)}` };
+      $('pin-title').textContent = this.pin.title;
+      $('pin-sub').textContent = this.pin.sub;
+      $('map-pin-card').classList.remove('hidden');
+      this.draw();
+    },
+    resizeAndDraw() {
+      const cv = $('map-canvas');
+      if (!cv) return;
+      const rect = cv.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      cv.width = Math.max(100, Math.floor(rect.width * dpr));
+      cv.height = Math.max(100, Math.floor(rect.height * dpr));
+      this.draw();
+    },
+    draw() {
+      if (!this.openFlag) return;
+      const cv = $('map-canvas');
+      const ctx = cv.getContext('2d');
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = cv.width / dpr;
+      const h = cv.height / dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#e8eef4';
+      ctx.fillRect(0, 0, w, h);
+
+      // 1. Base map tiles (OSM or Satellite)
+      const zInt = Math.max(11, Math.min(18, Math.round(this.zoom)));
+      const scaleRatio = Math.pow(2, this.zoom - zInt);
+      const tilePx = 256 * scaleRatio;
+      const cWorld = this.llToWorldPx(this.centerLat, this.centerLon, zInt);
+      const minTx = Math.floor((cWorld.x - (w * 0.5) / scaleRatio) / 256);
+      const maxTx = Math.floor((cWorld.x + (w * 0.5) / scaleRatio) / 256);
+      const minTy = Math.floor((cWorld.y - (h * 0.5) / scaleRatio) / 256);
+      const maxTy = Math.floor((cWorld.y + (h * 0.5) / scaleRatio) / 256);
+
+      for (let ty = minTy; ty <= maxTy; ty++) {
+        for (let tx = minTx; tx <= maxTx; tx++) {
+          const sx = w * 0.5 + (tx * 256 - cWorld.x) * scaleRatio;
+          const sy = h * 0.5 + (ty * 256 - cWorld.y) * scaleRatio;
+          const img = this.getTile(zInt, tx, ty);
+          if (img.complete && img.naturalWidth > 0) {
+            ctx.drawImage(img, sx, sy, tilePx + 0.6, tilePx + 0.6);
+          } else {
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.strokeRect(sx, sy, tilePx, tilePx);
+          }
+        }
+      }
+
+      // 2. Driven route trail from C23 (emerald line)
+      if (ready) {
+        try {
+          const trail = JSON.parse(Module.ccall('ds_get_trail_json', 'string', [], []));
+          if (trail.length >= 2) {
+            ctx.beginPath();
+            trail.forEach((pt, idx) => {
+              const s = this.llToScreen(pt[0], pt[1], w, h);
+              if (idx === 0) ctx.moveTo(s.x, s.y);
+              else ctx.lineTo(s.x, s.y);
+            });
+            ctx.strokeStyle = '#10b981';
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+          }
+        } catch (_) {}
+
+        // 3. Active A->B route polyline from C23 (bright blue)
+        try {
+          const route = JSON.parse(Module.ccall('ds_get_route_json', 'string', [], []));
+          if (route.length >= 2) {
+            ctx.beginPath();
+            route.forEach((pt, idx) => {
+              const s = this.llToScreen(pt[0], pt[1], w, h);
+              if (idx === 0) ctx.moveTo(s.x, s.y);
+              else ctx.lineTo(s.x, s.y);
+            });
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 8;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+            ctx.strokeStyle = '#1463ff';
+            ctx.lineWidth = 5;
+            ctx.stroke();
+          }
+        } catch (_) {}
+      }
+
+      // 4. Filtered OSM POIs from search_index.json
+      if (searchIndex && searchIndex.pois && this.zoom >= 13) {
+        const showLabels = this.zoom >= 15.2;
+        ctx.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif';
+        for (const p of searchIndex.pois) {
+          if ((poiFilterMask & (1 << p.cat)) === 0) continue;
+          const s = this.llToScreen(p.lat, p.lon, w, h);
+          if (s.x < -12 || s.x > w + 12 || s.y < -12 || s.y > h + 12) continue;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, 5.5, 0, Math.PI * 2);
+          ctx.fillStyle = POI_COLORS[p.cat] || '#1463ff';
+          ctx.fill();
+          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+          if (showLabels && p.name) {
+            ctx.fillStyle = satelliteEnabled ? '#ffffff' : '#141c28';
+            ctx.fillText(p.name, s.x + 8, s.y + 4);
+          }
+        }
+      }
+
+      // 5. User Favorites (gold stars)
+      ctx.font = '700 12px -apple-system, BlinkMacSystemFont, sans-serif';
+      for (const f of favorites) {
+        const s = this.llToScreen(f.lat, f.lon, w, h);
+        if (s.x < -20 || s.x > w + 20 || s.y < -20 || s.y > h + 20) continue;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 9, 0, Math.PI * 2);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('★', s.x - 5, s.y + 4);
+        ctx.fillStyle = satelliteEnabled ? '#ffffff' : '#141c28';
+        ctx.fillText(f.name, s.x + 12, s.y + 4);
+      }
+
+      // 6. Selected target pin
+      if (this.pin) {
+        const s = this.llToScreen(this.pin.lat, this.pin.lon, w, h);
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 8, 0, Math.PI * 2);
+        ctx.fillStyle = '#d92d20';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+      }
+
+      // 7. Live Player vehicle arrow
+      if (latestHud) {
+        const s = this.llToScreen(latestHud.lat, latestHud.lon, w, h);
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        // yaw=0 is North (-Y on 2D map), +yaw turns left (CCW)
+        ctx.rotate(-(latestHud.yaw || 0));
+        ctx.beginPath();
+        ctx.moveTo(0, -13);
+        ctx.lineTo(-9, 10);
+        ctx.lineTo(0, 5);
+        ctx.lineTo(9, 10);
+        ctx.closePath();
+        ctx.fillStyle = '#1463ff';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        ctx.restore();
+      }
+    },
+  };
+
+  // Unified Google-Maps-style Search (Country -> PLZ -> City -> Street -> House # & POIs & Favorites)
+  // with cross-browser ArrowDown / ArrowUp / Enter / Escape keyboard navigation!
+  let searchMatches = [];
+  let searchActiveIdx = -1;
+
+  function runSearch(query) {
+    const q = (query || '').trim().toLowerCase();
+    const dd = $('map-search-results');
+    searchMatches = [];
+    searchActiveIdx = -1;
+    if (!q || q.length < 2) {
+      dd.classList.add('hidden');
+      dd.innerHTML = '';
+      return;
+    }
+
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const matchesAll = (hay) => tokens.every((tk) => hay.includes(tk));
+
+    // 1. User Favorites first
+    for (const f of favorites) {
+      const hay = `${f.name} ${f.sub || ''}`.toLowerCase();
+      if (matchesAll(hay)) {
+        searchMatches.push({ title: `★ ${f.name}`, sub: f.sub || t(STR.FAVORITES), lat: f.lat, lon: f.lon, zoom: 16 });
+      }
+    }
+
+    if (searchIndex) {
+      // 2. Categorized POIs
+      for (const p of (searchIndex.pois || [])) {
+        if (searchMatches.length >= 16) break;
+        const plz = p.postcode || p.p || '';
+        const hay = `${p.name || ''} ${p.city || ''} ${plz}`.toLowerCase();
+        if (matchesAll(hay)) {
+          searchMatches.push({
+            title: `${POI_ICONS[p.cat] || '📍'} ${p.name}`,
+            sub: `${plz} ${p.city || 'Baunatal/Kassel'}`.trim(),
+            lat: p.lat, lon: p.lon, zoom: 16,
+          });
+        }
+      }
+      // 3. Exact Addresses (Country -> PLZ -> City -> Street -> House Number)
+      for (const a of (searchIndex.addresses || [])) {
+        if (searchMatches.length >= 24) break;
+        const st = a.s || a.street || '';
+        const nr = a.n || a.hnr || '';
+        const plz = a.p || a.plz || '';
+        const cc = a.c || 'DE';
+        const hay = `${st} ${nr} ${plz} ${a.city || ''} ${cc}`.toLowerCase();
+        if (matchesAll(hay)) {
+          searchMatches.push({
+            title: `${st} ${nr}`.trim(),
+            sub: `${plz} ${a.city || ''}, ${cc}`.trim(),
+            lat: a.lat, lon: a.lon, zoom: 17,
+          });
+        }
+      }
+      // 4. Streets
+      for (const s of (searchIndex.streets || [])) {
+        if (searchMatches.length >= 30) break;
+        const st = s.s || s.name || '';
+        const plz = s.p || s.plz || '';
+        const cc = s.c || 'DE';
+        const hay = `${st} ${s.city || ''} ${plz} ${cc}`.toLowerCase();
+        if (matchesAll(hay)) {
+          searchMatches.push({
+            title: st,
+            sub: `${plz} ${s.city || 'Hesse'}, ${cc}`.trim(),
+            lat: s.lat, lon: s.lon, zoom: 15.5,
+          });
+        }
+      }
+    }
+
+    if (searchMatches.length === 0) {
+      dd.classList.add('hidden');
+      dd.innerHTML = '';
+      return;
+    }
+
+    dd.innerHTML = '';
+    searchMatches.forEach((m, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'search-item';
+      btn.setAttribute('role', 'option');
+      btn.innerHTML = `<span class="search-item-title">${m.title}</span><span class="search-item-sub">${m.sub}</span>`;
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        selectSearchResult(idx);
+      });
+      dd.appendChild(btn);
+    });
+    dd.classList.remove('hidden');
+  }
+
+  function highlightSearchIdx(idx) {
+    const dd = $('map-search-results');
+    const items = dd.querySelectorAll('.search-item');
+    if (items.length === 0) return;
+    searchActiveIdx = ((idx % items.length) + items.length) % items.length;
+    items.forEach((el, i) => {
+      const act = i === searchActiveIdx;
+      el.classList.toggle('active', act);
+      el.setAttribute('aria-selected', act ? 'true' : 'false');
+      if (act) el.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function selectSearchResult(idx) {
+    const m = searchMatches[idx];
+    if (!m) return;
+    $('inp-map-search').value = m.title.replace(/^[^\p{L}\p{N}]+/u, '');
+    $('map-search-results').classList.add('hidden');
+    map2d.focus(m.lat, m.lon, m.zoom || 16);
+    map2d.setPin(m.lat, m.lon, m.title, m.sub);
+  }
+
+  function teleportToSmartTraining(kind) {
+    if (!searchIndex || !searchIndex.smart_teleports) return;
+    const list = searchIndex.smart_teleports[kind];
+    if (!list || list.length === 0) return;
+    // Sort by distance to current player position, then cycle on repeated clicks!
+    const curLat = latestHud ? latestHud.lat : 51.255815;
+    const curLon = latestHud ? latestHud.lon : 9.413452;
+    const sorted = list.slice().sort((a, b) => {
+      const da = Math.hypot(a.lat - curLat, a.lon - curLon);
+      const db = Math.hypot(b.lat - curLat, b.lon - curLon);
+      return da - db;
+    });
+    const idx = (trainCursor[kind] || 0) % Math.min(sorted.length, 6);
+    trainCursor[kind] = idx + 1;
+    const target = sorted[idx];
+    Module._ds_teleport_geo(target.lat, target.lon);
+    map2d.close();
+  }
+
+  // Poll Web Gamepad API (steering wheels + standard controllers)
+  let gamepadNotified = false;
+  function pollGamepad() {
+    if (!navigator.getGamepads) return null;
+    const pads = navigator.getGamepads();
+    for (const gp of pads) {
+      if (!gp || !gp.connected) continue;
+      if (!gamepadNotified) {
+        gamepadNotified = true;
+        const n = $('hud-notice');
+        if (n) {
+          n.textContent = `${t(STR.GAMEPAD_CONNECTED)}: ${gp.id.slice(0, 32)}`;
+          n.classList.remove('hidden');
+          setTimeout(() => n.classList.add('hidden'), 4000);
+        }
+      }
+      const dz = (v) => (Math.abs(v) < 0.12 ? 0.0 : v);
+      const steer = -dz(gp.axes[0] || 0);
+      let throttle = gp.buttons[7] ? gp.buttons[7].value : 0;
+      let brake = gp.buttons[6] ? gp.buttons[6].value : 0;
+      const clutch = gp.buttons[4] && gp.buttons[4].pressed ? 1.0 : 0.0;
+      const horn = gp.buttons[10] && gp.buttons[10].pressed ? 1 : 0;
+
+      // Edge-triggered button actions
+      const edge = (idx) => {
+        const p = !!(gp.buttons[idx] && gp.buttons[idx].pressed);
+        const key = `b${idx}`;
+        const was = prevGpBtns.has(key);
+        if (p) prevGpBtns.add(key); else prevGpBtns.delete(key);
+        return p && !was;
+      };
+      if (edge(0)) Module._ds_action_handbrake();
+      if (edge(3)) { Module._ds_action_cycle_camera(); saveSettings(); }
+      if (edge(5)) Module._ds_action_shift_up();
+      if (edge(2)) Module._ds_action_shift_down();
+      if (edge(1)) Module._ds_action_restart_engine();
+      if (edge(14)) Module._ds_action_blinker_left();
+      if (edge(15)) Module._ds_action_blinker_right();
+
+      return { throttle, brake, clutch, steer, horn };
+    }
+    return null;
+  }
+
   function pushAnalogInput() {
     if (!ready) return;
-    const throttle = (keys.has('KeyW') || keys.has('ArrowUp') || touch.gas) ? 1.0 : 0.0;
-    const brake = (keys.has('KeyS') || keys.has('ArrowDown') || touch.brake) ? 1.0 : 0.0;
+    if (latestHud && latestHud.photo) {
+      let fwd = 0, right = 0, up = 0;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) fwd += 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) fwd -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) right += 1;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) right -= 1;
+      if (keys.has('KeyE') || keys.has('Space')) up += 1;
+      if (keys.has('KeyQ') || keys.has('ControlLeft')) up -= 1;
+      const fast = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 1 : 0;
+      Module._ds_photo_move(fwd, right, up, fast);
+      return;
+    }
+
+    const gp = pollGamepad();
+    let throttle = (keys.has('KeyW') || keys.has('ArrowUp') || touch.gas) ? 1.0 : 0.0;
+    let brake = (keys.has('KeyS') || keys.has('ArrowDown') || touch.brake) ? 1.0 : 0.0;
+    let clutch = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.clutch) ? 1.0 : 0.0;
     let steer = 0.0;
     if (keys.has('KeyA') || keys.has('ArrowLeft') || touch.left) steer += 1.0;
     if (keys.has('KeyD') || keys.has('ArrowRight') || touch.right) steer -= 1.0;
-    const horn = (keys.has('KeyH') || touch.horn) ? 1 : 0;
-    Module._ds_input_analog(throttle, brake, steer, horn);
+    let horn = (keys.has('KeyH') || touch.horn) ? 1 : 0;
+
+    if (gp) {
+      if (gp.throttle > throttle) throttle = gp.throttle;
+      if (gp.brake > brake) brake = gp.brake;
+      if (gp.clutch > clutch) clutch = gp.clutch;
+      if (Math.abs(gp.steer) > Math.abs(steer)) steer = gp.steer;
+      if (gp.horn) horn = 1;
+    }
+    Module._ds_input_analog_v2(throttle, brake, clutch, steer, horn);
   }
 
   function bindTouchHold(el, field) {
@@ -347,8 +1022,30 @@
     window.addEventListener('keydown', (e) => {
       if (!ready) return;
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+      if (e.code === 'Escape') {
+        if (map2d.openFlag) { map2d.close(); return; }
+        if (!$('modal-settings').classList.contains('hidden')) { $('modal-settings').classList.add('hidden'); return; }
+        if (!$('panel-seat').classList.contains('hidden')) { $('panel-seat').classList.add('hidden'); return; }
+        if (latestHud && latestHud.photo) { Module._ds_action_toggle_photo(); return; }
+      }
       audio.ensure();
       if (!e.repeat) {
+        if (e.code === 'KeyM') {
+          if (map2d.openFlag) map2d.close(); else map2d.open();
+          return;
+        }
+        if (map2d.openFlag) return;
+
+        if (e.code === 'KeyF') { Module._ds_action_toggle_photo(); return; }
+        if (e.code === 'F2') { e.preventDefault(); Module._ds_action_toggle_mirrors(); saveSettings(); return; }
+        if (e.code === 'F4') { e.preventDefault(); toggleSeatPanel(); return; }
+
+        if (latestHud && latestHud.photo) {
+          keys.add(e.code);
+          pushAnalogInput();
+          return;
+        }
+
         if (e.code === 'Space') { e.preventDefault(); Module._ds_action_handbrake(); }
         else if (e.code === 'KeyQ') Module._ds_action_blinker_left();
         else if (e.code === 'KeyE') Module._ds_action_blinker_right();
@@ -359,6 +1056,14 @@
         else if (e.code === 'Equal' || e.code === 'BracketRight') Module._ds_action_cruise_adj(5.0);
         else if (e.code === 'Minus' || e.code === 'BracketLeft') Module._ds_action_cruise_adj(-5.0);
         else if (e.code === 'KeyC') { Module._ds_action_cycle_camera(); saveSettings(); }
+        else if (e.code === 'KeyR' || e.code === 'PageUp') Module._ds_action_shift_up();
+        else if (e.code === 'KeyV' || e.code === 'PageDown') Module._ds_action_shift_down();
+        else if (e.code === 'KeyI') Module._ds_action_restart_engine();
+        else if (e.code === 'Digit0') Module._ds_action_set_gear(0);
+        else if (e.code >= 'Digit1' && e.code <= 'Digit6') Module._ds_action_set_gear(parseInt(e.code.slice(5), 10));
+        else if (e.code === 'Backquote') Module._ds_action_set_gear(-1);
+        else if (e.code === 'KeyZ') Module._ds_cam_shoulder(-1);
+        else if (e.code === 'KeyB') Module._ds_cam_shoulder(1);
       }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
         e.preventDefault();
@@ -369,21 +1074,77 @@
 
     window.addEventListener('keyup', (e) => {
       keys.delete(e.code);
+      if (ready && (e.code === 'KeyZ' || e.code === 'KeyB')) {
+        Module._ds_cam_shoulder(0);
+      }
       pushAnalogInput();
     });
 
     window.addEventListener('blur', () => {
       keys.clear();
-      touch.left = touch.right = touch.gas = touch.brake = touch.horn = false;
+      touch.left = touch.right = touch.gas = touch.brake = touch.clutch = touch.horn = false;
+      if (ready) Module._ds_cam_shoulder(0);
       pushAnalogInput();
     });
 
-    // Multi-touch steering & pedals
+    // 3D Canvas Free Look drag + Reset + 3D Click-to-Teleport (Shift+Click or TP pin mode)
+    const cv3d = $('canvas');
+    let lookDrag = false, lookMoved = false, lx = 0, ly = 0;
+    cv3d.addEventListener('pointerdown', (e) => {
+      if (!ready || !latestHud || latestHud.screen !== 2) return;
+      if (e.button === 2) {
+        Module._ds_cam_reset_look();
+        return;
+      }
+      lookDrag = true;
+      lookMoved = false;
+      lx = e.clientX;
+      ly = e.clientY;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!lookDrag || !ready) return;
+      const dx = e.clientX - lx;
+      const dy = e.clientY - ly;
+      lx = e.clientX;
+      ly = e.clientY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) lookMoved = true;
+      Module._ds_cam_free_look(-dx * 0.0055, -dy * 0.0042);
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (!lookDrag) return;
+      lookDrag = false;
+      if (!lookMoved && ready && latestHud && latestHud.screen === 2 && (e.shiftKey || clickTeleportMode)) {
+        const rect = cv3d.getBoundingClientRect();
+        const ndcX = ((e.clientX - rect.left) / rect.width) * 2.0 - 1.0;
+        const ndcY = 1.0 - ((e.clientY - rect.top) / rect.height) * 2.0;
+        Module._ds_teleport_screen(ndcX, ndcY);
+        if (clickTeleportMode) {
+          clickTeleportMode = false;
+          $('btn-hud-tp-mode').classList.remove('active');
+          cv3d.classList.remove('tp-cursor');
+        }
+      }
+    });
+    cv3d.addEventListener('dblclick', () => { if (ready) Module._ds_cam_reset_look(); });
+
+    // Multi-touch steering, pedals & clutch
     bindTouchHold($('touch-steer-l'), 'left');
     bindTouchHold($('touch-steer-r'), 'right');
     bindTouchHold($('touch-gas'), 'gas');
     bindTouchHold($('touch-brake'), 'brake');
     bindTouchHold($('act-horn'), 'horn');
+    bindTouchHold($('act-clutch'), 'clutch');
+
+    // Schulterblick hold chips
+    const bindShoulder = (el, dir) => {
+      if (!el) return;
+      el.addEventListener('pointerdown', (e) => { e.preventDefault(); Module._ds_cam_shoulder(dir); });
+      el.addEventListener('pointerup', () => Module._ds_cam_shoulder(0));
+      el.addEventListener('pointercancel', () => Module._ds_cam_shoulder(0));
+      el.addEventListener('pointerleave', () => Module._ds_cam_shoulder(0));
+    };
+    bindShoulder($('act-sh-l'), -1);
+    bindShoulder($('act-sh-r'), 1);
 
     // Quick HUD action chips
     $('act-bl').addEventListener('click', () => { audio.ensure(); Module._ds_action_blinker_left(); });
@@ -394,26 +1155,255 @@
     $('act-cruise').addEventListener('click', () => { audio.ensure(); Module._ds_action_cruise(); });
     $('act-hb').addEventListener('click', () => { audio.ensure(); Module._ds_action_handbrake(); });
     $('act-cam').addEventListener('click', () => { audio.ensure(); Module._ds_action_cycle_camera(); saveSettings(); });
+    $('act-gear-up').addEventListener('click', () => Module._ds_action_shift_up());
+    $('act-gear-dn').addEventListener('click', () => Module._ds_action_shift_down());
+    $('act-ignition').addEventListener('click', () => Module._ds_action_restart_engine());
+    $('btn-restart-engine').addEventListener('click', () => Module._ds_action_restart_engine());
 
-    // Navigation buttons
+    // Top bar & Map buttons
     $('btn-back-cat').addEventListener('click', () => showScreen(0));
     $('btn-start-drive').addEventListener('click', () => { audio.ensure(); showScreen(2); });
     $('btn-hud-menu').addEventListener('click', () => showScreen(0));
+    $('btn-hud-map').addEventListener('click', () => map2d.open());
+    $('btn-minimap-hit').addEventListener('click', () => map2d.open());
+    $('btn-close-map').addEventListener('click', () => map2d.close());
+    $('btn-hud-mirrors').addEventListener('click', () => { Module._ds_action_toggle_mirrors(); saveSettings(); });
+    $('btn-hud-photo').addEventListener('click', () => Module._ds_action_toggle_photo());
+    $('btn-exit-photo').addEventListener('click', () => Module._ds_action_toggle_photo());
+    $('btn-cancel-route').addEventListener('click', () => Module._ds_action_route_clear());
+    $('btn-hud-tp-mode').addEventListener('click', () => {
+      clickTeleportMode = !clickTeleportMode;
+      $('btn-hud-tp-mode').classList.toggle('active', clickTeleportMode);
+      $('canvas').classList.toggle('tp-cursor', clickTeleportMode);
+    });
+
+    // Seat & FOV Panel (F4)
+    function syncSeatSliders() {
+      const s = JSON.parse(Module.ccall('ds_get_settings_json', 'string', [], []));
+      $('rng-seat-x').value = String(s.seat_x);
+      $('rng-seat-y').value = String(s.seat_y);
+      $('rng-seat-z').value = String(s.seat_z);
+      $('rng-seat-fov').value = String(Math.round(s.cockpit_fov));
+      $('val-seat-fov').textContent = `${Math.round(s.cockpit_fov)}°`;
+      $('rng-seat-op').value = String(s.cockpit_opacity);
+    }
+    function toggleSeatPanel() {
+      const el = $('panel-seat');
+      const willOpen = el.classList.contains('hidden');
+      if (willOpen) {
+        Module._ds_set_camera_mode(2); // Switch to cockpit for immediate visual feedback
+        syncSeatSliders();
+      }
+      el.classList.toggle('hidden', !willOpen);
+    }
+    $('btn-hud-seat').addEventListener('click', toggleSeatPanel);
+    $('btn-close-seat').addEventListener('click', () => $('panel-seat').classList.add('hidden'));
+    $('btn-open-seat-from-set').addEventListener('click', () => {
+      $('modal-settings').classList.add('hidden');
+      if (latestHud && latestHud.screen === 2) {
+        Module._ds_set_camera_mode(2);
+        syncSeatSliders();
+        $('panel-seat').classList.remove('hidden');
+      }
+    });
+    const pushSeat = () => {
+      const x = parseFloat($('rng-seat-x').value);
+      const y = parseFloat($('rng-seat-y').value);
+      const z = parseFloat($('rng-seat-z').value);
+      const fov = parseFloat($('rng-seat-fov').value);
+      $('val-seat-fov').textContent = `${Math.round(fov)}°`;
+      Module._ds_set_seat_fov(x, y, z, fov);
+      saveSettings();
+    };
+    ['rng-seat-x', 'rng-seat-y', 'rng-seat-z', 'rng-seat-fov'].forEach((id) => $(id).addEventListener('input', pushSeat));
+    $('rng-seat-op').addEventListener('input', (e) => {
+      const a = parseFloat(e.target.value);
+      Module._ds_set_cockpit_opacity(a);
+      saveSettings();
+    });
+    $('btn-reset-seat').addEventListener('click', () => {
+      Module._ds_set_seat_fov(0, 0, 0, 68);
+      Module._ds_set_cockpit_opacity(1.0);
+      syncSeatSliders();
+      saveSettings();
+    });
+
+    // Fullscreen Map tabs, pan/zoom, click-pin, search keyboard navigation & smart teleports
+    document.querySelectorAll('.map-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.map-tab').forEach((b) => b.classList.remove('active'));
+        tab.classList.add('active');
+        const k = tab.dataset.tab;
+        $('map-pane-train').classList.toggle('hidden', k !== 'train');
+        $('map-pane-pois').classList.toggle('hidden', k !== 'pois');
+        $('map-pane-favs').classList.toggle('hidden', k !== 'favs');
+      });
+    });
+
+    const mcv = $('map-canvas');
+    mcv.addEventListener('pointerdown', (e) => {
+      map2d.dragging = true;
+      map2d.moved = false;
+      map2d.lastX = e.clientX;
+      map2d.lastY = e.clientY;
+      mcv.setPointerCapture(e.pointerId);
+    });
+    mcv.addEventListener('pointermove', (e) => {
+      if (!map2d.dragging) return;
+      const dx = e.clientX - map2d.lastX;
+      const dy = e.clientY - map2d.lastY;
+      map2d.lastX = e.clientX;
+      map2d.lastY = e.clientY;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) map2d.moved = true;
+      const c = map2d.llToWorldPx(map2d.centerLat, map2d.centerLon, map2d.zoom);
+      const next = map2d.worldPxToLl(c.x - dx, c.y - dy, map2d.zoom);
+      map2d.centerLat = next.lat;
+      map2d.centerLon = next.lon;
+      map2d.draw();
+    });
+    mcv.addEventListener('pointerup', (e) => {
+      if (!map2d.dragging) return;
+      map2d.dragging = false;
+      if (!map2d.moved) {
+        const rect = mcv.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        // Check if user clicked a visible POI marker first!
+        let hitPoi = null;
+        if (searchIndex && searchIndex.pois) {
+          for (const p of searchIndex.pois) {
+            if ((poiFilterMask & (1 << p.cat)) === 0) continue;
+            const ps = map2d.llToScreen(p.lat, p.lon, rect.width, rect.height);
+            if (Math.hypot(ps.x - sx, ps.y - sy) < 12) { hitPoi = p; break; }
+          }
+        }
+        if (hitPoi) {
+          map2d.setPin(hitPoi.lat, hitPoi.lon, `${POI_ICONS[hitPoi.cat]} ${hitPoi.name}`, `${hitPoi.postcode || ''} ${hitPoi.city || ''}`.trim());
+        } else {
+          const ll = map2d.screenToLl(sx, sy, rect.width, rect.height);
+          map2d.setPin(ll.lat, ll.lon, `${ll.lat.toFixed(5)}, ${ll.lon.toFixed(5)}`, 'Baunatal / Kassel');
+        }
+      }
+    });
+    mcv.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      map2d.zoom = Math.max(11, Math.min(18, map2d.zoom + (e.deltaY < 0 ? 0.65 : -0.65)));
+      map2d.draw();
+    }, { passive: false });
+
+    $('btn-map-zin').addEventListener('click', () => { map2d.zoom = Math.min(18, map2d.zoom + 1); map2d.draw(); });
+    $('btn-map-zout').addEventListener('click', () => { map2d.zoom = Math.max(11, map2d.zoom - 1); map2d.draw(); });
+    $('btn-map-center').addEventListener('click', () => {
+      if (latestHud) map2d.focus(latestHud.lat, latestHud.lon, 15);
+    });
+    $('chk-map-sat').addEventListener('change', (e) => {
+      satelliteEnabled = e.target.checked;
+      Module._ds_set_satellite(satelliteEnabled ? 1 : 0);
+      saveSettings();
+      map2d.draw();
+    });
+
+    // Pin card actions
+    $('btn-pin-close').addEventListener('click', () => {
+      map2d.pin = null;
+      $('map-pin-card').classList.add('hidden');
+      map2d.draw();
+    });
+    $('btn-pin-tp').addEventListener('click', () => {
+      if (!map2d.pin) return;
+      Module._ds_teleport_geo(map2d.pin.lat, map2d.pin.lon);
+      map2d.close();
+    });
+    $('btn-pin-route').addEventListener('click', () => {
+      if (!map2d.pin) return;
+      Module.ccall('ds_route_to', 'number', ['number', 'number', 'string'], [map2d.pin.lat, map2d.pin.lon, map2d.pin.title]);
+      map2d.draw();
+    });
+    $('btn-pin-fav').addEventListener('click', () => {
+      if (!map2d.pin) return;
+      openFavPrompt(map2d.pin.lat, map2d.pin.lon, map2d.pin.sub, map2d.pin.title);
+    });
+    $('btn-fav-add-cur').addEventListener('click', () => {
+      if (!latestHud) return;
+      openFavPrompt(latestHud.lat, latestHud.lon, latestHud.street || 'Baunatal', latestHud.street || '');
+    });
+
+    // Favorite naming modal
+    const closeFavModal = () => $('modal-fav-name').classList.add('hidden');
+    $('btn-close-fav-modal').addEventListener('click', closeFavModal);
+    $('btn-cancel-fav').addEventListener('click', closeFavModal);
+    const saveFavAction = () => {
+      if (!pendingFavTarget) return;
+      const name = ($('inp-fav-name').value || '').trim() || pendingFavTarget.sub || 'Place';
+      if (pendingFavTarget.editIdx >= 0 && pendingFavTarget.editIdx < favorites.length) {
+        favorites[pendingFavTarget.editIdx].name = name;
+      } else {
+        favorites.unshift({ name, lat: pendingFavTarget.lat, lon: pendingFavTarget.lon, sub: pendingFavTarget.sub });
+      }
+      saveFavorites();
+      closeFavModal();
+      map2d.draw();
+    };
+    $('btn-save-fav').addEventListener('click', saveFavAction);
+    $('inp-fav-name').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); saveFavAction(); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeFavModal(); }
+    });
+
+    // Unified Search input + cross-browser ArrowDown/ArrowUp/Enter/Escape
+    const sInp = $('inp-map-search');
+    sInp.addEventListener('input', () => runSearch(sInp.value));
+    sInp.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        highlightSearchIdx(searchActiveIdx + 1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        highlightSearchIdx(searchActiveIdx <= 0 ? searchMatches.length - 1 : searchActiveIdx - 1);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (searchMatches.length > 0) selectSearchResult(searchActiveIdx >= 0 ? searchActiveIdx : 0);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        $('map-search-results').classList.add('hidden');
+      }
+    });
+
+    // Smart Training Teleports
+    $('btn-tp-roundabout').addEventListener('click', () => teleportToSmartTraining('roundabout'));
+    $('btn-tp-autobahn').addEventListener('click', () => teleportToSmartTraining('autobahn_ramp'));
+    $('btn-tp-hill').addEventListener('click', () => teleportToSmartTraining('steep_hill'));
+    $('btn-tp-rail').addEventListener('click', () => teleportToSmartTraining('railway_crossing'));
+    $('btn-tp-zone30').addEventListener('click', () => teleportToSmartTraining('zone30_rvl'));
+
+    window.addEventListener('resize', () => { if (map2d.openFlag) map2d.resizeAndDraw(); });
 
     // Settings modal
     const openSettings = () => {
       const s = JSON.parse(Module.ccall('ds_get_settings_json', 'string', [], []));
       $('sel-lang').value = String(Module._ds_get_lang());
+      $('sel-trans').value = String(s.transmission);
+      $('rng-power').value = String(s.engine_power_pct);
+      $('val-power').textContent = `${s.engine_power_pct}%`;
       $('sel-time-mode').value = String(s.time_mode);
       $('rng-hour').value = String(s.manual_hour);
       $('val-hour').textContent = formatHour(s.manual_hour);
       $('manual-hour-row').classList.toggle('hidden', s.time_mode !== 2);
       $('sel-cam-mode').value = String(s.camera_mode);
+      $('sel-gfx').value = String(s.gfx_quality);
+      $('rng-cockpit-op').value = String(s.cockpit_opacity);
+      $('val-cockpit-op').textContent = `${Math.round(s.cockpit_opacity * 100)}%`;
+      $('chk-shadows').checked = !!s.shadows_enabled;
+      $('chk-aa').checked = !!s.antialias_enabled;
+      $('chk-sat').checked = !!s.satellite_layer;
+      $('chk-mirrors').checked = !!s.virtual_mirrors;
+      $('chk-smart-look').checked = !!s.smart_cockpit_look;
+      $('chk-poi-3d').checked = !!s.poi_3d_markers;
+      $('chk-voice').checked = !!s.voice_guidance;
       $('chk-audio').checked = !!s.audio_enabled;
       $('modal-settings').classList.remove('hidden');
     };
     const closeSettings = () => $('modal-settings').classList.add('hidden');
-
     $('btn-settings-cat').addEventListener('click', openSettings);
     $('btn-settings-veh').addEventListener('click', openSettings);
     $('btn-hud-settings').addEventListener('click', openSettings);
@@ -424,6 +1414,16 @@
       Module._ds_set_lang(parseInt(e.target.value, 10));
       saveSettings();
       refreshI18nUI();
+    });
+    $('sel-trans').addEventListener('change', (e) => {
+      Module._ds_set_transmission(parseInt(e.target.value, 10));
+      saveSettings();
+    });
+    $('rng-power').addEventListener('input', (e) => {
+      const p = parseInt(e.target.value, 10);
+      $('val-power').textContent = `${p}%`;
+      Module._ds_set_engine_power(p);
+      saveSettings();
     });
     $('sel-time-mode').addEventListener('change', (e) => {
       const m = parseInt(e.target.value, 10);
@@ -440,6 +1440,31 @@
     });
     $('sel-cam-mode').addEventListener('change', (e) => {
       Module._ds_set_camera_mode(parseInt(e.target.value, 10));
+      saveSettings();
+    });
+    $('sel-gfx').addEventListener('change', (e) => {
+      Module._ds_set_gfx_quality(parseInt(e.target.value, 10));
+      saveSettings();
+    });
+    $('rng-cockpit-op').addEventListener('input', (e) => {
+      const a = parseFloat(e.target.value);
+      $('val-cockpit-op').textContent = `${Math.round(a * 100)}%`;
+      Module._ds_set_cockpit_opacity(a);
+      saveSettings();
+    });
+    $('chk-shadows').addEventListener('change', (e) => { Module._ds_set_shadows(e.target.checked ? 1 : 0); saveSettings(); });
+    $('chk-aa').addEventListener('change', (e) => { Module._ds_set_antialias(e.target.checked ? 1 : 0); saveSettings(); });
+    $('chk-sat').addEventListener('change', (e) => {
+      satelliteEnabled = e.target.checked;
+      Module._ds_set_satellite(satelliteEnabled ? 1 : 0);
+      saveSettings();
+    });
+    $('chk-mirrors').addEventListener('change', (e) => { Module._ds_set_virtual_mirrors(e.target.checked ? 1 : 0); saveSettings(); });
+    $('chk-smart-look').addEventListener('change', (e) => { Module._ds_set_smart_look(e.target.checked ? 1 : 0); saveSettings(); });
+    $('chk-poi-3d').addEventListener('change', (e) => { Module._ds_set_poi_3d(e.target.checked ? 1 : 0); saveSettings(); });
+    $('chk-voice').addEventListener('change', (e) => {
+      voiceGuidance = e.target.checked;
+      Module._ds_set_voice_guidance(voiceGuidance ? 1 : 0);
       saveSettings();
     });
     $('chk-audio').addEventListener('change', (e) => {
@@ -466,46 +1491,88 @@
   }
 
   function startHudPollLoop() {
+    let frame = 0;
     function tick() {
       if (ready) {
+        pushAnalogInput();
         const hud = JSON.parse(Module.ccall('ds_get_hud_json', 'string', [], []));
-        const driving = hud.screen === 2;
-        audio.update(hud.rpm, driving, hud.horn, hud.click);
+        latestHud = hud;
+        const driving = hud.screen === 2 && !hud.photo;
+        audio.update(hud.rpm, driving, hud.horn, hud.click, hud.stalled);
 
-        if (driving) {
-          $('hud-speed').textContent = Math.round(hud.speed_kmh);
-          $('hud-gear').textContent = hud.gear;
-          $('hud-gear-num').textContent = hud.gear === 'D' ? String(hud.gear_num) : '';
-          $('hud-street').textContent = hud.street || 'Baunatal';
+        if (hud.screen === 2) {
+          const isPhoto = !!hud.photo;
+          $('hud-cluster').classList.toggle('hidden', isPhoto);
+          $('btn-minimap-hit').classList.toggle('hidden', isPhoto);
+          $('hud-photo-bar').classList.toggle('hidden', !isPhoto);
+          $('btn-hud-photo').classList.toggle('active', isPhoto);
+          $('btn-hud-mirrors').classList.toggle('active', !!hud.mirrors);
 
-          // Permanent, unmistakably visible Handbrake indicator
-          $('hud-handbrake-banner').classList.toggle('hidden', !hud.handbrake);
-          $('act-hb').classList.toggle('active', hud.handbrake);
-
-          // Tempomat pill
-          $('hud-cruise-pill').classList.toggle('hidden', !hud.cruise_on);
-          $('hud-cruise-val').textContent = `${Math.round(hud.cruise_kmh)} ${t(STR.SPEED_UNIT_KMH)}`;
-          $('act-cruise').classList.toggle('active', hud.cruise_on);
-
-          // Lighting indicators
-          $('ind-left').classList.toggle('on', hud.blink_l);
-          $('ind-right').classList.toggle('on', hud.blink_r);
-          $('ind-hazard').classList.toggle('on', hud.hazard);
-          $('ind-low').classList.toggle('on', hud.low_beam);
-          $('ind-high').classList.toggle('on', hud.high_beam);
-
-          $('act-bl').classList.toggle('active', hud.blink_l);
-          $('act-br').classList.toggle('active', hud.blink_r);
-          $('act-haz').classList.toggle('active', hud.hazard);
-          $('act-low').classList.toggle('active', hud.low_beam);
-          $('act-high').classList.toggle('active', hud.high_beam);
-
-          const noticeEl = $('hud-notice');
-          if (hud.notice) {
-            noticeEl.textContent = hud.notice;
-            noticeEl.classList.remove('hidden');
+          if (isPhoto) {
+            const lat = hud.photo_lat.toFixed(6);
+            const lon = hud.photo_lon.toFixed(6);
+            $('photo-coords').textContent = `${lat}, ${lon}`;
+            $('link-gmaps').href = `https://www.google.com/maps?q=${lat},${lon}`;
+            $('link-gearth').href = `https://earth.google.com/web/@${lat},${lon},220a,250d,35y,0h,45t,0r`;
           } else {
-            noticeEl.classList.add('hidden');
+            const spd = Math.round(hud.speed_kmh);
+            $('hud-speed').textContent = spd;
+            $('hud-gear').textContent = hud.gear;
+            $('hud-gear-num').textContent = (hud.trans === 0 && hud.gear === 'D') ? String(hud.gear_num) : (hud.trans === 1 ? 'MT' : '');
+            $('mt-bar').classList.toggle('hidden', hud.trans !== 1);
+            $('hud-rpm-fill').style.width = `${Math.min(100, Math.max(0, (hud.rpm / 6200) * 100))}%`;
+            $('hud-street').textContent = hud.street || 'Baunatal';
+            const gSign = hud.grade_pct > 0.4 ? '+' : '';
+            $('hud-elev').textContent = `${Math.round(hud.elev_m)} m · ${gSign}${hud.grade_pct.toFixed(1)}%`;
+
+            const limEl = $('hud-speed-sign');
+            limEl.textContent = String(hud.limit_kmh || 50);
+            limEl.classList.toggle('overspeed', spd > (hud.limit_kmh || 50) + 5);
+
+            $('hud-handbrake-banner').classList.toggle('hidden', !hud.handbrake);
+            $('act-hb').classList.toggle('active', hud.handbrake);
+            $('hud-stall-banner').classList.toggle('hidden', !hud.stalled);
+
+            $('hud-cruise-pill').classList.toggle('hidden', !hud.cruise_on);
+            $('hud-cruise-val').textContent = `${Math.round(hud.cruise_kmh)} ${t(STR.SPEED_UNIT_KMH)}`;
+            $('act-cruise').classList.toggle('active', hud.cruise_on);
+
+            $('ind-left').classList.toggle('on', hud.blink_l);
+            $('ind-right').classList.toggle('on', hud.blink_r);
+            $('ind-hazard').classList.toggle('on', hud.hazard);
+            $('ind-low').classList.toggle('on', hud.low_beam);
+            $('ind-high').classList.toggle('on', hud.high_beam);
+
+            $('act-bl').classList.toggle('active', hud.blink_l);
+            $('act-br').classList.toggle('active', hud.blink_r);
+            $('act-haz').classList.toggle('active', hud.hazard);
+            $('act-low').classList.toggle('active', hud.low_beam);
+            $('act-high').classList.toggle('active', hud.high_beam);
+
+            // Route Advisor card + optional Web Speech API voice turn prompt
+            const rc = $('hud-route-card');
+            if (hud.nav_on) {
+              rc.classList.remove('hidden');
+              $('hud-route-icon').textContent = maneuverIcon(hud.nav_man);
+              $('hud-route-dist').textContent = formatDist(hud.nav_dist);
+              $('hud-route-street').textContent = hud.nav_street || hud.nav_dest || '';
+              $('hud-route-dest').textContent = hud.nav_dest || '';
+              $('hud-route-rem').textContent = formatDist(hud.nav_rem);
+              if (hud.nav_voice) speakNav(hud);
+            } else {
+              rc.classList.add('hidden');
+            }
+
+            const noticeEl = $('hud-notice');
+            if (hud.notice) {
+              noticeEl.textContent = hud.notice;
+              noticeEl.classList.remove('hidden');
+            } else {
+              noticeEl.classList.add('hidden');
+            }
+          }
+          if (map2d.openFlag && (++frame % 20 === 0)) {
+            map2d.draw();
           }
         }
       }
@@ -513,8 +1580,6 @@
     }
     requestAnimationFrame(tick);
   }
-
-  const ASSET_VER = '0.1.0-3';
 
   window.Module = {
     canvas: $('canvas'),
@@ -525,8 +1590,9 @@
       ready = true;
       syncUtcClock();
       setInterval(syncUtcClock, 30000);
+      loadFavorites();
 
-      // Load saved player settings from localStorage (or detect browser language on first visit)
+      // Load saved player settings from localStorage
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved) {
@@ -534,6 +1600,9 @@
           const parsed = JSON.parse(saved);
           if (parsed.selected_vehicle) selectedVehicleId = parsed.selected_vehicle;
           if (typeof parsed.audio_enabled === 'boolean') audioEnabled = parsed.audio_enabled;
+          if (typeof parsed.voice_guidance === 'boolean') voiceGuidance = parsed.voice_guidance;
+          if (typeof parsed.poi_filter_mask === 'number') poiFilterMask = parsed.poi_filter_mask;
+          if (typeof parsed.satellite_layer === 'boolean') satelliteEnabled = parsed.satellite_layer;
         } else {
           const navLang = (navigator.language || 'en').slice(0, 2).toLowerCase();
           const idx = LANG_CODES.indexOf(navLang);
@@ -541,14 +1610,24 @@
         }
       } catch (_) {}
 
-      // Load modular external vehicle catalog
+      // Fetch modular vehicle catalog & Baunatal-Kassel search index (addresses, POIs, smart teleports)
       try {
-        const res = await fetch('assets/vehicles/catalog.json');
+        const res = await fetch(`assets/vehicles/catalog.json?v=${ASSET_VER}`);
         if (res.ok) {
           const cat = await res.json();
           vehicleCatalog = cat.vehicles || [];
         }
       } catch (_) {}
+
+      fetch(`${TILES_BASE}/search_index.json`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((idx) => {
+          if (idx) {
+            searchIndex = idx;
+            if (map2d.openFlag) map2d.draw();
+          }
+        })
+        .catch(() => {});
 
       wireControlsAndUI();
       setupBackButtonGuard();
