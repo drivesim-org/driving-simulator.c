@@ -2,6 +2,7 @@
 /* DriveSim 2: Your Streets — Binary .dsmt v1 tile format & DEM unit tests */
 
 #include "map/dsmt_format.h"
+#include "map/road_surface.h"
 #include "test_harness.h"
 
 #include <stdlib.h>
@@ -84,7 +85,63 @@ void test_dsmt_run(void) {
     DS_CHECK_NEAR(h_mid, 5.0f, 1e-4f);
     DS_CHECK_NEAR(dhdx, 0.10f, 1e-4f);
     DS_CHECK_NEAR(dhdz, 0.0f, 1e-4f);
+
+    /* Verify ground road surface is strictly above DEM everywhere on slope. */
+    float road_y0 = ds_road_surface_eval(&parsed, &parsed.roads[0], parsed.road_pts[0], parsed.road_pts[1], 0.5f, -10.0f, 0.0f);
+    float dem_y0 = ds_tile_sample_elev(&parsed, -10.0f, 0.0f, nullptr, nullptr);
+    DS_CHECK(road_y0 > dem_y0 + 0.15f);
     ds_tile_free(&parsed);
+
+    /* Multi-level overpass/underpass & smooth bridge abutment continuity test:
+     * - Underpass road runs East-West at z=0 on sloped DEM (DEM at (0,0) = 5.0m)
+     * - Bridge runs North-South at x=0 at deck y = 10.4m (+5.4m clearance above DEM)
+     * - Ramp connects smoothly from z=-50 (DEM 5.0m) up to z=-20 abutment (10.4m)
+     */
+    ds_dsmt_pt3_t ml_pts[6] = {
+        {-40.0f, 1.0f, 0.0f},  {40.0f, 9.0f, 0.0f},   /* Road 0: ground underpass */
+        {0.0f, 10.4f, -20.0f}, {0.0f, 10.4f, 20.0f},  /* Road 1: elevated bridge */
+        {0.0f, 5.0f, -50.0f},  {0.0f, 10.4f, -20.0f}, /* Road 2: approach ramp */
+    };
+    ds_dsmt_road_t ml_roads[3] = {
+        {.osm_id = 10, .first_pt = 0, .pt_count = 2, .road_class = DS_ROAD_SECONDARY, .width_m = 7.0f},
+        {.osm_id = 11, .first_pt = 2, .pt_count = 2, .road_class = DS_ROAD_PRIMARY, .flags = DS_ROAD_FLAG_BRIDGE, .width_m = 8.0f},
+        {.osm_id = 12, .first_pt = 4, .pt_count = 2, .road_class = DS_ROAD_PRIMARY, .flags = DS_ROAD_FLAG_RAMP, .width_m = 8.0f},
+    };
+    ds_tile_data_t ml_tile = {
+        .header = src.header,
+        .roads = ml_roads, .road_count = 3U,
+        .road_pts = ml_pts, .road_pt_count = 6U,
+        .dem_w = 2U, .dem_h = 2U, .dem_heights = dem_grid,
+    };
+
+    /* Bridge deck must remain laterally level across sloped terrain beneath it! */
+    float br_left = ds_road_surface_eval(&ml_tile, &ml_roads[1], ml_pts[2], ml_pts[3], 0.5f, -3.5f, 0.0f);
+    float br_right = ds_road_surface_eval(&ml_tile, &ml_roads[1], ml_pts[2], ml_pts[3], 0.5f, 3.5f, 0.0f);
+    DS_CHECK_NEAR(br_left, br_right, 1e-4f);
+    DS_CHECK_NEAR(br_left, 10.4f + ds_road_layer_y(DS_ROAD_PRIMARY), 1e-4f);
+
+    /* Ramp top meets bridge abutment with zero vertical discontinuity! */
+    float ramp_top = ds_road_surface_eval(&ml_tile, &ml_roads[2], ml_pts[4], ml_pts[5], 1.0f, 0.0f, -20.0f);
+    float bridge_start = ds_road_surface_eval(&ml_tile, &ml_roads[1], ml_pts[2], ml_pts[3], 0.0f, 0.0f, -20.0f);
+    DS_CHECK_NEAR(ramp_top, bridge_start, 1e-4f);
+
+    /* Driving UNDER bridge at (0,0) with ref_y = 5.2m stays on underpass street (~5.19m), NOT pulled up to bridge! */
+    ds_surface_hit_t hit_under = {};
+    ds_surface_query_tile_local(&ml_tile, 0.0f, 0.0f, 5.2f, true, &hit_under);
+    DS_CHECK(hit_under.found && hit_under.on_road && !hit_under.on_bridge);
+    DS_CHECK_NEAR(hit_under.y, 5.0f + ds_road_layer_y(DS_ROAD_SECONDARY), 0.02f);
+
+    /* Driving ON TOP of bridge at (0,0) with ref_y = 10.6m stays on bridge deck (~10.6m)! */
+    ds_surface_hit_t hit_over = {};
+    ds_surface_query_tile_local(&ml_tile, 0.0f, 0.0f, 10.6f, true, &hit_over);
+    DS_CHECK(hit_over.found && hit_over.on_road && hit_over.on_bridge);
+    DS_CHECK_NEAR(hit_over.y, 10.4f + ds_road_layer_y(DS_ROAD_PRIMARY), 0.02f);
+
+    /* Spawn/teleport without ref_y at (0,0) places vehicle cleanly ON TOP of the bridge! */
+    ds_surface_hit_t hit_spawn = {};
+    ds_surface_query_tile_local(&ml_tile, 0.0f, 0.0f, 0.0f, false, &hit_spawn);
+    DS_CHECK(hit_spawn.found && hit_spawn.on_bridge);
+    DS_CHECK_NEAR(hit_spawn.y, 10.4f + ds_road_layer_y(DS_ROAD_PRIMARY), 0.02f);
 
     /* Corrupt payload -> CRC32 rejection. */
     bin[bin_len - 1] ^= 0xFFU;

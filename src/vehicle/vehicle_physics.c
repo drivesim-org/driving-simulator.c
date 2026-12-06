@@ -162,17 +162,31 @@ void ds_vehicle_step_terrain(
     float steer_in = ds_clampf(in->steer, -1.0f, 1.0f);
     float pwr = ds_clampf(st->power_scale > 0.1f ? st->power_scale : 1.0f, 0.5f, 2.0f);
 
-    slope_fwd = ds_clampf(slope_fwd, -0.30f, 0.30f);
-    slope_right = ds_clampf(slope_right, -0.30f, 0.30f);
+    slope_fwd = ds_clampf(slope_fwd, -0.32f, 0.32f);
+    slope_right = ds_clampf(slope_right, -0.25f, 0.25f);
     st->slope_grade = slope_fwd;
 
-    /* Smooth terrain suspension alignment. */
+    /* Smooth 4-wheel terrain/road suspension alignment.
+     * In right-handed ENU coords (+X right, +Y up, -Z forward) with M = T * Ry(yaw) * Rx(pitch) * Rz(roll):
+     *   Rx(+pitch) lifts nose (-Z) up  -> target_pitch = +atanf(slope_fwd)
+     *   Rz(+roll)  lifts right (+X) up -> target_roll  = +atanf(slope_right)
+     */
     float target_pitch = atanf(slope_fwd);
-    float target_roll = -atanf(slope_right);
-    float align_t = ds_clampf(dt * 12.0f, 0.0f, 1.0f);
+    float target_roll = atanf(slope_right);
+    float align_t = ds_clampf(dt * 10.0f, 0.0f, 1.0f);
     st->pitch_rad = ds_lerpf(st->pitch_rad, target_pitch, align_t);
     st->roll_rad = ds_lerpf(st->roll_rad, target_roll, align_t);
-    st->pos.y = ds_lerpf(st->pos.y, ground_y, ds_clampf(dt * 18.0f, 0.0f, 1.0f));
+
+    /* Anti-sink vertical tracking: never allow tires to penetrate below the road/bridge surface,
+     * while tracking downward crests smoothly without floating.
+     */
+    if (ground_y >= st->pos.y) {
+        st->pos.y = ground_y;
+    } else {
+        float next_y = ds_lerpf(st->pos.y, ground_y, ds_clampf(dt * 22.0f, 0.0f, 1.0f));
+        if (next_y > ground_y + 0.14f) next_y = ground_y + 0.14f;
+        st->pos.y = next_y;
+    }
 
     if (brake > 0.05f || st->handbrake || st->stalled || (st->transmission == DS_TRANS_MANUAL && clutch > 0.3f)) {
         st->cruise_active = false;

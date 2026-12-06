@@ -6,7 +6,7 @@
 // C23 simulation state onto the light-theme HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.2.0-5';
+  const ASSET_VER = '0.2.1-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
   const TILES_BASE = 'https://drivesim-org.github.io/driving-simulator.c';
@@ -63,9 +63,9 @@
   let favorites = [];
   let trainCursor = {};
 
-  // Input state (merged keyboard + multi-touch + Web Gamepad)
+  // Input state (merged keyboard + proportional multi-touch steering slider + Web Gamepad)
   const keys = new Set();
-  const touch = { left: false, right: false, gas: false, brake: false, clutch: false, horn: false };
+  const touch = { steerVal: 0.0, steerDragging: false, gas: false, brake: false, clutch: false, horn: false };
   const prevGpBtns = new Set();
 
   // Minimal Web Audio API synthesizer
@@ -1072,9 +1072,10 @@
     let throttle = (keys.has('KeyW') || keys.has('ArrowUp') || touch.gas) ? 1.0 : 0.0;
     let brake = (keys.has('KeyS') || keys.has('ArrowDown') || touch.brake) ? 1.0 : 0.0;
     let clutch = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.clutch) ? 1.0 : 0.0;
-    let steer = 0.0;
-    if (keys.has('KeyA') || keys.has('ArrowLeft') || touch.left) steer += 1.0;
-    if (keys.has('KeyD') || keys.has('ArrowRight') || touch.right) steer -= 1.0;
+    let keySteer = 0.0;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) keySteer += 1.0;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) keySteer -= 1.0;
+    let steer = Math.abs(keySteer) > 0.01 ? keySteer : touch.steerVal;
     let horn = (keys.has('KeyH') || touch.horn) ? 1 : 0;
 
     if (gp) {
@@ -1087,17 +1088,91 @@
     Module._ds_input_analog_v2(throttle, brake, clutch, steer, horn);
   }
 
+  // Visual update helper for the horizontal yellow steering slider thumb.
+  // Note: C23 steer > 0 turns LEFT, steer < 0 turns RIGHT, so thumb visual offset = -steerVal.
+  function renderSteerSliderThumb() {
+    const track = $('touch-steer-track');
+    const thumb = $('touch-steer-thumb');
+    if (!track || !thumb) return;
+    const trackW = track.clientWidth || 196;
+    const thumbW = thumb.offsetWidth || 64;
+    const maxTravel = Math.max(20, (trackW - thumbW) * 0.5 - 6);
+    const normX = Math.max(-1, Math.min(1, -touch.steerVal));
+    const px = normX * maxTravel;
+    thumb.style.transform = `translate(calc(-50% + ${px.toFixed(1)}px), -50%)`;
+    track.setAttribute('aria-valuenow', String(Math.round(normX * 100)));
+  }
+
+  function bindTouchSteerSlider() {
+    const track = $('touch-steer-track');
+    const thumb = $('touch-steer-thumb');
+    if (!track || !thumb) return;
+    let activePid = null;
+
+    const updateFromClientX = (clientX) => {
+      const rect = track.getBoundingClientRect();
+      const thumbW = thumb.offsetWidth || 64;
+      const maxTravel = Math.max(20, (rect.width - thumbW) * 0.5 - 6);
+      const centerX = rect.left + rect.width * 0.5;
+      const normX = Math.max(-1, Math.min(1, (clientX - centerX) / maxTravel));
+      // Drag left (normX < 0) -> steer left (+1); drag right (normX > 0) -> steer right (-1)
+      touch.steerVal = -normX;
+      renderSteerSliderThumb();
+      pushAnalogInput();
+    };
+
+    const release = (e) => {
+      if (activePid === null || e.pointerId !== activePid) return;
+      activePid = null;
+      touch.steerDragging = false;
+      track.classList.remove('dragging');
+    };
+
+    track.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      audio.ensure();
+      if (activePid !== null) return;
+      activePid = e.pointerId;
+      touch.steerDragging = true;
+      track.classList.add('dragging');
+      try { track.setPointerCapture(e.pointerId); } catch (_) {}
+      updateFromClientX(e.clientX);
+    });
+    track.addEventListener('pointermove', (e) => {
+      if (activePid === null || e.pointerId !== activePid) return;
+      e.preventDefault();
+      updateFromClientX(e.clientX);
+    });
+    track.addEventListener('pointerup', release);
+    track.addEventListener('pointercancel', release);
+    track.addEventListener('lostpointercapture', release);
+  }
+
   function bindTouchHold(el, field) {
     if (!el) return;
+    let activePid = null;
     const set = (on) => {
       audio.ensure();
       touch[field] = on;
       el.classList.toggle('pressed', on);
       pushAnalogInput();
     };
-    el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); set(true); });
-    el.addEventListener('pointerup', (e) => { e.preventDefault(); set(false); });
-    el.addEventListener('pointercancel', () => set(false));
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      activePid = e.pointerId;
+      try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      set(true);
+    });
+    const end = (e) => {
+      if (activePid !== null && e.pointerId !== undefined && e.pointerId !== activePid) return;
+      activePid = null;
+      set(false);
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('lostpointercapture', end);
   }
 
   function wireControlsAndUI() {
@@ -1170,7 +1245,10 @@
 
     window.addEventListener('blur', () => {
       keys.clear();
-      touch.left = touch.right = touch.gas = touch.brake = touch.clutch = touch.horn = false;
+      touch.steerVal = 0.0;
+      touch.steerDragging = false;
+      touch.gas = touch.brake = touch.clutch = touch.horn = false;
+      renderSteerSliderThumb();
       if (ready) Module._ds_cam_shoulder(0);
       pushAnalogInput();
     });
@@ -1215,9 +1293,8 @@
     });
     cv3d.addEventListener('dblclick', () => { if (ready) Module._ds_cam_reset_look(); });
 
-    // Multi-touch steering, pedals & clutch
-    bindTouchHold($('touch-steer-l'), 'left');
-    bindTouchHold($('touch-steer-r'), 'right');
+    // Multi-touch yellow steering slider, pedals & clutch
+    bindTouchSteerSlider();
     bindTouchHold($('touch-gas'), 'gas');
     bindTouchHold($('touch-brake'), 'brake');
     bindTouchHold($('act-horn'), 'horn');
@@ -1608,8 +1685,17 @@
 
   function startHudPollLoop() {
     let frame = 0;
-    function tick() {
+    let lastTs = performance.now();
+    function tick(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) * 0.001));
+      lastTs = now;
       if (ready) {
+        // Smoothly spring the mobile yellow steering slider back to center when released.
+        if (!touch.steerDragging && Math.abs(touch.steerVal) > 0.0001) {
+          touch.steerVal *= Math.exp(-15.0 * dt);
+          if (Math.abs(touch.steerVal) < 0.012) touch.steerVal = 0.0;
+          renderSteerSliderThumb();
+        }
         pushAnalogInput();
         const hud = JSON.parse(Module.ccall('ds_get_hud_json', 'string', [], []));
         latestHud = hud;
@@ -1619,6 +1705,7 @@
         if (hud.screen === 2) {
           const isPhoto = !!hud.photo;
           $('hud-cluster').classList.toggle('hidden', isPhoto);
+          $('touch-controls').classList.toggle('hidden', isPhoto);
           $('btn-minimap-hit').classList.toggle('hidden', isPhoto);
           $('hud-photo-bar').classList.toggle('hidden', !isPhoto);
           $('btn-hud-photo').classList.toggle('active', isPhoto);

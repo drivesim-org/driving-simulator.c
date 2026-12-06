@@ -58,11 +58,23 @@ void ds_tile_mgr_set_satellite(ds_tile_manager_t *mgr, bool enabled);
 void ds_tile_mgr_set_radius(ds_tile_manager_t *mgr, int radius);
 void ds_tile_mgr_update(ds_tile_manager_t *mgr, ds_vec3_t player_local_pos);
 ds_vec3_t ds_tile_mgr_slot_offset(const ds_tile_manager_t *mgr, const ds_tile_slot_t *slot);
+ds_vec3_t ds_tile_mgr_slot_scale(const ds_tile_manager_t *mgr, const ds_tile_slot_t *slot);
 float ds_tile_mgr_sample_ground(
     const ds_tile_manager_t *mgr,
     ds_vec3_t world_pos,
     float *out_dh_dx,
     float *out_dh_dz
+);
+/* Unified ground/road/bridge surface height query across all loaded tiles with seamless
+ * tile-border handling and multi-level overpass/underpass disambiguation around `ref_y`.
+ */
+float ds_tile_mgr_sample_surface(
+    const ds_tile_manager_t *mgr,
+    ds_vec3_t world_pos,
+    float ref_y,
+    bool has_ref_y,
+    bool *out_on_road,
+    bool *out_on_bridge
 );
 bool ds_tile_mgr_has_tile_at(const ds_tile_manager_t *mgr, ds_latlon_t ll, bool *out_missing);
 void ds_tile_mgr_destroy(ds_tile_manager_t *mgr);

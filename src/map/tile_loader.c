@@ -5,6 +5,7 @@
 
 #ifdef __EMSCRIPTEN__
 
+#include "map/road_surface.h"
 #include "render/glb_loader.h"
 #include <emscripten/fetch.h>
 #include <math.h>
@@ -324,29 +325,126 @@ ds_vec3_t ds_tile_mgr_slot_offset(const ds_tile_manager_t *mgr, const ds_tile_sl
     return ds_geo_to_local(&mgr->world_origin, tile_origin, 0.0f);
 }
 
+ds_vec3_t ds_tile_mgr_slot_scale(const ds_tile_manager_t *mgr, const ds_tile_slot_t *slot) {
+    if (mgr == nullptr || slot == nullptr) return (ds_vec3_t){1.0f, 1.0f, 1.0f};
+    ds_latlon_t tile_origin = {slot->data.header.origin_lat, slot->data.header.origin_lon};
+    ds_geo_origin_t to = ds_geo_origin_make(tile_origin);
+    float sx = (to.meters_per_deg_lon > 1.0)
+        ? (float)(mgr->world_origin.meters_per_deg_lon / to.meters_per_deg_lon)
+        : 1.0f;
+    float sz = (to.meters_per_deg_lat > 1.0)
+        ? (float)(mgr->world_origin.meters_per_deg_lat / to.meters_per_deg_lat)
+        : 1.0f;
+    return (ds_vec3_t){sx, 1.0f, sz};
+}
+
+static void world_to_slot_local(
+    const ds_tile_manager_t *mgr,
+    const ds_tile_slot_t *slot,
+    ds_vec3_t world_pos,
+    float *out_lx,
+    float *out_lz
+) {
+    ds_vec3_t off = ds_tile_mgr_slot_offset(mgr, slot);
+    ds_vec3_t sc = ds_tile_mgr_slot_scale(mgr, slot);
+    *out_lx = (world_pos.x - off.x) / (sc.x > 0.1f ? sc.x : 1.0f);
+    *out_lz = (world_pos.z - off.z) / (sc.z > 0.1f ? sc.z : 1.0f);
+}
+
+static float sample_dem_seamless(
+    const ds_tile_manager_t *mgr,
+    ds_vec3_t world_pos,
+    float fallback_y,
+    bool has_fallback,
+    float *out_dh_dx,
+    float *out_dh_dz
+) {
+    if (out_dh_dx) *out_dh_dx = 0.0f;
+    if (out_dh_dz) *out_dh_dz = 0.0f;
+    if (mgr == nullptr) return has_fallback ? fallback_y : 0.0f;
+
+    /* 1. Fast exact Slippy tile lookup (eliminates latitude-scale drift gaps at tile seams). */
+    ds_latlon_t ll = ds_local_to_geo(&mgr->world_origin, world_pos);
+    ds_tile_id_t tid = ds_geo_to_tile(ll, DS_DEFAULT_TILE_ZOOM);
+    int exact_idx = find_slot(mgr, tid);
+    if (exact_idx >= 0 && mgr->slots[exact_idx].state == DS_TILE_READY) {
+        float lx = 0.0f, lz = 0.0f;
+        world_to_slot_local(mgr, &mgr->slots[exact_idx], world_pos, &lx, &lz);
+        return ds_tile_sample_elev(&mgr->slots[exact_idx].data, lx, lz, out_dh_dx, out_dh_dz);
+    }
+
+    /* 2. Seamless fallback: clamp to the nearest loaded tile's boundary (never return 0.0f at a tile seam!). */
+    const ds_tile_slot_t *best_slot = nullptr;
+    float best_d2 = 1e30f;
+    float best_lx = 0.0f, best_lz = 0.0f;
+
+    for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
+        const ds_tile_slot_t *slot = &mgr->slots[i];
+        if (slot->state != DS_TILE_READY) continue;
+        float lx = 0.0f, lz = 0.0f;
+        world_to_slot_local(mgr, slot, world_pos, &lx, &lz);
+        float cx = ds_clampf(lx, slot->data.header.min_x, slot->data.header.max_x);
+        float cz = ds_clampf(lz, slot->data.header.min_z, slot->data.header.max_z);
+        float dx = lx - cx;
+        float dz = lz - cz;
+        float d2 = dx * dx + dz * dz;
+        if (d2 < best_d2) {
+            best_d2 = d2;
+            best_slot = slot;
+            best_lx = lx;
+            best_lz = lz;
+            if (d2 <= 1e-6f) break;
+        }
+    }
+
+    if (best_slot != nullptr) {
+        return ds_tile_sample_elev(&best_slot->data, best_lx, best_lz, out_dh_dx, out_dh_dz);
+    }
+    return has_fallback ? fallback_y : 0.0f;
+}
+
 float ds_tile_mgr_sample_ground(
     const ds_tile_manager_t *mgr,
     ds_vec3_t world_pos,
     float *out_dh_dx,
     float *out_dh_dz
 ) {
-    if (out_dh_dx) *out_dh_dx = 0.0f;
-    if (out_dh_dz) *out_dh_dz = 0.0f;
-    if (mgr == nullptr) return 0.0f;
+    return sample_dem_seamless(mgr, world_pos, world_pos.y, false, out_dh_dx, out_dh_dz);
+}
 
-    /* Find the loaded tile whose local bounds contain world_pos. */
+float ds_tile_mgr_sample_surface(
+    const ds_tile_manager_t *mgr,
+    ds_vec3_t world_pos,
+    float ref_y,
+    bool has_ref_y,
+    bool *out_on_road,
+    bool *out_on_bridge
+) {
+    if (out_on_road) *out_on_road = false;
+    if (out_on_bridge) *out_on_bridge = false;
+    if (mgr == nullptr) return has_ref_y ? ref_y : 0.0f;
+
+    ds_surface_hit_t best = {};
     for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
         const ds_tile_slot_t *slot = &mgr->slots[i];
         if (slot->state != DS_TILE_READY) continue;
-        ds_vec3_t off = ds_tile_mgr_slot_offset(mgr, slot);
-        float lx = world_pos.x - off.x;
-        float lz = world_pos.z - off.z;
-        if (lx >= slot->data.header.min_x && lx <= slot->data.header.max_x &&
-            lz >= slot->data.header.min_z && lz <= slot->data.header.max_z) {
-            return ds_tile_sample_elev(&slot->data, lx, lz, out_dh_dx, out_dh_dz);
+        float lx = 0.0f, lz = 0.0f;
+        world_to_slot_local(mgr, slot, world_pos, &lx, &lz);
+        /* Expand bounding test so roads crossing tile boundaries are tested seamlessly on both sides. */
+        if (lx < slot->data.header.min_x - 40.0f || lx > slot->data.header.max_x + 40.0f ||
+            lz < slot->data.header.min_z - 40.0f || lz > slot->data.header.max_z + 40.0f) {
+            continue;
         }
+        ds_surface_query_tile_local(&slot->data, lx, lz, ref_y, has_ref_y, &best);
     }
-    return 0.0f;
+
+    if (best.found) {
+        if (out_on_road) *out_on_road = best.on_road;
+        if (out_on_bridge) *out_on_bridge = best.on_bridge;
+        return best.y;
+    }
+
+    return sample_dem_seamless(mgr, world_pos, ref_y, has_ref_y, nullptr, nullptr);
 }
 
 bool ds_tile_mgr_has_tile_at(const ds_tile_manager_t *mgr, ds_latlon_t ll, bool *out_missing) {

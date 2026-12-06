@@ -2,6 +2,7 @@
 /* DriveSim 2: Your Streets — Physics, lights, Snap-to-Road, traffic lights & settings unit tests */
 
 #include "core/settings.h"
+#include "map/road_surface.h"
 #include "map/router.h"
 #include "map/snap_to_road.h"
 #include "map/traffic_lights.h"
@@ -338,4 +339,37 @@ void test_physics_run(void) {
     DS_CHECK(trail.count == 1U);
     ds_trail_record(&trail, (ds_latlon_t){51.2552, 9.4130}); /* ~22m: recorded */
     DS_CHECK(trail.count == 2U);
+
+    /* 10. 4-wheel contact pitch/roll, bridge-edge outlier clamp, anti-sink floor & positive roll sign. */
+    ds_chassis_sample_t cs_slope = ds_chassis_from_wheels(
+        10.26f, 10.42f, /* FL, FR (+0.16m right higher over 1.6m track => +10% right slope) */
+        10.00f, 10.16f, /* RL, RR (+0.26m front higher over 2.6m wheelbase => +10% uphill) */
+        10.21f, 2.60f, 1.60f, true, false
+    );
+    DS_CHECK_NEAR(cs_slope.ground_y, 10.21f, 0.01f);
+    DS_CHECK_NEAR(cs_slope.slope_fwd, 0.10f, 0.005f);
+    DS_CHECK_NEAR(cs_slope.slope_right, 0.10f, 0.005f);
+
+    /* Bridge-edge outlier clamp: if one wheel dips 5m off a bridge, chassis remains level on bridge! */
+    ds_chassis_sample_t cs_br = ds_chassis_from_wheels(
+        15.0f, 9.8f, /* FR dipped off bridge edge onto ground 5.2m below */
+        15.0f, 15.0f,
+        15.0f, 2.60f, 1.60f, true, true
+    );
+    DS_CHECK_NEAR(cs_br.ground_y, 15.0f, 0.01f);
+    DS_CHECK_NEAR(cs_br.slope_right, 0.0f, 0.01f);
+
+    /* Anti-sink floor + right-hand roll sign check:
+     * When right side of road is higher (slope_right > 0), Rz(+roll) lifts local +X (right wheel) UP,
+     * so roll_rad MUST be positive, and pos.y MUST NEVER lag below rising ground_y!
+     */
+    ds_vehicle_state_t anti = {};
+    ds_vehicle_state_init(&anti, (ds_vec3_t){0.0f, 10.0f, 0.0f}, 0.0f);
+    for (int i = 0; i < 40; ++i) {
+        float rising_y = 10.0f + (float)(i + 1) * 0.12f;
+        ds_vehicle_step_terrain(&anti, &def, &coast, rising_y, 0.10f, 0.10f, 0.02f);
+        DS_CHECK(anti.pos.y >= rising_y - 1e-4f);
+    }
+    DS_CHECK(anti.pitch_rad > 0.05f);
+    DS_CHECK(anti.roll_rad > 0.05f);
 }

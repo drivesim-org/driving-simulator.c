@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* DriveSim 2: Your Streets — ETS2-level 3D terrain, street, German architecture, furniture & GPU-instanced vegetation mesh builder */
+/* DriveSim 2: Your Streets — ETS2-level 3D terrain, road/bridge, German architecture, furniture & GPU-instanced vegetation mesh builder */
 
 #include "map/road_mesh.h"
 
 #ifdef __EMSCRIPTEN__
 
 #include "core/math3d.h"
+#include "map/road_surface.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +23,12 @@ typedef struct {
     size_t count;
     size_t cap;
 } ds_vbuf_t;
+
+typedef struct {
+    float min_x, max_x, min_z, max_z;
+    float half_w;
+    bool is_bridge;
+} ds_road_aabb_t;
 
 static void vb_push(ds_vbuf_t *vb, ds_vtx_t v) {
     if (vb->count >= vb->cap) {
@@ -94,6 +101,42 @@ static void vb_box(ds_vbuf_t *vb, ds_vec3_t c, float yaw, float hx, float hy, fl
     vb_quad(vb, corners[4], corners[5], corners[6], corners[7], z0, z1, z2, z3, col);
 }
 
+/* Emit a solid rectangular beam along segment (a -> b) centered at cross-section offset `lat_off`,
+ * spanning vertical band `[y_bot_off .. y_top_off]` relative to `a.y` / `b.y`, with half-width `hw_beam`.
+ */
+static void vb_beam_span(
+    ds_vbuf_t *vb,
+    ds_vec3_t a, ds_vec3_t b,
+    float rx, float rz,
+    float lat_off,
+    float hw_beam,
+    float y_bot_off,
+    float y_top_off,
+    ds_vec4_t col
+) {
+    float ol = lat_off - hw_beam;
+    float or_ = lat_off + hw_beam;
+    ds_vec3_t a_tl = {a.x + rx * ol, a.y + y_top_off, a.z + rz * ol};
+    ds_vec3_t a_tr = {a.x + rx * or_, a.y + y_top_off, a.z + rz * or_};
+    ds_vec3_t b_tr = {b.x + rx * or_, b.y + y_top_off, b.z + rz * or_};
+    ds_vec3_t b_tl = {b.x + rx * ol, b.y + y_top_off, b.z + rz * ol};
+
+    ds_vec3_t a_bl = {a.x + rx * ol, a.y + y_bot_off, a.z + rz * ol};
+    ds_vec3_t a_br = {a.x + rx * or_, a.y + y_bot_off, a.z + rz * or_};
+    ds_vec3_t b_br = {b.x + rx * or_, b.y + y_bot_off, b.z + rz * or_};
+    ds_vec3_t b_bl = {b.x + rx * ol, b.y + y_bot_off, b.z + rz * ol};
+
+    ds_vec2_t z = {0.0f, 0.0f};
+    /* Top (+Y) */
+    vb_quad(vb, a_tl, a_tr, b_tr, b_tl, z, z, z, z, col);
+    /* Bottom (-Y) */
+    vb_quad(vb, a_bl, b_bl, b_br, a_br, z, z, z, z, col);
+    /* Right outer (+R) */
+    vb_quad(vb, a_tr, a_br, b_br, b_tr, z, z, z, z, col);
+    /* Left outer (-R) */
+    vb_quad(vb, b_tl, b_bl, a_bl, a_tl, z, z, z, z, col);
+}
+
 static void upload_mesh(const ds_vbuf_t *vb, ds_gpu_mesh_t *out) {
     *out = (ds_gpu_mesh_t){};
     if (vb->count == 0) return;
@@ -120,8 +163,78 @@ static inline float dem_y(const ds_tile_data_t *tile, float x, float z) {
     return ds_tile_sample_elev(tile, x, z, nullptr, nullptr);
 }
 
-/* Build DEM 17x17 terrain heightmap mesh with smooth normals & 0..1 satellite orthophoto UVs. */
-static void emit_terrain(ds_vbuf_t *vb, const ds_tile_data_t *tile) {
+static inline float elev_or_dem(const ds_tile_data_t *tile, float x, float stored_y, float z) {
+    float d = dem_y(tile, x, z);
+    return (stored_y > d + 0.35f) ? stored_y : d;
+}
+
+/* Gently depress terrain vertices beneath ground road corridors so grass/hills NEVER poke through asphalt.
+ * Bridges and high ramps are ignored so terrain beneath overpasses remains untouched.
+ */
+static float terrain_road_depression(
+    const ds_tile_data_t *tile,
+    const ds_road_aabb_t *aabbs,
+    float vx,
+    float vz,
+    bool is_border_vtx
+) {
+    if (aabbs == nullptr || tile->road_count == 0U) return 0.0f;
+
+    const float max_dep = 0.28f;
+    const float blend_outer = is_border_vtx ? 0.90f : 4.50f;
+    const float inner_pad = is_border_vtx ? 0.45f : 1.45f;
+    float best_dep = 0.0f;
+
+    for (uint32_t ri = 0; ri < tile->road_count; ++ri) {
+        const ds_road_aabb_t *ab = &aabbs[ri];
+        if (ab->is_bridge) continue;
+        float reach = ab->half_w + blend_outer;
+        if (vx < ab->min_x - reach || vx > ab->max_x + reach ||
+            vz < ab->min_z - reach || vz > ab->max_z + reach) {
+            continue;
+        }
+        const ds_dsmt_road_t *r = &tile->roads[ri];
+        if (r->pt_count < 2U) continue;
+        float reach_sq = reach * reach;
+        for (uint32_t k = 0; k + 1U < r->pt_count; ++k) {
+            ds_dsmt_pt3_t pa = tile->road_pts[r->first_pt + k];
+            ds_dsmt_pt3_t pb = tile->road_pts[r->first_pt + k + 1U];
+            float dx = pb.x - pa.x;
+            float dz = pb.z - pa.z;
+            float l2 = dx * dx + dz * dz;
+            if (l2 < 1e-4f) continue;
+            float t = ds_clampf(((vx - pa.x) * dx + (vz - pa.z) * dz) / l2, 0.0f, 1.0f);
+            float cx = pa.x + dx * t;
+            float cz = pa.z + dz * t;
+            float d2 = (vx - cx) * (vx - cx) + (vz - cz) * (vz - cz);
+            if (d2 >= reach_sq) continue;
+
+            /* Skip elevated ramp portions (>0.65m above DEM) so terrain doesn't carve ditches under viaducts. */
+            if ((r->flags & DS_ROAD_FLAG_RAMP) != 0U) {
+                float pt_y = ds_lerpf(pa.y, pb.y, t);
+                if (pt_y > dem_y(tile, cx, cz) + 0.65f) continue;
+            }
+
+            float d = sqrtf(d2);
+            float inner = ab->half_w + inner_pad;
+            float dep = 0.0f;
+            if (d <= inner) {
+                dep = max_dep;
+            } else if (d < reach) {
+                float frac = (d - inner) / fmaxf(reach - inner, 0.1f);
+                dep = max_dep * 0.5f * (1.0f + cosf(frac * DS_PI_F));
+            }
+            if (dep > best_dep) {
+                best_dep = dep;
+                if (best_dep >= max_dep - 1e-4f) return max_dep;
+            }
+        }
+    }
+    return best_dep;
+}
+
+/* Build fine 49x49 road-conforming DEM terrain heightmap mesh with smooth normals & 0..1 satellite UVs. */
+static void emit_terrain(ds_vbuf_t *vb, const ds_tile_data_t *tile, const ds_road_aabb_t *road_aabbs) {
     float min_x = tile->header.min_x;
     float max_x = tile->header.max_x;
     float min_z = tile->header.min_z;
@@ -131,12 +244,36 @@ static void emit_terrain(ds_vbuf_t *vb, const ds_tile_data_t *tile) {
         min_z = -390.0f; max_z = 390.0f;
     }
 
-    uint32_t gw = (tile->dem_w >= 2U && tile->dem_heights != nullptr) ? tile->dem_w : 9U;
-    uint32_t gh = (tile->dem_h >= 2U && tile->dem_heights != nullptr) ? tile->dem_h : 9U;
+    const uint32_t gw = (tile->dem_w >= 2U && tile->dem_heights != nullptr) ? 49U : 17U;
+    const uint32_t gh = (tile->dem_h >= 2U && tile->dem_heights != nullptr) ? 49U : 17U;
     float dx = (max_x - min_x) / (float)(gw - 1U);
     float dz = (max_z - min_z) / (float)(gh - 1U);
-    ds_vec4_t white = {1.0f, 1.0f, 1.0f, 1.0f};
 
+    size_t vcnt = (size_t)gw * (size_t)gh;
+    float *ys = malloc(vcnt * sizeof(float));
+    ds_vec3_t *ns = malloc(vcnt * sizeof(ds_vec3_t));
+    if (ys == nullptr || ns == nullptr) {
+        free(ys);
+        free(ns);
+        return;
+    }
+
+    for (uint32_t iz = 0; iz < gh; ++iz) {
+        float z = min_z + (float)iz * dz;
+        bool bz = (iz == 0U || iz + 1U == gh);
+        for (uint32_t ix = 0; ix < gw; ++ix) {
+            float x = min_x + (float)ix * dx;
+            bool is_border = bz || (ix == 0U || ix + 1U == gw);
+            float hx = 0.0f, hz = 0.0f;
+            float base_y = ds_tile_sample_elev(tile, x, z, &hx, &hz);
+            float dep = terrain_road_depression(tile, road_aabbs, x, z, is_border);
+            size_t idx = (size_t)iz * gw + ix;
+            ys[idx] = base_y - dep;
+            ns[idx] = ds_vec3_norm((ds_vec3_t){-hx, 1.0f, -hz});
+        }
+    }
+
+    ds_vec4_t white = {1.0f, 1.0f, 1.0f, 1.0f};
     for (uint32_t iz = 0; iz + 1U < gh; ++iz) {
         float v0 = (float)iz / (float)(gh - 1U);
         float v1 = (float)(iz + 1U) / (float)(gh - 1U);
@@ -149,42 +286,22 @@ static void emit_terrain(ds_vbuf_t *vb, const ds_tile_data_t *tile) {
             float x0 = min_x + (float)ix * dx;
             float x1 = min_x + (float)(ix + 1U) * dx;
 
-            float hx0, hz0, hx1, hz1, hx2, hz2, hx3, hz3;
-            float y00 = ds_tile_sample_elev(tile, x0, z0, &hx0, &hz0);
-            float y10 = ds_tile_sample_elev(tile, x1, z0, &hx1, &hz1);
-            float y11 = ds_tile_sample_elev(tile, x1, z1, &hx2, &hz2);
-            float y01 = ds_tile_sample_elev(tile, x0, z1, &hx3, &hz3);
+            size_t i00 = (size_t)iz * gw + ix;
+            size_t i10 = i00 + 1U;
+            size_t i01 = i00 + gw;
+            size_t i11 = i01 + 1U;
 
-            ds_vec3_t n00 = ds_vec3_norm((ds_vec3_t){-hx0, 1.0f, -hz0});
-            ds_vec3_t n10 = ds_vec3_norm((ds_vec3_t){-hx1, 1.0f, -hz1});
-            ds_vec3_t n11 = ds_vec3_norm((ds_vec3_t){-hx2, 1.0f, -hz2});
-            ds_vec3_t n01 = ds_vec3_norm((ds_vec3_t){-hx3, 1.0f, -hz3});
-
-            /* Counter-clockwise upward-facing (+Y) quads in X/Z (+Z South): (00, 01, 11) and (00, 11, 10). */
-            ds_vtx_t a = {x0, y00, z0, n00.x, n00.y, n00.z, u0, v0, white.x, white.y, white.z, 1.0f};
-            ds_vtx_t b = {x0, y01, z1, n01.x, n01.y, n01.z, u0, v1, white.x, white.y, white.z, 1.0f};
-            ds_vtx_t c = {x1, y11, z1, n11.x, n11.y, n11.z, u1, v1, white.x, white.y, white.z, 1.0f};
-            ds_vtx_t d = {x1, y10, z0, n10.x, n10.y, n10.z, u1, v0, white.x, white.y, white.z, 1.0f};
+            ds_vtx_t a = {x0, ys[i00], z0, ns[i00].x, ns[i00].y, ns[i00].z, u0, v0, white.x, white.y, white.z, 1.0f};
+            ds_vtx_t b = {x0, ys[i01], z1, ns[i01].x, ns[i01].y, ns[i01].z, u0, v1, white.x, white.y, white.z, 1.0f};
+            ds_vtx_t c = {x1, ys[i11], z1, ns[i11].x, ns[i11].y, ns[i11].z, u1, v1, white.x, white.y, white.z, 1.0f};
+            ds_vtx_t d = {x1, ys[i10], z0, ns[i10].x, ns[i10].y, ns[i10].z, u1, v0, white.x, white.y, white.z, 1.0f};
             vb_push(vb, a); vb_push(vb, b); vb_push(vb, c);
             vb_push(vb, a); vb_push(vb, c); vb_push(vb, d);
         }
     }
-}
 
-/* Layer road elevation subtly above DEM by road importance so intersections & hills never Z-fight. */
-static float road_layer_y(ds_road_class_t rc) {
-    switch (rc) {
-        case DS_ROAD_MOTORWAY: return 0.165f;
-        case DS_ROAD_TRUNK: return 0.155f;
-        case DS_ROAD_PRIMARY: return 0.145f;
-        case DS_ROAD_SECONDARY: return 0.135f;
-        case DS_ROAD_TERTIARY: return 0.125f;
-        case DS_ROAD_RESIDENTIAL: return 0.115f;
-        case DS_ROAD_UNCLASSIFIED: return 0.110f;
-        case DS_ROAD_LIVING_STREET: return 0.105f;
-        case DS_ROAD_SERVICE: return 0.095f;
-        default: return 0.085f;
-    }
+    free(ys);
+    free(ns);
 }
 
 static ds_vec4_t road_surface_color(ds_road_class_t rc, ds_surface_t surf) {
@@ -200,13 +317,18 @@ static ds_vec4_t road_surface_color(ds_road_class_t rc, ds_surface_t surf) {
     return (ds_vec4_t){0.26f, 0.27f, 0.29f, 1.0f};
 }
 
-static void emit_ribbon_draped(
+/* Unified road/bridge ribbon emitter using the EXACT same ds_road_surface_eval() formula as physics. */
+static void emit_road_ribbon(
     ds_vbuf_t *vb,
     const ds_tile_data_t *tile,
+    const ds_dsmt_road_t *road,
+    ds_dsmt_pt3_t pa,
+    ds_dsmt_pt3_t pb,
+    float t0, float t1,
     ds_vec3_t a, ds_vec3_t b,
     float rx, float rz,
     float off_l, float off_r,
-    float y_off,
+    float extra_y,
     float v0, float v1,
     ds_vec4_t col
 ) {
@@ -214,25 +336,139 @@ static void emit_ribbon_draped(
     float x1 = a.x + rx * off_r, z1 = a.z + rz * off_r;
     float x2 = b.x + rx * off_r, z2 = b.z + rz * off_r;
     float x3 = b.x + rx * off_l, z3 = b.z + rz * off_l;
-    ds_vec3_t p0 = {x0, dem_y(tile, x0, z0) + y_off, z0};
-    ds_vec3_t p1 = {x1, dem_y(tile, x1, z1) + y_off, z1};
-    ds_vec3_t p2 = {x2, dem_y(tile, x2, z2) + y_off, z2};
-    ds_vec3_t p3 = {x3, dem_y(tile, x3, z3) + y_off, z3};
+
+    ds_vec3_t p0 = {x0, ds_road_surface_eval(tile, road, pa, pb, t0, x0, z0) + extra_y, z0};
+    ds_vec3_t p1 = {x1, ds_road_surface_eval(tile, road, pa, pb, t0, x1, z1) + extra_y, z1};
+    ds_vec3_t p2 = {x2, ds_road_surface_eval(tile, road, pa, pb, t1, x2, z2) + extra_y, z2};
+    ds_vec3_t p3 = {x3, ds_road_surface_eval(tile, road, pa, pb, t1, x3, z3) + extra_y, z3};
     vb_quad(vb, p0, p1, p2, p3, (ds_vec2_t){0.0f, v0}, (ds_vec2_t){1.0f, v0}, (ds_vec2_t){1.0f, v1}, (ds_vec2_t){0.0f, v1}, col);
+}
+
+/* Sloped verge apron along rural/non-curbed ground road edges so depressed terrain never shows a gap. */
+static void emit_road_verge_skirt(
+    ds_vbuf_t *vb,
+    const ds_tile_data_t *tile,
+    const ds_dsmt_road_t *road,
+    ds_dsmt_pt3_t pa, ds_dsmt_pt3_t pb,
+    float t0, float t1,
+    ds_vec3_t a, ds_vec3_t b,
+    float rx, float rz,
+    float hw,
+    float side_sign,
+    float extra_out,
+    ds_vec4_t col
+) {
+    float e_in = side_sign * hw;
+    float e_out = side_sign * (hw + extra_out);
+
+    float ax_i = a.x + rx * e_in, az_i = a.z + rz * e_in;
+    float bx_i = b.x + rx * e_in, bz_i = b.z + rz * e_in;
+    float ax_o = a.x + rx * e_out, az_o = a.z + rz * e_out;
+    float bx_o = b.x + rx * e_out, bz_o = b.z + rz * e_out;
+
+    float ya_i = ds_road_surface_eval(tile, road, pa, pb, t0, ax_i, az_i) - 0.005f;
+    float yb_i = ds_road_surface_eval(tile, road, pa, pb, t1, bx_i, bz_i) - 0.005f;
+    float ya_o = dem_y(tile, ax_o, az_o) - 0.36f;
+    float yb_o = dem_y(tile, bx_o, bz_o) - 0.36f;
+    if (ya_o > ya_i - 0.08f) ya_o = ya_i - 0.08f;
+    if (yb_o > yb_i - 0.08f) yb_o = yb_i - 0.08f;
+
+    ds_vec3_t p_ai = {ax_i, ya_i, az_i};
+    ds_vec3_t p_bi = {bx_i, yb_i, bz_i};
+    ds_vec3_t p_bo = {bx_o, yb_o, bz_o};
+    ds_vec3_t p_ao = {ax_o, ya_o, az_o};
+    ds_vec2_t z = {0.0f, 0.0f};
+    if (side_sign > 0.0f) {
+        vb_quad(vb, p_ai, p_ao, p_bo, p_bi, z, z, z, z, col);
+    } else {
+        vb_quad(vb, p_ao, p_ai, p_bi, p_bo, z, z, z, z, col);
+    }
+}
+
+static bool point_hits_other_road(
+    const ds_tile_data_t *tile,
+    const ds_road_aabb_t *aabbs,
+    uint32_t self_ri,
+    float px,
+    float pz,
+    float ref_y,
+    bool same_level_only
+) {
+    for (uint32_t rj = 0; rj < tile->road_count; ++rj) {
+        if (rj == self_ri) continue;
+        const ds_dsmt_road_t *o = &tile->roads[rj];
+        if (o->pt_count < 2U || o->road_class == DS_ROAD_PEDESTRIAN) continue;
+        const ds_road_aabb_t *ab = &aabbs[rj];
+        float pad = ab->half_w + 1.15f;
+        if (px < ab->min_x - pad || px > ab->max_x + pad || pz < ab->min_z - pad || pz > ab->max_z + pad) {
+            continue;
+        }
+        float thresh_sq = pad * pad;
+        for (uint32_t k = 0; k + 1U < o->pt_count; ++k) {
+            ds_dsmt_pt3_t qa = tile->road_pts[o->first_pt + k];
+            ds_dsmt_pt3_t qb = tile->road_pts[o->first_pt + k + 1U];
+            float dx = qb.x - qa.x;
+            float dz = qb.z - qa.z;
+            float l2 = dx * dx + dz * dz;
+            float t = l2 > 1e-4f ? ds_clampf(((px - qa.x) * dx + (pz - qa.z) * dz) / l2, 0.0f, 1.0f) : 0.0f;
+            float cx = qa.x + dx * t;
+            float cz = qa.z + dz * t;
+            float d2 = (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
+            if (d2 < thresh_sq) {
+                float oy = ds_road_surface_eval(tile, o, qa, qb, t, px, pz);
+                if (same_level_only) {
+                    if (fabsf(oy - ref_y) < 1.85f) return true;
+                } else {
+                    /* Used for bridge pier clearance: avoid lower roads passing beneath the deck. */
+                    if (oy < ref_y - 1.20f) return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+static bool sidewalk_span_clear(
+    const ds_tile_data_t *tile,
+    const ds_road_aabb_t *aabbs,
+    uint32_t self_ri,
+    ds_vec3_t ca,
+    ds_vec3_t cb,
+    float rx,
+    float rz,
+    float side_sign,
+    float hw,
+    float ref_y
+) {
+    if (aabbs == nullptr) return true;
+    const float ts[3] = {0.0f, 0.5f, 1.0f};
+    const float offs[2] = {hw + 0.15f, hw + 1.45f};
+    for (int i = 0; i < 3; ++i) {
+        float px = ca.x + (cb.x - ca.x) * ts[i];
+        float pz = ca.z + (cb.z - ca.z) * ts[i];
+        for (int j = 0; j < 2; ++j) {
+            float sx = px + rx * (side_sign * offs[j]);
+            float sz = pz + rz * (side_sign * offs[j]);
+            if (point_hits_other_road(tile, aabbs, self_ri, sx, sz, ref_y, true)) return false;
+        }
+    }
+    return true;
 }
 
 static void emit_curb_and_sidewalk(
     ds_vbuf_t *vb,
     const ds_tile_data_t *tile,
+    const ds_dsmt_road_t *road,
+    ds_dsmt_pt3_t pa, ds_dsmt_pt3_t pb,
+    float t0, float t1,
     ds_vec3_t a, ds_vec3_t b,
     float rx, float rz,
     float edge_off,
     float side_sign,
-    float road_y,
     bool has_curb,
     bool has_sidewalk
 ) {
-    float curb_h = road_y + 0.13f;
+    float curb_extra = 0.13f;
     float curb_w = 0.18f;
     float walk_w = 1.50f;
     ds_vec4_t curb_col = {0.68f, 0.68f, 0.66f, 1.0f};
@@ -245,30 +481,43 @@ static void emit_curb_and_sidewalk(
         float c1 = edge_off + side_sign * curb_w;
         float ax = a.x + rx * c0, az = a.z + rz * c0;
         float bx = b.x + rx * c0, bz = b.z + rz * c0;
-        float ya = dem_y(tile, ax, az);
-        float yb = dem_y(tile, bx, bz);
-        ds_vec3_t f0 = {ax, ya + road_y, az};
-        ds_vec3_t f1 = {bx, yb + road_y, bz};
-        ds_vec3_t f2 = {bx, yb + curb_h, bz};
-        ds_vec3_t f3 = {ax, ya + curb_h, az};
+        float ya = ds_road_surface_eval(tile, road, pa, pb, t0, ax, az);
+        float yb = ds_road_surface_eval(tile, road, pa, pb, t1, bx, bz);
+        ds_vec3_t f0 = {ax, ya, az};
+        ds_vec3_t f1 = {bx, yb, bz};
+        ds_vec3_t f2 = {bx, yb + curb_extra, bz};
+        ds_vec3_t f3 = {ax, ya + curb_extra, az};
         if (side_sign > 0.0f) {
             vb_quad(vb, f1, f0, f3, f2, z, z, z, z, curb_face);
-            emit_ribbon_draped(vb, tile, a, b, rx, rz, c0, c1, curb_h, 0, 1, curb_col);
+            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, c0, c1, curb_extra, 0, 1, curb_col);
         } else {
             vb_quad(vb, f0, f1, f2, f3, z, z, z, z, curb_face);
-            emit_ribbon_draped(vb, tile, a, b, rx, rz, c1, c0, curb_h, 0, 1, curb_col);
+            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, c1, c0, curb_extra, 0, 1, curb_col);
         }
     }
 
     if (has_sidewalk) {
         float s0 = edge_off + side_sign * (has_curb ? curb_w : 0.0f);
         float s1 = s0 + side_sign * walk_w;
-        float sy = has_curb ? curb_h - 0.005f : road_y + 0.02f;
+        float sy = has_curb ? curb_extra - 0.005f : 0.02f;
         if (side_sign > 0.0f) {
-            emit_ribbon_draped(vb, tile, a, b, rx, rz, s0, s1, sy, 0, 1, walk_col);
+            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, s0, s1, sy, 0, 1, walk_col);
         } else {
-            emit_ribbon_draped(vb, tile, a, b, rx, rz, s1, s0, sy, 0, 1, walk_col);
+            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, s1, s0, sy, 0, 1, walk_col);
         }
+        /* Subtle outer sidewalk skirt down into terrain so depressed roadbeds never show a crack. */
+        float ax_o = a.x + rx * s1, az_o = a.z + rz * s1;
+        float bx_o = b.x + rx * s1, bz_o = b.z + rz * s1;
+        float ya_top = ds_road_surface_eval(tile, road, pa, pb, t0, ax_o, az_o) + sy;
+        float yb_top = ds_road_surface_eval(tile, road, pa, pb, t1, bx_o, bz_o) + sy;
+        float ya_bot = dem_y(tile, ax_o, az_o) - 0.35f;
+        float yb_bot = dem_y(tile, bx_o, bz_o) - 0.35f;
+        ds_vec3_t t_a = {ax_o, ya_top, az_o};
+        ds_vec3_t t_b = {bx_o, yb_top, bz_o};
+        ds_vec3_t b_a = {ax_o, ya_bot, az_o};
+        ds_vec3_t b_b = {bx_o, yb_bot, bz_o};
+        if (side_sign > 0.0f) vb_quad(vb, t_a, b_a, b_b, t_b, z, z, z, z, curb_face);
+        else vb_quad(vb, t_b, b_b, b_a, t_a, z, z, z, z, curb_face);
     }
 }
 
@@ -276,22 +525,22 @@ static void emit_curb_and_sidewalk(
 static void emit_curb_round_cap(
     ds_vbuf_t *vb,
     const ds_tile_data_t *tile,
+    const ds_dsmt_road_t *road,
+    ds_dsmt_pt3_t pa, ds_dsmt_pt3_t pb,
+    float t,
     ds_vec3_t edge_pt,
-    float ux, float uz, /* outward tangent along road into junction */
+    float ux, float uz,
     float rx, float rz,
-    float side_sign,
-    float road_y
+    float side_sign
 ) {
-    float r_in = 0.0f;
     float r_out = 0.42f;
-    float curb_h = road_y + 0.13f;
-    float base_y = dem_y(tile, edge_pt.x, edge_pt.z);
+    float base_y = ds_road_surface_eval(tile, road, pa, pb, t, edge_pt.x, edge_pt.z) + 0.13f;
     ds_vec4_t curb_col = {0.68f, 0.68f, 0.66f, 1.0f};
     ds_vec2_t z = {0, 0};
 
     float ox = rx * side_sign;
     float oz = rz * side_sign;
-    ds_vec3_t center = {edge_pt.x + ox * r_out, base_y + curb_h, edge_pt.z + oz * r_out};
+    ds_vec3_t center = {edge_pt.x + ox * r_out, base_y, edge_pt.z + oz * r_out};
 
     const int segs = 4;
     for (int i = 0; i < segs; ++i) {
@@ -303,9 +552,194 @@ static void emit_curb_round_cap(
         float dz1 = -oz * cosf(a1) + uz * sinf(a1);
         ds_vec3_t p0 = {center.x + dx0 * r_out, center.y, center.z + dz0 * r_out};
         ds_vec3_t p1 = {center.x + dx1 * r_out, center.y, center.z + dz1 * r_out};
-        (void)r_in;
         if (side_sign > 0.0f) vb_tri(vb, center, p1, p0, z, z, z, curb_col);
         else vb_tri(vb, center, p0, p1, z, z, z, curb_col);
+    }
+}
+
+/* 3D Concrete Bridge Structure: thick structural slab, soffit underside, coping ledges,
+ * concrete parapets, dual steel railings with posts, and smart underpass-aware piers.
+ */
+static void emit_bridge_structure(
+    ds_vbuf_t *solid,
+    const ds_tile_data_t *tile,
+    const ds_road_aabb_t *aabbs,
+    uint32_t self_ri,
+    const ds_dsmt_road_t *road,
+    ds_dsmt_pt3_t pa, ds_dsmt_pt3_t pb,
+    float t0, float t1,
+    ds_vec3_t sa, ds_vec3_t sb,
+    float rx, float rz,
+    float hw,
+    float dist_a, float dist_b
+) {
+    float ya = ds_road_surface_eval(tile, road, pa, pb, t0, sa.x, sa.z);
+    float yb = ds_road_surface_eval(tile, road, pa, pb, t1, sb.x, sb.z);
+    ds_vec3_t a3 = {sa.x, ya, sa.z};
+    ds_vec3_t b3 = {sb.x, yb, sb.z};
+
+    const float slab_h = 0.72f;
+    const float coping_w = 0.52f;
+    const float bw = hw + coping_w;
+    const float coping_h = 0.14f;
+
+    ds_vec4_t concrete = {0.73f, 0.74f, 0.73f, 1.0f};
+    ds_vec4_t fascia = {0.62f, 0.63f, 0.62f, 1.0f};
+    ds_vec4_t soffit = {0.48f, 0.50f, 0.52f, 1.0f};
+    ds_vec4_t parapet = {0.79f, 0.80f, 0.78f, 1.0f};
+    ds_vec4_t steel = {0.52f, 0.56f, 0.61f, 1.0f};
+    ds_vec2_t z = {0.0f, 0.0f};
+
+    /* 1. Left & right raised concrete coping curbs along the bridge deck. */
+    vb_beam_span(solid, a3, b3, rx, rz, -(hw + coping_w * 0.5f), coping_w * 0.5f, -0.02f, coping_h, concrete);
+    vb_beam_span(solid, a3, b3, rx, rz, +(hw + coping_w * 0.5f), coping_w * 0.5f, -0.02f, coping_h, concrete);
+
+    /* 2. Concrete side fascia girders & bottom soffit underside (visible from underpasses!). */
+    ds_vec3_t a_tl = {sa.x - rx * bw, ya + coping_h, sa.z - rz * bw};
+    ds_vec3_t a_tr = {sa.x + rx * bw, ya + coping_h, sa.z + rz * bw};
+    ds_vec3_t b_tr = {sb.x + rx * bw, yb + coping_h, sb.z + rz * bw};
+    ds_vec3_t b_tl = {sb.x - rx * bw, yb + coping_h, sb.z - rz * bw};
+
+    ds_vec3_t a_bl = {sa.x - rx * bw, ya - slab_h, sa.z - rz * bw};
+    ds_vec3_t a_br = {sa.x + rx * bw, ya - slab_h, sa.z + rz * bw};
+    ds_vec3_t b_br = {sb.x + rx * bw, yb - slab_h, sb.z + rz * bw};
+    ds_vec3_t b_bl = {sb.x - rx * bw, yb - slab_h, sb.z - rz * bw};
+
+    /* Right & left fascia walls + bottom soffit */
+    vb_quad(solid, a_tr, a_br, b_br, b_tr, z, z, z, z, fascia);
+    vb_quad(solid, b_tl, b_bl, a_bl, a_tl, z, z, z, z, fascia);
+    vb_quad(solid, a_bl, b_bl, b_br, a_br, z, z, z, z, soffit);
+
+    /* 3. Bridge safety parapets & dual galvanized steel railings on both sides. */
+    for (int side = -1; side <= 1; side += 2) {
+        float sgn = (float)side;
+        float rail_off = sgn * (bw - 0.12f);
+        /* Low concrete Jersey/curb parapet wall */
+        vb_beam_span(solid, a3, b3, rx, rz, rail_off, 0.09f, coping_h, coping_h + 0.34f, parapet);
+        /* Lower & upper galvanized steel guard rails */
+        vb_beam_span(solid, a3, b3, rx, rz, rail_off, 0.045f, coping_h + 0.64f, coping_h + 0.72f, steel);
+        vb_beam_span(solid, a3, b3, rx, rz, rail_off, 0.055f, coping_h + 0.96f, coping_h + 1.05f, steel);
+
+        /* Vertical steel stanchion posts every ~3.0m along the bridge railing. */
+        float seg_l = hypotf(sb.x - sa.x, sb.z - sa.z);
+        int posts = (int)floorf(dist_b / 3.0f) - (int)floorf(dist_a / 3.0f);
+        if (posts > 0 && seg_l > 0.2f) {
+            float first_d = ceilf(dist_a / 3.0f) * 3.0f;
+            for (float pd = first_d; pd < dist_b; pd += 3.0f) {
+                float u = ds_clampf((pd - dist_a) / fmaxf(dist_b - dist_a, 0.01f), 0.0f, 1.0f);
+                float px = ds_lerpf(sa.x, sb.x, u) + rx * rail_off;
+                float pz = ds_lerpf(sa.z, sb.z, u) + rz * rail_off;
+                float py = ds_lerpf(ya, yb, u) + coping_h;
+                vb_box(solid, (ds_vec3_t){px, py + 0.52f, pz}, 0.0f, 0.055f, 0.52f, 0.055f, steel);
+            }
+        }
+    }
+
+    /* 4. Concrete bridge piers & cross-head cap beam every ~22m (automatically avoiding underpass roads!). */
+    const float pier_step = 22.0f;
+    if (floorf(dist_b / pier_step) > floorf(dist_a / pier_step)) {
+        float pd = ceilf(dist_a / pier_step) * pier_step;
+        float u = ds_clampf((pd - dist_a) / fmaxf(dist_b - dist_a, 0.01f), 0.0f, 1.0f);
+        float cx = ds_lerpf(sa.x, sb.x, u);
+        float cz = ds_lerpf(sa.z, sb.z, u);
+        float cy = ds_lerpf(ya, yb, u);
+        float dem_c = dem_y(tile, cx, cz);
+        float clear = cy - dem_c;
+        if (clear >= 2.2f) {
+            float cap_top = cy - slab_h;
+            float cap_bot = cap_top - 0.65f;
+            float col_off = fmaxf(hw * 0.62f, 1.4f);
+
+            float lx = cx - rx * col_off, lz = cz - rz * col_off;
+            float rx_p = cx + rx * col_off, rz_p = cz + rz * col_off;
+            bool hit_l = point_hits_other_road(tile, aabbs, self_ri, lx, lz, cy, false);
+            bool hit_r = point_hits_other_road(tile, aabbs, self_ri, rx_p, rz_p, cy, false);
+
+            /* If interior column hits a lower underpass road, widen pier outside carriageway or skip. */
+            if (hit_l || hit_r) {
+                col_off = hw + 2.2f;
+                lx = cx - rx * col_off; lz = cz - rz * col_off;
+                rx_p = cx + rx * col_off; rz_p = cz + rz * col_off;
+                hit_l = point_hits_other_road(tile, aabbs, self_ri, lx, lz, cy, false);
+                hit_r = point_hits_other_road(tile, aabbs, self_ri, rx_p, rz_p, cy, false);
+            }
+
+            if (!hit_l && !hit_r) {
+                float dem_l = dem_y(tile, lx, lz) - 2.0f;
+                float dem_r = dem_y(tile, rx_p, rz_p) - 2.0f;
+                float hl = fmaxf(0.5f, (cap_top - dem_l) * 0.5f);
+                float hr = fmaxf(0.5f, (cap_top - dem_r) * 0.5f);
+                vb_box(solid, (ds_vec3_t){lx, dem_l + hl, lz}, 0.0f, 0.52f, hl, 0.52f, fascia);
+                vb_box(solid, (ds_vec3_t){rx_p, dem_r + hr, rz_p}, 0.0f, 0.52f, hr, 0.52f, fascia);
+
+                /* Concrete pier cross-head cap beam tying both columns directly beneath the soffit. */
+                float ux_s = sb.x - sa.x, uz_s = sb.z - sa.z;
+                float sl = hypotf(ux_s, uz_s);
+                if (sl > 0.05f) {
+                    float yaw_beam = -atan2f(ux_s, -uz_s);
+                    vb_box(
+                        solid,
+                        (ds_vec3_t){cx, 0.5f * (cap_top + cap_bot), cz},
+                        yaw_beam,
+                        col_off + 0.55f,
+                        0.34f,
+                        0.55f,
+                        concrete
+                    );
+                }
+            }
+        }
+    }
+}
+
+/* Solid sloped embankment / abutment wing walls supporting bridge approach ramps. */
+static void emit_ramp_embankment(
+    ds_vbuf_t *solid,
+    const ds_tile_data_t *tile,
+    const ds_dsmt_road_t *road,
+    ds_dsmt_pt3_t pa, ds_dsmt_pt3_t pb,
+    float t0, float t1,
+    ds_vec3_t sa, ds_vec3_t sb,
+    float rx, float rz,
+    float hw
+) {
+    ds_vec4_t wall_col = {0.60f, 0.61f, 0.58f, 1.0f};
+    ds_vec4_t rail_col = {0.56f, 0.59f, 0.63f, 1.0f};
+    ds_vec2_t z = {0.0f, 0.0f};
+
+    float ya = ds_road_surface_eval(tile, road, pa, pb, t0, sa.x, sa.z);
+    float yb = ds_road_surface_eval(tile, road, pa, pb, t1, sb.x, sb.z);
+    float ca = fmaxf(0.0f, ya - dem_y(tile, sa.x, sa.z));
+    float cb = fmaxf(0.0f, yb - dem_y(tile, sb.x, sb.z));
+    ds_vec3_t a3 = {sa.x, ya, sa.z};
+    ds_vec3_t b3 = {sb.x, yb, sb.z};
+
+    for (int side = -1; side <= 1; side += 2) {
+        float sgn = (float)side;
+        float top_off = sgn * (hw + 0.25f);
+        float foot_a = sgn * (hw + 0.35f + ca * 0.95f);
+        float foot_b = sgn * (hw + 0.35f + cb * 0.95f);
+
+        float ax_t = sa.x + rx * top_off, az_t = sa.z + rz * top_off;
+        float bx_t = sb.x + rx * top_off, bz_t = sb.z + rz * top_off;
+        float ax_f = sa.x + rx * foot_a, az_f = sa.z + rz * foot_a;
+        float bx_f = sb.x + rx * foot_b, bz_f = sb.z + rz * foot_b;
+
+        float ya_f = dem_y(tile, ax_f, az_f) - 0.55f;
+        float yb_f = dem_y(tile, bx_f, bz_f) - 0.55f;
+
+        ds_vec3_t pt_a = {ax_t, ya, az_t};
+        ds_vec3_t pt_b = {bx_t, yb, bz_t};
+        ds_vec3_t pf_a = {ax_f, ya_f, az_f};
+        ds_vec3_t pf_b = {bx_f, yb_f, bz_f};
+
+        if (sgn > 0.0f) vb_quad(solid, pt_a, pf_a, pf_b, pt_b, z, z, z, z, wall_col);
+        else vb_quad(solid, pt_b, pf_b, pf_a, pt_a, z, z, z, z, wall_col);
+
+        /* Approach guardrail once ramp rises above 0.6m. */
+        if (0.5f * (ca + cb) > 0.60f) {
+            vb_beam_span(solid, a3, b3, rx, rz, sgn * (hw + 0.16f), 0.05f, 0.52f, 0.72f, rail_col);
+        }
     }
 }
 
@@ -313,22 +747,24 @@ static void emit_curb_round_cap(
 static void emit_lane_arrow(
     ds_vbuf_t *vb,
     const ds_tile_data_t *tile,
+    const ds_dsmt_road_t *road,
+    ds_dsmt_pt3_t pa, ds_dsmt_pt3_t pb,
+    float t,
     float cx, float cz,
-    float ux, float uz, /* direction of arrow travel */
-    float y_off,
+    float ux, float uz,
+    float extra_y,
     ds_vec4_t col
 ) {
     float rx = -uz;
     float rz = ux;
-    float y = dem_y(tile, cx, cz) + y_off;
+    float y = ds_road_surface_eval(tile, road, pa, pb, t, cx, cz) + extra_y;
     ds_vec2_t z = {0, 0};
-    /* Shaft: 2.2m long, 0.24m wide */
     ds_vec3_t s0 = {cx - ux * 1.4f - rx * 0.12f, y, cz - uz * 1.4f - rz * 0.12f};
     ds_vec3_t s1 = {cx - ux * 1.4f + rx * 0.12f, y, cz - uz * 1.4f + rz * 0.12f};
     ds_vec3_t s2 = {cx + ux * 0.6f + rx * 0.12f, y, cz + uz * 0.6f + rz * 0.12f};
     ds_vec3_t s3 = {cx + ux * 0.6f - rx * 0.12f, y, cz + uz * 0.6f - rz * 0.12f};
     vb_quad(vb, s0, s1, s2, s3, z, z, z, z, col);
-    /* Pointed arrowhead triangle */
+
     ds_vec3_t h0 = {cx + ux * 0.45f - rx * 0.44f, y, cz + uz * 0.45f - rz * 0.44f};
     ds_vec3_t h1 = {cx + ux * 0.45f + rx * 0.44f, y, cz + uz * 0.45f + rz * 0.44f};
     ds_vec3_t h2 = {cx + ux * 1.65f, y, cz + uz * 1.65f};
@@ -359,7 +795,6 @@ static void emit_building(
     float cr = (float)((b->color_rgb >> 16) & 0xFFU) / 255.0f;
     float cg = (float)((b->color_rgb >> 8) & 0xFFU) / 255.0f;
     float cb = (float)(b->color_rgb & 0xFFU) / 255.0f;
-    /* Warm bright German plaster tint so facade_de.png windows pop crisply */
     ds_vec4_t wall_col = {
         ds_clampf(cr * 1.06f, 0.55f, 1.0f),
         ds_clampf(cg * 1.06f, 0.55f, 1.0f),
@@ -367,7 +802,6 @@ static void emit_building(
         1.0f,
     };
 
-    /* Compute footprint centroid and terrain elevation range so houses sit solidly into slopes! */
     float cx = 0.0f, cz = 0.0f;
     float min_ground = 1e9f, max_ground = -1e9f;
     for (uint32_t i = 0; i < b->pt_count; ++i) {
@@ -380,11 +814,10 @@ static void emit_building(
     cx /= (float)b->pt_count;
     cz /= (float)b->pt_count;
 
-    float y0 = min_ground - 2.0f; /* Foundation skirt prevents floating on steep Kassel hills */
+    float y0 = min_ground - 2.0f;
     float eave_y = max_ground + b->height_m;
     float wall_h = eave_y - y0;
 
-    /* 1. Textured exterior walls (facade_de.png repeats every 4.2m horizontally & 3.1m vertically). */
     for (uint32_t i = 0; i < b->pt_count; ++i) {
         uint32_t j = (i + 1U) % b->pt_count;
         float elen = hypotf(pts[j].x - pts[i].x, pts[j].z - pts[i].z);
@@ -404,25 +837,22 @@ static void emit_building(
         );
     }
 
-    /* Authentic German terracotta clay vs dark anthracite slate roof palette. */
     uint32_t h_hash = (uint32_t)(fabsf(cx * 31.7f + cz * 17.3f));
     ds_vec4_t roof_col;
     if (b->roof_shape == DS_ROOF_FLAT) {
         roof_col = (ds_vec4_t){0.46f, 0.48f, 0.51f, 1.0f};
     } else if ((h_hash % 5U) == 0U) {
-        roof_col = (ds_vec4_t){0.26f, 0.28f, 0.32f, 1.0f}; /* Anthracite slate tiles */
+        roof_col = (ds_vec4_t){0.26f, 0.28f, 0.32f, 1.0f};
     } else if ((h_hash % 3U) == 0U) {
-        roof_col = (ds_vec4_t){0.58f, 0.30f, 0.22f, 1.0f}; /* Deep clay brick red */
+        roof_col = (ds_vec4_t){0.58f, 0.30f, 0.22f, 1.0f};
     } else {
-        roof_col = (ds_vec4_t){0.69f, 0.36f, 0.24f, 1.0f}; /* Classic Hessian terracotta */
+        roof_col = (ds_vec4_t){0.69f, 0.36f, 0.24f, 1.0f};
     }
 
-    /* 2. Pitched German Satteldach (gabled) for 4-corner residential buildings! */
     if ((b->roof_shape == DS_ROOF_GABLED || (b->roof_shape == DS_ROOF_HIPPED && b->pt_count == 4U && b->height_m <= 12.0f)) &&
         b->pt_count == 4U) {
         float l0 = hypotf(pts[1].x - pts[0].x, pts[1].z - pts[0].z);
         float l1 = hypotf(pts[2].x - pts[1].x, pts[2].z - pts[1].z);
-        /* Choose ridge along the longer axis of the 4-corner house. */
         int k0 = (l0 >= l1) ? 0 : 1;
         ds_dsmt_pt2_t p0 = pts[(k0 + 0) % 4];
         ds_dsmt_pt2_t p1 = pts[(k0 + 1) % 4];
@@ -434,7 +864,6 @@ static void emit_building(
         float ridge_h = ds_clampf(short_span * 0.34f, 1.6f, 4.6f);
         float ry = eave_y + ridge_h;
 
-        /* Midpoints of the two short gable ends: (p1..p2) and (p3..p0). */
         ds_vec3_t r_a = {0.5f * (p3.x + p0.x), ry, 0.5f * (p3.z + p0.z)};
         ds_vec3_t r_b = {0.5f * (p1.x + p2.x), ry, 0.5f * (p1.z + p2.z)};
 
@@ -447,16 +876,13 @@ static void emit_building(
         float v_tile = fmaxf(1.0f, hypotf(short_span * 0.5f, ridge_h) / 2.6f);
 
         if (b->roof_shape == DS_ROOF_GABLED) {
-            /* Two pitched tiled slopes (CCW looking from above/outside) */
             vb_quad(roofs, v1, v0, r_a, r_b,
                 (ds_vec2_t){0, v_tile}, (ds_vec2_t){u_tile, v_tile}, (ds_vec2_t){u_tile, 0}, (ds_vec2_t){0, 0}, roof_col);
             vb_quad(roofs, v3, v2, r_b, r_a,
                 (ds_vec2_t){0, v_tile}, (ds_vec2_t){u_tile, v_tile}, (ds_vec2_t){u_tile, 0}, (ds_vec2_t){0, 0}, roof_col);
-            /* Two plastered gable end triangles */
             vb_tri(walls, v2, v1, r_b, (ds_vec2_t){0, 1}, (ds_vec2_t){1, 1}, (ds_vec2_t){0.5f, 0}, wall_col);
             vb_tri(walls, v0, v3, r_a, (ds_vec2_t){0, 1}, (ds_vec2_t){1, 1}, (ds_vec2_t){0.5f, 0}, wall_col);
         } else {
-            /* Hipped Walmdach: inset ridge endpoints 22% inward from gable ends */
             ds_vec3_t h_a = ds_vec3_lerp(r_a, r_b, 0.22f);
             ds_vec3_t h_b = ds_vec3_lerp(r_b, r_a, 0.22f);
             vb_quad(roofs, v1, v0, h_a, h_b,
@@ -469,7 +895,6 @@ static void emit_building(
         return;
     }
 
-    /* 3. Pitched pyramidal/hipped roof for convex small multi-corner polygons (5..8 corners). */
     if ((b->roof_shape == DS_ROOF_GABLED || b->roof_shape == DS_ROOF_HIPPED || b->roof_shape == DS_ROOF_PYRAMIDAL) &&
         b->pt_count <= 8U) {
         bool convex = true;
@@ -500,7 +925,6 @@ static void emit_building(
         }
     }
 
-    /* 4. Ear-clipping flat roof cap for commercial / complex concave footprints. */
     uint32_t idx[128];
     uint32_t rem = b->pt_count;
     for (uint32_t i = 0; i < rem; ++i) idx[i] = i;
@@ -563,7 +987,7 @@ static int sign_atlas_slot(const ds_dsmt_sign_t *s) {
 }
 
 static void emit_sign(ds_vbuf_t *solid, ds_vbuf_t *signs, const ds_tile_data_t *tile, const ds_dsmt_sign_t *s) {
-    float gy = dem_y(tile, s->x, s->z);
+    float gy = elev_or_dem(tile, s->x, s->y, s->z);
     ds_vec4_t pole_col = {0.66f, 0.68f, 0.71f, 1.0f};
     ds_vec4_t back_col = {0.48f, 0.50f, 0.53f, 1.0f};
     vb_box(solid, (ds_vec3_t){s->x, gy + 1.25f, s->z}, 0.0f, 0.038f, 1.25f, 0.038f, pole_col);
@@ -604,7 +1028,7 @@ static void emit_sign(ds_vbuf_t *solid, ds_vbuf_t *signs, const ds_tile_data_t *
 }
 
 static void emit_tlight_pole(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsmt_tlight_t *t) {
-    float gy = dem_y(tile, t->x, t->z);
+    float gy = elev_or_dem(tile, t->x, t->y, t->z);
     ds_vec4_t pole_col = {0.26f, 0.28f, 0.30f, 1.0f};
     ds_vec4_t housing_col = {0.11f, 0.12f, 0.14f, 1.0f};
 
@@ -619,7 +1043,7 @@ static void emit_tlight_pole(ds_vbuf_t *solid, const ds_tile_data_t *tile, const
 
 /* Procedural German street furniture: Laternen, Leitpfosten (Z.620), and Leitplanken. */
 static void emit_prop(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsmt_prop_t *pr) {
-    float gy = dem_y(tile, pr->x, pr->z);
+    float gy = elev_or_dem(tile, pr->x, pr->y, pr->z);
     float box_yaw = -pr->yaw_rad;
     float fx = sinf(pr->yaw_rad);
     float fz = -cosf(pr->yaw_rad);
@@ -628,15 +1052,11 @@ static void emit_prop(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsm
         ds_vec4_t steel = {0.42f, 0.45f, 0.49f, 1.0f};
         ds_vec4_t head_col = {0.28f, 0.30f, 0.34f, 1.0f};
         ds_vec4_t bulb_col = {0.98f, 0.94f, 0.78f, 1.0f};
-        /* Tapered vertical steel mast (6.0m tall) */
         vb_box(solid, (ds_vec3_t){pr->x, gy + 3.0f, pr->z}, 0.0f, 0.065f, 3.0f, 0.065f, steel);
-        /* Outreach arm pointing over roadway along (fx, fz) */
         vb_box(solid, (ds_vec3_t){pr->x + fx * 0.75f, gy + 5.95f, pr->z + fz * 0.75f}, box_yaw, 0.05f, 0.05f, 0.78f, steel);
-        /* Luminaire housing + warm glass diffuser */
         vb_box(solid, (ds_vec3_t){pr->x + fx * 1.42f, gy + 5.92f, pr->z + fz * 1.42f}, box_yaw, 0.16f, 0.065f, 0.28f, head_col);
         vb_box(solid, (ds_vec3_t){pr->x + fx * 1.42f, gy + 5.84f, pr->z + fz * 1.42f}, box_yaw, 0.13f, 0.02f, 0.23f, bulb_col);
     } else if (pr->kind == DS_PROP_LEITPFOSTEN) {
-        /* Authentic German StVO Zeichen 620 delineator post (white body, black band, orange/white reflector). */
         ds_vec4_t white = {0.94f, 0.95f, 0.96f, 1.0f};
         ds_vec4_t black = {0.10f, 0.11f, 0.12f, 1.0f};
         ds_vec4_t refl = {0.98f, 0.56f, 0.06f, 1.0f};
@@ -644,7 +1064,6 @@ static void emit_prop(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsm
         vb_box(solid, (ds_vec3_t){pr->x, gy + 0.86f, pr->z}, box_yaw, 0.060f, 0.11f, 0.036f, black);
         vb_box(solid, (ds_vec3_t){pr->x, gy + 0.86f, pr->z}, box_yaw, 0.024f, 0.065f, 0.042f, refl);
     } else if (pr->kind == DS_PROP_LEITPLANKE) {
-        /* Galvanized highway W-beam guardrail section (4m span) + two vertical steel posts. */
         ds_vec4_t galv = {0.68f, 0.71f, 0.75f, 1.0f};
         ds_vec4_t post = {0.48f, 0.51f, 0.55f, 1.0f};
         vb_box(solid, (ds_vec3_t){pr->x, gy + 0.62f, pr->z}, box_yaw, 0.06f, 0.14f, 2.05f, galv);
@@ -661,7 +1080,10 @@ static void emit_crossing(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds
     float fz = -cosf(x->yaw_rad);
     float rx = cosf(x->yaw_rad);
     float rz = sinf(x->yaw_rad);
-    float y_off = 0.175f;
+
+    float dem_c = dem_y(tile, x->x, x->z);
+    bool elevated = (x->y > dem_c + 0.35f);
+    float y_off = 0.232f; /* Safely above highest arterial asphalt layer */
     ds_vec2_t z = {0, 0};
 
     if (x->kind == DS_XING_STOP_LINE) {
@@ -672,10 +1094,10 @@ static void emit_crossing(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds
         float x2 = x->x + rx * hw + fx * hl, z2 = x->z + rz * hw + fz * hl;
         float x3 = x->x - rx * hw + fx * hl, z3 = x->z - rz * hw + fz * hl;
         vb_quad(solid,
-            (ds_vec3_t){x0, dem_y(tile, x0, z0) + y_off, z0},
-            (ds_vec3_t){x1, dem_y(tile, x1, z1) + y_off, z1},
-            (ds_vec3_t){x2, dem_y(tile, x2, z2) + y_off, z2},
-            (ds_vec3_t){x3, dem_y(tile, x3, z3) + y_off, z3},
+            (ds_vec3_t){x0, (elevated ? x->y : dem_y(tile, x0, z0)) + y_off, z0},
+            (ds_vec3_t){x1, (elevated ? x->y : dem_y(tile, x1, z1)) + y_off, z1},
+            (ds_vec3_t){x2, (elevated ? x->y : dem_y(tile, x2, z2)) + y_off, z2},
+            (ds_vec3_t){x3, (elevated ? x->y : dem_y(tile, x3, z3)) + y_off, z3},
             z, z, z, z, white);
     } else {
         float hw = x->width_m * 0.45f;
@@ -686,77 +1108,13 @@ static void emit_crossing(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds
             float x2 = x->x + rx * (u + 0.24f) + fx * hl, z2 = x->z + rz * (u + 0.24f) + fz * hl;
             float x3 = x->x + rx * (u - 0.24f) + fx * hl, z3 = x->z + rz * (u - 0.24f) + fz * hl;
             vb_quad(solid,
-                (ds_vec3_t){x0, dem_y(tile, x0, z0) + y_off, z0},
-                (ds_vec3_t){x1, dem_y(tile, x1, z1) + y_off, z1},
-                (ds_vec3_t){x2, dem_y(tile, x2, z2) + y_off, z2},
-                (ds_vec3_t){x3, dem_y(tile, x3, z3) + y_off, z3},
+                (ds_vec3_t){x0, (elevated ? x->y : dem_y(tile, x0, z0)) + y_off, z0},
+                (ds_vec3_t){x1, (elevated ? x->y : dem_y(tile, x1, z1)) + y_off, z1},
+                (ds_vec3_t){x2, (elevated ? x->y : dem_y(tile, x2, z2)) + y_off, z2},
+                (ds_vec3_t){x3, (elevated ? x->y : dem_y(tile, x3, z3)) + y_off, z3},
                 z, z, z, z, white);
         }
     }
-}
-
-typedef struct {
-    float min_x, max_x, min_z, max_z;
-    float half_w;
-} ds_road_aabb_t;
-
-static bool point_hits_other_road(
-    const ds_tile_data_t *tile,
-    const ds_road_aabb_t *aabbs,
-    uint32_t self_ri,
-    float px,
-    float pz
-) {
-    for (uint32_t rj = 0; rj < tile->road_count; ++rj) {
-        if (rj == self_ri) continue;
-        const ds_dsmt_road_t *o = &tile->roads[rj];
-        if (o->pt_count < 2U || o->road_class == DS_ROAD_PEDESTRIAN) continue;
-        const ds_road_aabb_t *ab = &aabbs[rj];
-        float pad = ab->half_w + 1.15f;
-        if (px < ab->min_x - pad || px > ab->max_x + pad || pz < ab->min_z - pad || pz > ab->max_z + pad) {
-            continue;
-        }
-        float thresh_sq = pad * pad;
-        for (uint32_t k = 0; k + 1U < o->pt_count; ++k) {
-            ds_dsmt_pt3_t qa = tile->road_pts[o->first_pt + k];
-            ds_dsmt_pt3_t qb = tile->road_pts[o->first_pt + k + 1U];
-            float dx = qb.x - qa.x;
-            float dz = qb.z - qa.z;
-            float l2 = dx * dx + dz * dz;
-            float t = l2 > 1e-4f ? ds_clampf(((px - qa.x) * dx + (pz - qa.z) * dz) / l2, 0.0f, 1.0f) : 0.0f;
-            float cx = qa.x + dx * t;
-            float cz = qa.z + dz * t;
-            float d2 = (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
-            if (d2 < thresh_sq) return true;
-        }
-    }
-    return false;
-}
-
-static bool sidewalk_span_clear(
-    const ds_tile_data_t *tile,
-    const ds_road_aabb_t *aabbs,
-    uint32_t self_ri,
-    ds_vec3_t ca,
-    ds_vec3_t cb,
-    float rx,
-    float rz,
-    float side_sign,
-    float hw
-) {
-    if (aabbs == nullptr) return true;
-    const float ts[3] = {0.0f, 0.5f, 1.0f};
-    const float offs[2] = {hw + 0.15f, hw + 1.45f};
-    for (int i = 0; i < 3; ++i) {
-        float px = ca.x + (cb.x - ca.x) * ts[i];
-        float pz = ca.z + (cb.z - ca.z) * ts[i];
-        for (int j = 0; j < 2; ++j) {
-            float sx = px + rx * (side_sign * offs[j]);
-            float sz = pz + rz * (side_sign * offs[j]);
-            if (point_hits_other_road(tile, aabbs, self_ri, sx, sz)) return false;
-        }
-    }
-    return true;
 }
 
 void ds_tile_gpu_build(
@@ -774,13 +1132,7 @@ void ds_tile_gpu_build(
     ds_vbuf_t bldg_roofs = {};
     ds_vbuf_t signs = {};
 
-    /* 0. Terrain elevation mesh (17x17 DEM heightmap). */
-    emit_terrain(&terrain, tile);
-
-    ds_vec4_t mark_col = profile
-        ? (ds_vec4_t){profile->center_line_color.x, profile->center_line_color.y, profile->center_line_color.z, 1.0f}
-        : (ds_vec4_t){0.95f, 0.95f, 0.95f, 1.0f};
-
+    /* Precompute road AABBs first so terrain mesh conforms cleanly below ground road corridors. */
     ds_road_aabb_t *road_aabbs = nullptr;
     if (tile->road_count > 0U) {
         road_aabbs = calloc(tile->road_count, sizeof(ds_road_aabb_t));
@@ -788,7 +1140,11 @@ void ds_tile_gpu_build(
             const ds_dsmt_road_t *r = &tile->roads[ri];
             if (r->pt_count == 0U) continue;
             ds_dsmt_pt3_t p0 = tile->road_pts[r->first_pt];
-            ds_road_aabb_t ab = {p0.x, p0.x, p0.z, p0.z, r->width_m * 0.5f};
+            ds_road_aabb_t ab = {
+                p0.x, p0.x, p0.z, p0.z,
+                r->width_m * 0.5f,
+                (r->flags & DS_ROAD_FLAG_BRIDGE) != 0U,
+            };
             for (uint32_t pi = 1; pi < r->pt_count; ++pi) {
                 ds_dsmt_pt3_t pt = tile->road_pts[r->first_pt + pi];
                 if (pt.x < ab.min_x) ab.min_x = pt.x;
@@ -800,17 +1156,25 @@ void ds_tile_gpu_build(
         }
     }
 
-    /* 1. Roads: DEM-draped PBR asphalt + rounded curbs + sidewalks + lane arrows + StVO markings. */
+    /* 0. Road-conforming 49x49 DEM terrain mesh (zero grass poking through asphalt). */
+    emit_terrain(&terrain, tile, road_aabbs);
+
+    ds_vec4_t mark_col = profile
+        ? (ds_vec4_t){profile->center_line_color.x, profile->center_line_color.y, profile->center_line_color.z, 1.0f}
+        : (ds_vec4_t){0.95f, 0.95f, 0.95f, 1.0f};
+    ds_vec4_t verge_col = {0.36f, 0.37f, 0.35f, 1.0f};
+
+    /* 1. Roads, elevated bridges, ramps, curbs, sidewalks, lane arrows & StVO markings. */
     for (uint32_t ri = 0; ri < tile->road_count; ++ri) {
         const ds_dsmt_road_t *r = &tile->roads[ri];
         if (r->pt_count < 2U) continue;
 
-        float ry = road_layer_y(r->road_class);
         float hw = r->width_m * 0.5f;
         ds_vec4_t surf_col = road_surface_color(r->road_class, r->surface);
-        bool has_curb = (r->flags & DS_ROAD_FLAG_CURBS) != 0U;
-        bool sw_l = (r->flags & DS_ROAD_FLAG_SIDEWALK_L) != 0U;
-        bool sw_r = (r->flags & DS_ROAD_FLAG_SIDEWALK_R) != 0U;
+        bool is_bridge_road = (r->flags & DS_ROAD_FLAG_BRIDGE) != 0U;
+        bool has_curb = !is_bridge_road && (r->flags & DS_ROAD_FLAG_CURBS) != 0U;
+        bool sw_l = !is_bridge_road && (r->flags & DS_ROAD_FLAG_SIDEWALK_L) != 0U;
+        bool sw_r = !is_bridge_road && (r->flags & DS_ROAD_FLAG_SIDEWALK_R) != 0U;
         bool oneway = (r->flags & DS_ROAD_FLAG_ONEWAY) != 0U;
         bool draw_center = (r->road_class <= DS_ROAD_TERTIARY) && !oneway && (r->width_m >= 5.2f);
         bool draw_edges = (r->road_class <= DS_ROAD_SECONDARY);
@@ -829,27 +1193,48 @@ void ds_tile_gpu_build(
             float rx = -uz;
             float rz = ux;
 
-            /* Subdivide long segments (~14m steps) so asphalt drapes smoothly over curved hills! */
-            int road_steps = (int)ceilf(seg_len / 14.0f);
+            float seg_clear = 0.0f;
+            bool seg_elev = ds_road_seg_is_elevated(tile, r, pa, pb, &seg_clear);
+            bool emit_bridge = is_bridge_road || (seg_elev && seg_clear > 1.85f);
+            bool emit_ramp = !emit_bridge && seg_elev && seg_clear > 0.22f;
+
+            /* Fine 6m tessellation so asphalt hugs curved DEM slopes & bridge ramp S-curves seamlessly. */
+            int road_steps = (int)ceilf(seg_len / 6.0f);
             if (road_steps < 1) road_steps = 1;
-            if (road_steps > 32) road_steps = 32;
-            float cap = fminf(hw * 0.35f, 1.4f);
+            if (road_steps > 64) road_steps = 64;
+            float cap = emit_bridge ? fminf(hw * 0.12f, 0.35f) : fminf(hw * 0.35f, 1.4f);
 
             for (int si = 0; si < road_steps; ++si) {
                 float t0 = (float)si / (float)road_steps;
                 float t1 = (float)(si + 1) / (float)road_steps;
                 ds_vec3_t sa = {pa.x + dx * t0, 0.0f, pa.z + dz * t0};
                 ds_vec3_t sb = {pa.x + dx * t1, 0.0f, pa.z + dz * t1};
-                if (si == 0) { sa.x -= ux * cap; sa.z -= uz * cap; }
-                if (si + 1 == road_steps) { sb.x += ux * cap; sb.z += uz * cap; }
-                emit_ribbon_draped(
-                    &asphalt, tile, sa, sb, rx, rz, -hw, hw, ry,
+                ds_vec3_t sa_asph = sa;
+                ds_vec3_t sb_asph = sb;
+                if (si == 0) { sa_asph.x -= ux * cap; sa_asph.z -= uz * cap; }
+                if (si + 1 == road_steps) { sb_asph.x += ux * cap; sb_asph.z += uz * cap; }
+
+                emit_road_ribbon(
+                    &asphalt, tile, r, pa, pb, t0, t1, sa_asph, sb_asph, rx, rz, -hw, hw, 0.0f,
                     (dist_acc + seg_len * t0) * 0.1f, (dist_acc + seg_len * t1) * 0.1f, surf_col
                 );
+
+                if (emit_bridge) {
+                    emit_bridge_structure(
+                        &solid, tile, road_aabbs, ri, r, pa, pb, t0, t1, sa, sb, rx, rz, hw,
+                        dist_acc + seg_len * t0, dist_acc + seg_len * t1
+                    );
+                } else if (emit_ramp) {
+                    emit_ramp_embankment(&solid, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, hw);
+                } else if (!has_curb && !sw_l && !sw_r) {
+                    /* Ground road without curbs: emit sloped verge aprons down into depressed terrain. */
+                    emit_road_verge_skirt(&solid, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, hw, 1.0f, 0.70f, verge_col);
+                    emit_road_verge_skirt(&solid, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, hw, -1.0f, 0.70f, verge_col);
+                }
             }
 
-            /* Curbs & sidewalks clipped against intersecting roads, with rounded corner caps at junctions. */
-            if (has_curb || sw_r || sw_l) {
+            /* Curbs & sidewalks on ground roads (skipped on elevated bridges/high ramps). */
+            if (!emit_bridge && !emit_ramp && (has_curb || sw_r || sw_l)) {
                 int chunks = (int)ceilf(seg_len / 2.8f);
                 if (chunks < 1) chunks = 1;
                 if (chunks > 64) chunks = 64;
@@ -857,43 +1242,45 @@ void ds_tile_gpu_build(
                 for (int ci = 0; ci < chunks; ++ci) {
                     float t0 = (float)ci / (float)chunks;
                     float t1 = (float)(ci + 1) / (float)chunks;
+                    float tm = 0.5f * (t0 + t1);
                     ds_vec3_t ca = {pa.x + dx * t0, 0.0f, pa.z + dz * t0};
                     ds_vec3_t cb = {pa.x + dx * t1, 0.0f, pa.z + dz * t1};
+                    float ref_y = ds_road_surface_eval(tile, r, pa, pb, tm, 0.5f * (ca.x + cb.x), 0.5f * (ca.z + cb.z));
 
-                    bool ok_r = (has_curb || sw_r) && sidewalk_span_clear(tile, road_aabbs, ri, ca, cb, rx, rz, 1.0f, hw);
+                    bool ok_r = (has_curb || sw_r) && sidewalk_span_clear(tile, road_aabbs, ri, ca, cb, rx, rz, 1.0f, hw, ref_y);
                     if (ok_r) {
-                        emit_curb_and_sidewalk(&solid, tile, ca, cb, rx, rz, hw, 1.0f, ry, has_curb, sw_r);
+                        emit_curb_and_sidewalk(&solid, tile, r, pa, pb, t0, t1, ca, cb, rx, rz, hw, 1.0f, has_curb, sw_r);
                         if (!prev_r && ci > 0 && has_curb) {
-                            emit_curb_round_cap(&solid, tile, (ds_vec3_t){ca.x + rx * hw, 0, ca.z + rz * hw}, -ux, -uz, rx, rz, 1.0f, ry);
+                            emit_curb_round_cap(&solid, tile, r, pa, pb, t0, (ds_vec3_t){ca.x + rx * hw, 0, ca.z + rz * hw}, -ux, -uz, rx, rz, 1.0f);
                         }
                     } else if (prev_r && has_curb) {
-                        emit_curb_round_cap(&solid, tile, (ds_vec3_t){ca.x + rx * hw, 0, ca.z + rz * hw}, ux, uz, rx, rz, 1.0f, ry);
+                        emit_curb_round_cap(&solid, tile, r, pa, pb, t0, (ds_vec3_t){ca.x + rx * hw, 0, ca.z + rz * hw}, ux, uz, rx, rz, 1.0f);
                     }
                     prev_r = ok_r;
 
-                    bool ok_l = (has_curb || sw_l) && sidewalk_span_clear(tile, road_aabbs, ri, ca, cb, rx, rz, -1.0f, hw);
+                    bool ok_l = (has_curb || sw_l) && sidewalk_span_clear(tile, road_aabbs, ri, ca, cb, rx, rz, -1.0f, hw, ref_y);
                     if (ok_l) {
-                        emit_curb_and_sidewalk(&solid, tile, ca, cb, rx, rz, -hw, -1.0f, ry, has_curb, sw_l);
+                        emit_curb_and_sidewalk(&solid, tile, r, pa, pb, t0, t1, ca, cb, rx, rz, -hw, -1.0f, has_curb, sw_l);
                         if (!prev_l && ci > 0 && has_curb) {
-                            emit_curb_round_cap(&solid, tile, (ds_vec3_t){ca.x - rx * hw, 0, ca.z - rz * hw}, -ux, -uz, rx, rz, -1.0f, ry);
+                            emit_curb_round_cap(&solid, tile, r, pa, pb, t0, (ds_vec3_t){ca.x - rx * hw, 0, ca.z - rz * hw}, -ux, -uz, rx, rz, -1.0f);
                         }
                     } else if (prev_l && has_curb) {
-                        emit_curb_round_cap(&solid, tile, (ds_vec3_t){ca.x - rx * hw, 0, ca.z - rz * hw}, ux, uz, rx, rz, -1.0f, ry);
+                        emit_curb_round_cap(&solid, tile, r, pa, pb, t0, (ds_vec3_t){ca.x - rx * hw, 0, ca.z - rz * hw}, ux, uz, rx, rz, -1.0f);
                     }
                     prev_l = ok_l;
                 }
             }
 
             /* Crisp German StVO edge lines (Zeichen 295) & dashed center line (Zeichen 340). */
-            float my = ry + 0.020f;
+            const float mark_extra = 0.024f;
             if (draw_edges) {
                 for (int si = 0; si < road_steps; ++si) {
                     float t0 = (float)si / (float)road_steps;
                     float t1 = (float)(si + 1) / (float)road_steps;
                     ds_vec3_t sa = {pa.x + dx * t0, 0, pa.z + dz * t0};
                     ds_vec3_t sb = {pa.x + dx * t1, 0, pa.z + dz * t1};
-                    emit_ribbon_draped(&solid, tile, sa, sb, rx, rz, hw - 0.22f, hw - 0.10f, my, 0, 1, mark_col);
-                    emit_ribbon_draped(&solid, tile, sa, sb, rx, rz, -hw + 0.10f, -hw + 0.22f, my, 0, 1, mark_col);
+                    emit_road_ribbon(&solid, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, hw - 0.22f, hw - 0.10f, mark_extra, 0, 1, mark_col);
+                    emit_road_ribbon(&solid, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, -hw + 0.10f, -hw + 0.22f, mark_extra, 0, 1, mark_col);
                 }
             }
 
@@ -905,9 +1292,11 @@ void ds_tile_gpu_build(
                         float d0 = pos;
                         float d1 = fminf(seg_len, pos + (3.0f - phase));
                         if (d1 - d0 > 0.25f) {
+                            float t0 = d0 / seg_len;
+                            float t1 = d1 / seg_len;
                             ds_vec3_t da = {pa.x + ux * d0, 0, pa.z + uz * d0};
                             ds_vec3_t db = {pa.x + ux * d1, 0, pa.z + uz * d1};
-                            emit_ribbon_draped(&solid, tile, da, db, rx, rz, -0.065f, 0.065f, my, 0, 1, mark_col);
+                            emit_road_ribbon(&solid, tile, r, pa, pb, t0, t1, da, db, rx, rz, -0.065f, 0.065f, mark_extra, 0, 1, mark_col);
                         }
                         pos = d1 + 3.0f;
                     } else {
@@ -923,11 +1312,11 @@ void ds_tile_gpu_build(
                     float lane_off = oneway ? 0.0f : (hw * 0.5f);
                     float ax = pa.x + ux * mid + rx * lane_off;
                     float az = pa.z + uz * mid + rz * lane_off;
-                    emit_lane_arrow(&solid, tile, ax, az, ux, uz, my, mark_col);
+                    emit_lane_arrow(&solid, tile, r, pa, pb, 0.5f, ax, az, ux, uz, mark_extra, mark_col);
                     if (!oneway) {
                         float bx = pa.x + ux * mid - rx * lane_off;
                         float bz = pa.z + uz * mid - rz * lane_off;
-                        emit_lane_arrow(&solid, tile, bx, bz, -ux, -uz, my, mark_col);
+                        emit_lane_arrow(&solid, tile, r, pa, pb, 0.5f, bx, bz, -ux, -uz, mark_extra, mark_col);
                     }
                 }
             }

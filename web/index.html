@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>DriveSim 2: Your Streets</title>
-  <link rel="stylesheet" href="style.css?v=0.2.0-5">
+  <link rel="stylesheet" href="style.css?v=0.2.1-1">
 </head>
 <body>
   <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
@@ -212,11 +212,16 @@
       <div id="hud-controls-hint" class="controls-hint"></div>
     </div>
 
-    <!-- Smartphone Touch Controls -->
+    <!-- Smartphone Touch Controls (Yellow horizontal proportional steering slider + Gas/Brake pedals) -->
     <div id="touch-controls" class="touch-controls">
       <div class="touch-left">
-        <button id="touch-steer-l" class="touch-btn touch-steer" type="button" aria-label="Steer Left">◀</button>
-        <button id="touch-steer-r" class="touch-btn touch-steer" type="button" aria-label="Steer Right">▶</button>
+        <div id="touch-steer-track" class="touch-steer-slider" role="slider" aria-label="Steering" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
+          <div class="steer-track-rail" aria-hidden="true"></div>
+          <div class="steer-center-mark" aria-hidden="true"></div>
+          <div id="touch-steer-thumb" class="steer-thumb" aria-hidden="true">
+            <span class="steer-thumb-arrows">◀ ● ▶</span>
+          </div>
+        </div>
       </div>
       <div class="touch-right">
         <button id="touch-brake" class="touch-btn touch-pedal touch-brake" type="button">STOP</button>
@@ -449,7 +454,7 @@
     </div>
   </div>
 
-  <script src="glue.js?v=0.2.0-5"></script>
-  <script async src="drivesim.js?v=0.2.0-5"></script>
+  <script src="glue.js?v=0.2.1-1"></script>
+  <script async src="drivesim.js?v=0.2.1-1"></script>
 </body>
 </html>

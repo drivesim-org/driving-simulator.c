@@ -54,6 +54,7 @@ typedef enum : uint16_t {
     DS_ROAD_FLAG_CURBS = 1U << 6,
     DS_ROAD_FLAG_PRIORITY = 1U << 7,
     DS_ROAD_FLAG_LIT = 1U << 8,
+    DS_ROAD_FLAG_RAMP = 1U << 9, /* Elevated bridge/overpass approach ramp */
 } ds_road_flags_t;
 
 typedef enum : uint8_t {

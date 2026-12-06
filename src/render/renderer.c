@@ -481,6 +481,7 @@ static void draw_traffic_light_lenses(
     const ds_camera_t *cam,
     const ds_tile_data_t *tile,
     ds_vec3_t tile_off,
+    ds_vec3_t tile_scale,
     const ds_country_profile_t *country,
     double sim_time_s
 ) {
@@ -496,11 +497,12 @@ static void draw_traffic_light_lenses(
 
     for (uint32_t i = 0; i < tile->tlight_count; ++i) {
         const ds_dsmt_tlight_t *t = &tile->tlights[i];
-        float wx = t->x + tile_off.x;
-        float wz = t->z + tile_off.z;
+        float wx = t->x * tile_scale.x + tile_off.x;
+        float wz = t->z * tile_scale.z + tile_off.z;
         if (fabsf(wx - cam->eye.x) > 240.0f || fabsf(wz - cam->eye.z) > 240.0f) continue;
 
-        float gy = ds_tile_sample_elev(tile, t->x, t->z, nullptr, nullptr);
+        float dem = ds_tile_sample_elev(tile, t->x, t->z, nullptr, nullptr);
+        float gy = (t->y > dem + 0.35f) ? t->y : dem;
         ds_signal_aspect_t aspect = ds_traffic_light_aspect(country, t->intersection_id, t->phase_group, sim_time_s);
         bool red_on = (aspect == DS_SIGNAL_RED || aspect == DS_SIGNAL_RED_YELLOW);
         bool yel_on = (aspect == DS_SIGNAL_YELLOW || aspect == DS_SIGNAL_RED_YELLOW);
@@ -551,6 +553,7 @@ static void draw_poi_beacons(
     const ds_camera_t *cam,
     const ds_tile_data_t *tile,
     ds_vec3_t tile_off,
+    ds_vec3_t tile_scale,
     uint16_t filter_mask,
     double sim_time_s
 ) {
@@ -580,8 +583,8 @@ static void draw_poi_beacons(
         const ds_dsmt_poi_t *p = &tile->pois[i];
         uint8_t cat = (uint8_t)p->category;
         if (cat >= DS_POI_CAT_COUNT || (filter_mask & (1U << cat)) == 0U) continue;
-        float wx = p->x + tile_off.x;
-        float wz = p->z + tile_off.z;
+        float wx = p->x * tile_scale.x + tile_off.x;
+        float wz = p->z * tile_scale.z + tile_off.z;
         float dx = wx - cam->eye.x, dz = wz - cam->eye.z;
         if (dx * dx + dz * dz > 260.0f * 260.0f) continue;
 
@@ -601,7 +604,7 @@ static void draw_poi_beacons(
     glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
 }
 
-/* Glowing blue 3D Route Advisor guidance ribbon draped smoothly over DEM asphalt. */
+/* Glowing blue 3D Route Advisor guidance ribbon draped smoothly over road & bridge surfaces. */
 static void draw_route_ribbon(
     const ds_renderer_t *r,
     const ds_camera_t *cam,
@@ -628,8 +631,8 @@ static void draw_route_ribbon(
         if (len < 0.2f) continue;
         float rx = (-dz / len) * hw;
         float rz = (dx / len) * hw;
-        float ya = ds_tile_mgr_sample_ground(tiles, a, nullptr, nullptr) + 0.32f;
-        float yb = ds_tile_mgr_sample_ground(tiles, b, nullptr, nullptr) + 0.32f;
+        float ya = ds_tile_mgr_sample_surface(tiles, a, 0.0f, false, nullptr, nullptr) + 0.16f;
+        float yb = ds_tile_mgr_sample_surface(tiles, b, 0.0f, false, nullptr, nullptr) + 0.16f;
 
         ds_rvtx_t p0 = {a.x - rx, ya, a.z - rz, 0, 1, 0, 0, 0, 0.14f, 0.56f, 1.0f, 0.82f};
         ds_rvtx_t p1 = {a.x + rx, ya, a.z + rz, 0, 1, 0, 1, 0, 0.14f, 0.56f, 1.0f, 0.82f};
@@ -756,14 +759,16 @@ static ds_mat4_t render_shadow_pass(
             const ds_tile_slot_t *slot = &tiles->slots[si];
             if (slot->state != DS_TILE_READY) continue;
             ds_vec3_t off = ds_tile_mgr_slot_offset(tiles, slot);
-            if (off.x + slot->data.header.max_x < focus_pos.x - 115.0f ||
-                off.x + slot->data.header.min_x > focus_pos.x + 115.0f ||
-                off.z + slot->data.header.max_z < focus_pos.z - 115.0f ||
-                off.z + slot->data.header.min_z > focus_pos.z + 115.0f) {
+            ds_vec3_t sc = ds_tile_mgr_slot_scale(tiles, slot);
+            if (off.x + slot->data.header.max_x * sc.x < focus_pos.x - 115.0f ||
+                off.x + slot->data.header.min_x * sc.x > focus_pos.x + 115.0f ||
+                off.z + slot->data.header.max_z * sc.z < focus_pos.z - 115.0f ||
+                off.z + slot->data.header.min_z * sc.z > focus_pos.z + 115.0f) {
                 continue;
             }
 
-            ds_mat4_t mvp = ds_mat4_mul(light_vp, ds_mat4_translate(off));
+            ds_mat4_t model = ds_mat4_mul(ds_mat4_translate(off), ds_mat4_scale(sc));
+            ds_mat4_t mvp = ds_mat4_mul(light_vp, model);
             glUniformMatrix4fv(sh->shadow_u_mvp, 1, GL_FALSE, mvp.m);
 
             if (slot->gpu.bldg_walls.vert_count > 0) {
@@ -919,13 +924,16 @@ static void render_scene_pass(
             if (slot->state != DS_TILE_READY) continue;
 
             ds_vec3_t off = ds_tile_mgr_slot_offset(tiles, slot);
-            ds_mat4_t model = ds_mat4_translate(off);
+            ds_vec3_t sc = ds_tile_mgr_slot_scale(tiles, slot);
+            ds_mat4_t model = ds_mat4_mul(ds_mat4_translate(off), ds_mat4_scale(sc));
             ds_mat4_t mvp = ds_mat4_mul(cam->vp, model);
             glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, model.m);
             glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
 
-            /* 1. DEM Terrain mesh (DOP20 aerial orthophoto if enabled & ready, else Hessian meadow). */
+            /* 1. DEM Terrain mesh with polygon depth offset so grass NEVER Z-fights or pokes through asphalt. */
             if (slot->gpu.terrain.vert_count > 0) {
+                glEnable(GL_POLYGON_OFFSET_FILL);
+                glPolygonOffset(2.5f, 4.0f);
                 glUniform1i(sh->u_asphalt_mode, 2);
                 glUniform1i(sh->u_alpha_cutout, 0);
                 if (sat_on && slot->sat_tex != 0) {
@@ -938,9 +946,10 @@ static void render_scene_pass(
                 }
                 glBindVertexArray(slot->gpu.terrain.vao);
                 glDrawArrays(GL_TRIANGLES, 0, slot->gpu.terrain.vert_count);
+                glDisable(GL_POLYGON_OFFSET_FILL);
             }
 
-            /* 2. PBR-style asphalt roads */
+            /* 2. PBR-style asphalt roads & elevated bridge decks */
             if (slot->gpu.asphalt.vert_count > 0) {
                 glUniform1i(sh->u_asphalt_mode, 1);
                 glUniform1i(sh->u_use_tex, 0);
@@ -949,7 +958,7 @@ static void render_scene_pass(
                 glDrawArrays(GL_TRIANGLES, 0, slot->gpu.asphalt.vert_count);
             }
 
-            /* 3. Rounded curbs, sidewalks, lane arrows, StVO markings, street lamps, Leitpfosten, guardrails */
+            /* 3. Curbs, sidewalks, bridge parapets/piers, lane arrows, StVO markings, lamps, Leitpfosten, guardrails */
             if (slot->gpu.solid.vert_count > 0) {
                 glUniform1i(sh->u_asphalt_mode, 0);
                 glUniform1i(sh->u_use_tex, 0);
@@ -1003,11 +1012,11 @@ static void render_scene_pass(
             }
 
             /* 7. Synchronized live StVO traffic light lenses */
-            draw_traffic_light_lenses(r, cam, &slot->data, off, country, sim_time_s);
+            draw_traffic_light_lenses(r, cam, &slot->data, off, sc, country, sim_time_s);
 
             /* 8. Optional 3D POI beacons */
             if (!is_mirror_pass && settings != nullptr && settings->poi_3d_markers) {
-                draw_poi_beacons(r, cam, &slot->data, off, settings->poi_filter_mask, sim_time_s);
+                draw_poi_beacons(r, cam, &slot->data, off, sc, settings->poi_filter_mask, sim_time_s);
             }
         }
         glBindVertexArray(0);

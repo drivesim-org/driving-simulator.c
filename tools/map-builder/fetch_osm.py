@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import heapq
 import io
 import json
 import math
@@ -31,7 +32,7 @@ from PIL import Image
 
 ELEV_REF_M = 200.0
 DEM_ZOOM = 12
-DEM_GRID = 17
+DEM_GRID = 33
 
 ROAD_CLASS = {
     "motorway": 1, "motorway_link": 1,
@@ -69,6 +70,7 @@ FLAG_SIDEWALK_R = 1 << 5
 FLAG_CURBS = 1 << 6
 FLAG_PRIORITY = 1 << 7
 FLAG_LIT = 1 << 8
+FLAG_RAMP = 1 << 9
 
 SIGN_STOP = 1
 SIGN_GIVE_WAY = 2
@@ -192,6 +194,34 @@ def parse_int(val: str | None, default: int = 0) -> int:
     return int(digits) if digits else default
 
 
+def parse_signed_int(val: str | None, default: int = 0) -> int:
+    """Parse signed OSM integer tags such as layer=1, layer=-1, layer=+2, or layer=1;2."""
+    if not val:
+        return default
+    best = None
+    for part in val.replace(",", ";").split(";"):
+        s = part.strip()
+        if not s:
+            continue
+        sign = 1
+        if s[0] == "-":
+            sign = -1
+            s = s[1:]
+        elif s[0] == "+":
+            s = s[1:]
+        digits = ""
+        for ch in s:
+            if ch.isdigit():
+                digits += ch
+            elif digits:
+                break
+        if digits:
+            v = sign * int(digits)
+            if best is None or v > best:
+                best = v
+    return best if best is not None else default
+
+
 def parse_float(val: str | None, default: float = 0.0) -> float:
     if not val:
         return default
@@ -256,53 +286,71 @@ def point_in_poly(px: float, pz: float, pts: list[tuple[float, float]]) -> bool:
 
 
 class TerrariumDEM:
-    """Fetches and bilinearly samples open AWS Mapzen Terrarium elevation tiles (meters ASL)."""
+    """Fetches and seamlessly bilinearly samples open AWS Mapzen Terrarium elevation tiles (meters ASL)."""
 
     def __init__(self, zoom: int = DEM_ZOOM):
         self.zoom = zoom
         self.tiles: dict[tuple[int, int], tuple[int, int, bytes]] = {}
+        self.tile_size = 256
 
     def prefetch_bbox(self, min_lat: float, min_lon: float, max_lat: float, max_lon: float) -> None:
         tx0, ty1 = geo_to_tile(min_lat, min_lon, self.zoom)
         tx1, ty0 = geo_to_tile(max_lat, max_lon, self.zoom)
-        for tx in range(tx0, tx1 + 1):
-            for ty in range(ty0, ty1 + 1):
+        n_max = (1 << self.zoom) - 1
+        # Include 1-tile ring around bbox so cross-tile bilinear interpolation has zero edge discontinuities.
+        for tx in range(max(0, tx0 - 1), min(n_max, tx1 + 1) + 1):
+            for ty in range(max(0, ty0 - 1), min(n_max, ty1 + 1) + 1):
                 url = f"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{self.zoom}/{tx}/{ty}.png"
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "DriveSim2-MapBuilder/0.2"})
+                    req = urllib.request.Request(url, headers={"User-Agent": "DriveSim2-MapBuilder/0.2.1"})
                     with urllib.request.urlopen(req, timeout=20) as resp:
                         raw = resp.read()
                     img = Image.open(io.BytesIO(raw)).convert("RGB")
+                    self.tile_size = img.width
                     self.tiles[(tx, ty)] = (img.width, img.height, img.tobytes())
                     print(f"[map-builder] Fetched DEM tile {self.zoom}/{tx}/{ty} ({len(raw) // 1024} KiB)")
                 except Exception as exc:
                     print(f"[map-builder] Warning: DEM fetch failed for {tx}/{ty}: {exc}", file=sys.stderr)
 
+    def _px_elev_global(self, gx: int, gy: int, fallback_tx: int, fallback_ty: int) -> float:
+        sz = self.tile_size
+        tx = gx // sz
+        ty = gy // sz
+        px = gx % sz
+        py = gy % sz
+        entry = self.tiles.get((tx, ty))
+        if entry is None:
+            entry = self.tiles.get((fallback_tx, fallback_ty))
+            if entry is None:
+                return ELEV_REF_M
+            w, h, data = entry
+            px = max(0, min(w - 1, gx - fallback_tx * sz))
+            py = max(0, min(h - 1, gy - fallback_ty * sz))
+        else:
+            w, h, data = entry
+            px = max(0, min(w - 1, px))
+            py = max(0, min(h - 1, py))
+        idx = (py * w + px) * 3
+        return (data[idx] * 256.0 + data[idx + 1] + data[idx + 2] / 256.0) - 32768.0
+
     def sample_rel_y(self, lat: float, lon: float) -> float:
         if not self.tiles:
             return 0.0
         xf, yf = geo_to_tile_frac(lat, lon, self.zoom)
-        tx, ty = int(math.floor(xf)), int(math.floor(yf))
-        entry = self.tiles.get((tx, ty))
-        if entry is None:
-            return 0.0
-        w, h, data = entry
-        u = (xf - tx) * (w - 1)
-        v = (yf - ty) * (h - 1)
-        x0 = max(0, min(w - 2, int(math.floor(u))))
-        y0 = max(0, min(h - 2, int(math.floor(v))))
-        fx = u - x0
-        fy = v - y0
+        ftx, fty = int(math.floor(xf)), int(math.floor(yf))
+        sz = self.tile_size
+        u = xf * sz - 0.5
+        v = yf * sz - 0.5
+        ix = int(math.floor(u))
+        iy = int(math.floor(v))
+        fx = u - ix
+        fy = v - iy
 
-        def px_elev(px: int, py: int) -> float:
-            idx = (py * w + px) * 3
-            return (data[idx] * 256.0 + data[idx + 1] + data[idx + 2] / 256.0) - 32768.0
-
-        e00 = px_elev(x0, y0)
-        e10 = px_elev(x0 + 1, y0)
-        e01 = px_elev(x0, y0 + 1)
-        e11 = px_elev(x0 + 1, y0 + 1)
-        e = (e00 * (1 - fx) + e10 * fx) * (1 - fy) + (e01 * (1 - fx) + e11 * fx) * fy
+        e00 = self._px_elev_global(ix, iy, ftx, fty)
+        e10 = self._px_elev_global(ix + 1, iy, ftx, fty)
+        e01 = self._px_elev_global(ix, iy + 1, ftx, fty)
+        e11 = self._px_elev_global(ix + 1, iy + 1, ftx, fty)
+        e = (e00 * (1.0 - fx) + e10 * fx) * (1.0 - fy) + (e01 * (1.0 - fx) + e11 * fx) * fy
         return e - ELEV_REF_M
 
 
@@ -510,7 +558,13 @@ def build_tiles(
             return "Baunatal", "34225"
         return "Kassel", "34117"
 
-    # 1. Process Roads + Routing Graph + Street Props + Smart Teleports
+    # 1. Process Roads: Pass A — Parse OSM tags (full bridge=* & layer=*) and build abutment ramp graph
+    parsed_roads: list[dict] = []
+    node_bridge_clear: dict[int, float] = {}
+    ground_adj: dict[int, list[tuple[int, float]]] = defaultdict(list)
+    ground_nodes_set: set[int] = set()
+    smart_bridges: list[dict] = []
+
     for r in roads:
         coords: list[tuple[float, float]] = []
         valid_nds: list[int] = []
@@ -563,14 +617,32 @@ def build_tiles(
             else:
                 speed = 30
 
+        # Full OSM bridge=* (any value except "no"/"false"/"0") and signed layer=* support.
+        bridge_val = tags.get("bridge", "").strip().lower()
+        is_bridge_tag = bool(bridge_val) and bridge_val not in ("no", "false", "0")
+        tunnel_val = tags.get("tunnel", "").strip().lower()
+        is_tunnel = bool(tunnel_val) and tunnel_val not in ("no", "false", "0")
+        layer = parse_signed_int(tags.get("layer"), 0)
+        is_elevated = (is_bridge_tag or layer > 0) and not is_tunnel
+
+        seg_lens: list[float] = []
+        total_len = 0.0
+        for i in range(len(coords) - 1):
+            lat0, lon0 = coords[i]
+            lat1, lon1 = coords[i + 1]
+            m_lat_c, m_lon_c = geo_origin_scales(lat0)
+            sd = math.hypot((lon1 - lon0) * m_lon_c, (lat1 - lat0) * m_lat_c)
+            seg_lens.append(sd)
+            total_len += sd
+
         flags = 0
         if oneway:
             flags |= FLAG_ONEWAY
         if roundabout:
             flags |= FLAG_ROUNDABOUT
-        if tags.get("bridge") in ("yes", "viaduct"):
+        if is_elevated:
             flags |= FLAG_BRIDGE
-        if tags.get("tunnel") in ("yes", "building_passage"):
+        if is_tunnel:
             flags |= FLAG_TUNNEL
         if tags.get("lit") == "yes" or rclass in (3, 4, 5, 6):
             flags |= FLAG_LIT
@@ -578,21 +650,218 @@ def build_tiles(
             flags |= FLAG_PRIORITY
 
         sw = tags.get("sidewalk", "").lower()
-        has_urban_curb = rclass in (3, 4, 5, 6, 8)
-        if sw in ("both", "yes") or (sw == "" and has_urban_curb):
-            flags |= FLAG_SIDEWALK_L | FLAG_SIDEWALK_R | FLAG_CURBS
-        elif sw == "left":
-            flags |= FLAG_SIDEWALK_L | FLAG_CURBS
-        elif sw == "right":
-            flags |= FLAG_SIDEWALK_R | FLAG_CURBS
+        has_urban_curb = rclass in (3, 4, 5, 6, 8) and not is_elevated
+        if not is_elevated:
+            if sw in ("both", "yes") or (sw == "" and has_urban_curb):
+                flags |= FLAG_SIDEWALK_L | FLAG_SIDEWALK_R | FLAG_CURBS
+            elif sw == "left":
+                flags |= FLAG_SIDEWALK_L | FLAG_CURBS
+            elif sw == "right":
+                flags |= FLAG_SIDEWALK_R | FLAG_CURBS
 
-        name = sanitize_tab(tags.get("name"))
-        ref = sanitize_tab(tags.get("ref"))
-        elevs = [dem.sample_rel_y(lat, lon) for (lat, lon) in coords]
+        target_clear = 0.0
+        if is_elevated:
+            if layer >= 2:
+                target_clear = 9.2
+            elif layer >= 1:
+                target_clear = 5.4
+            elif total_len >= 38.0:
+                target_clear = 5.2
+            elif total_len >= 18.0:
+                target_clear = 3.8
+            else:
+                target_clear = 2.2
+            for nid in valid_nds:
+                if target_clear > node_bridge_clear.get(nid, 0.0):
+                    node_bridge_clear[nid] = target_clear
+        elif not is_tunnel:
+            for i in range(len(valid_nds) - 1):
+                u, v = valid_nds[i], valid_nds[i + 1]
+                sd = seg_lens[i]
+                ground_nodes_set.add(u)
+                ground_nodes_set.add(v)
+                if sd >= 0.1:
+                    ground_adj[u].append((v, sd))
+                    ground_adj[v].append((u, sd))
+
+        parsed_roads.append({
+            "id": r["id"],
+            "tags": tags,
+            "hw": hw,
+            "coords": coords,
+            "nds": valid_nds,
+            "seg_lens": seg_lens,
+            "total_len": total_len,
+            "rclass": rclass,
+            "surf": surf,
+            "lanes_fwd": lanes_fwd,
+            "lanes_bwd": lanes_bwd,
+            "width_m": width_m,
+            "speed": speed,
+            "is_zone30": is_zone30,
+            "oneway": oneway,
+            "roundabout": roundabout,
+            "flags": flags,
+            "is_elevated": is_elevated,
+            "is_tunnel": is_tunnel,
+            "target_clear": target_clear,
+            "name": sanitize_tab(tags.get("name")),
+            "ref": sanitize_tab(tags.get("ref")),
+        })
+
+    # Pass B — Compute taut bridge deck elevations & propagate smooth cosine approach ramps along connected ground ways
+    node_deck_y: dict[int, float] = {}
+    for pr in parsed_roads:
+        if not pr["is_elevated"]:
+            continue
+        coords = pr["coords"]
+        nds = pr["nds"]
+        seg_lens = pr["seg_lens"]
+        total_len = pr["total_len"]
+        base_dem = [dem.sample_rel_y(lat, lon) for (lat, lon) in coords]
+        y_start = base_dem[0] + node_bridge_clear[nds[0]]
+        y_end = base_dem[-1] + node_bridge_clear[nds[-1]]
+        cum = 0.0
+        raw_elevs: list[float] = []
+        for i, nid in enumerate(nds):
+            s = cum / max(total_len, 1e-3)
+            deck_loc = base_dem[i] + node_bridge_clear[nid]
+            if total_len <= 220.0:
+                yi = max(deck_loc, y_start + (y_end - y_start) * s)
+            else:
+                yi = deck_loc
+            raw_elevs.append(yi)
+            if yi > node_deck_y.get(nid, -1e9):
+                node_deck_y[nid] = yi
+            if i < len(seg_lens):
+                cum += seg_lens[i]
+        pr["bridge_raw_elevs"] = raw_elevs
+
+    # Multi-source Dijkstra from all bridge abutment nodes outward along connected ground roads (<= ~6.5% smooth grade).
+    node_ramp_clear: dict[int, float] = {}
+    pq: list[tuple[float, int, float, float]] = []
+    for nid, clear in node_bridge_clear.items():
+        if nid in ground_nodes_set:
+            node_ramp_clear[nid] = clear
+            budget = min(85.0, max(28.0, clear / 0.065))
+            heapq.heappush(pq, (0.0, nid, clear, budget))
+
+    while pq:
+        dist_u, u, src_clear, budget = heapq.heappop(pq)
+        for v, sd in ground_adj.get(u, ()):
+            if v in node_bridge_clear:
+                continue
+            nd = dist_u + sd
+            if nd < budget:
+                c_v = src_clear * 0.5 * (1.0 + math.cos(math.pi * nd / budget))
+                if c_v > node_ramp_clear.get(v, 0.0) + 0.02:
+                    node_ramp_clear[v] = c_v
+                    heapq.heappush(pq, (nd, v, src_clear, budget))
+
+    # Record effective road elevation per OSM node for signals, signs & crossings on bridges/ramps.
+    node_road_y: dict[int, float] = dict(node_deck_y)
+    for nid, c_val in node_ramp_clear.items():
+        if nid not in node_road_y and nid in nodes and c_val > 0.10:
+            lat_n, lon_n = nodes[nid]
+            node_road_y[nid] = dem.sample_rel_y(lat_n, lon_n) + c_val
+
+    elevated_bridge_count = 0
+    ramped_road_count = 0
+
+    # Pass C — Emit subdivided 3D roads, routing graph, street furniture & smart teleports
+    for pr in parsed_roads:
+        coords = pr["coords"]
+        valid_nds = pr["nds"]
+        seg_lens = pr["seg_lens"]
+        rclass = pr["rclass"]
+        surf = pr["surf"]
+        lanes_fwd = pr["lanes_fwd"]
+        lanes_bwd = pr["lanes_bwd"]
+        width_m = pr["width_m"]
+        speed = pr["speed"]
+        is_zone30 = pr["is_zone30"]
+        oneway = pr["oneway"]
+        roundabout = pr["roundabout"]
+        flags = pr["flags"]
+        is_elevated = pr["is_elevated"]
+        name = pr["name"]
+        ref = pr["ref"]
+        hw = pr["hw"]
+        tags = pr["tags"]
+
+        # Build final 3D (lat, lon, y) polyline with smooth subdivision on bridges and approach ramps.
+        out_coords: list[tuple[float, float]] = []
+        out_elevs: list[float] = []
+        if is_elevated:
+            elevated_bridge_count += 1
+            raw_elevs = pr["bridge_raw_elevs"]
+            min_clear = min(pr["target_clear"], 2.0)
+            for i in range(len(coords) - 1):
+                lat0, lon0 = coords[i]
+                lat1, lon1 = coords[i + 1]
+                y0 = node_deck_y.get(valid_nds[i], raw_elevs[i])
+                y1 = node_deck_y.get(valid_nds[i + 1], raw_elevs[i + 1])
+                sd = seg_lens[i]
+                steps = max(1, int(math.ceil(sd / 10.0))) if sd > 12.0 else 1
+                for si in range(steps):
+                    f = si / steps
+                    la = lat0 + (lat1 - lat0) * f
+                    lo = lon0 + (lon1 - lon0) * f
+                    yi = max(y0 + (y1 - y0) * f, dem.sample_rel_y(la, lo) + min_clear)
+                    out_coords.append((la, lo))
+                    out_elevs.append(yi)
+            out_coords.append(coords[-1])
+            out_elevs.append(node_deck_y.get(valid_nds[-1], raw_elevs[-1]))
+        else:
+            has_ramp = any(node_ramp_clear.get(nid, 0.0) > 0.08 for nid in valid_nds)
+            if has_ramp and not pr["is_tunnel"]:
+                flags |= FLAG_RAMP
+                ramped_road_count += 1
+                for i in range(len(coords) - 1):
+                    u, v = valid_nds[i], valid_nds[i + 1]
+                    lat0, lon0 = coords[i]
+                    lat1, lon1 = coords[i + 1]
+                    cu = node_ramp_clear.get(u, 0.0)
+                    cv = node_ramp_clear.get(v, 0.0)
+                    sd = seg_lens[i]
+                    if cu > 0.05 or cv > 0.05:
+                        steps = max(1, int(math.ceil(sd / 8.0)))
+                        for si in range(steps):
+                            f = si / steps
+                            la = lat0 + (lat1 - lat0) * f
+                            lo = lon0 + (lon1 - lon0) * f
+                            if si == 0 and u in node_deck_y:
+                                yi = node_deck_y[u]
+                            else:
+                                if cu > 0.05 and cv <= 0.05 and sd > 10.0:
+                                    rlen = min(sd, min(85.0, max(25.0, cu / 0.065)))
+                                    d_from_u = f * sd
+                                    c_here = cu * 0.5 * (1.0 + math.cos(math.pi * d_from_u / rlen)) if d_from_u < rlen else 0.0
+                                elif cv > 0.05 and cu <= 0.05 and sd > 10.0:
+                                    rlen = min(sd, min(85.0, max(25.0, cv / 0.065)))
+                                    d_from_v = (1.0 - f) * sd
+                                    c_here = cv * 0.5 * (1.0 + math.cos(math.pi * d_from_v / rlen)) if d_from_v < rlen else 0.0
+                                else:
+                                    c_here = cu + (cv - cu) * f
+                                yi = dem.sample_rel_y(la, lo) + c_here
+                            out_coords.append((la, lo))
+                            out_elevs.append(yi)
+                    else:
+                        out_coords.append((lat0, lon0))
+                        out_elevs.append(dem.sample_rel_y(lat0, lon0))
+                last_nid = valid_nds[-1]
+                out_coords.append(coords[-1])
+                if last_nid in node_deck_y:
+                    out_elevs.append(node_deck_y[last_nid])
+                else:
+                    out_elevs.append(dem.sample_rel_y(coords[-1][0], coords[-1][1]) + node_ramp_clear.get(last_nid, 0.0))
+            else:
+                out_coords = coords
+                out_elevs = [dem.sample_rel_y(lat, lon) for (lat, lon) in coords]
 
         # Street search index & Smart Teleport detection
-        mid_i = len(coords) // 2
-        mid_lat, mid_lon = coords[mid_i]
+        mid_i = len(out_coords) // 2
+        mid_lat, mid_lon = out_coords[mid_i]
         city_guess, plz_guess = infer_city_plz(mid_lat, mid_lon)
         if name and (city_guess, name) not in street_index:
             street_index[(city_guess, name)] = (round(mid_lat, 6), round(mid_lon, 6), tags.get("addr:postcode", plz_guess))
@@ -601,17 +870,19 @@ def build_tiles(
             smart_roundabouts.append({"lat": round(coords[0][0], 6), "lon": round(coords[0][1], 6), "label": name or f"Kreisverkehr ({city_guess})"})
         if hw == "motorway_link" and len(smart_ramps) < 25:
             smart_ramps.append({"lat": round(coords[0][0], 6), "lon": round(coords[0][1], 6), "label": ref or name or f"Autobahnauffahrt ({city_guess})"})
-        if (is_zone30 or (rclass == 6 and speed == 30)) and name and len(smart_zone30) < 30 and (r["id"] % 5 == 0):
+        if (is_zone30 or (rclass == 6 and speed == 30)) and name and len(smart_zone30) < 30 and (pr["id"] % 5 == 0):
             smart_zone30.append({"lat": round(mid_lat, 6), "lon": round(mid_lon, 6), "label": f"Zone 30 · {name} ({city_guess})"})
+        if is_elevated and rclass <= 6 and pr["total_len"] >= 25.0 and len(smart_bridges) < 25:
+            smart_bridges.append({"lat": round(mid_lat, 6), "lon": round(mid_lon, 6), "label": name or ref or f"Brücke ({city_guess})"})
 
         # Add to drivable routing graph & check real terrain steep hills (>6% slope)
         if rclass <= 8:
             g_flags = 1 if roundabout else 0
+            raw_dem = [dem.sample_rel_y(lat, lon) for (lat, lon) in coords]
             for i in range(len(valid_nds) - 1):
                 lat0, lon0 = coords[i]
                 lat1, lon1 = coords[i + 1]
-                m_lat_c, m_lon_c = geo_origin_scales(lat0)
-                seg_d = math.hypot((lon1 - lon0) * m_lon_c, (lat1 - lat0) * m_lat_c)
+                seg_d = seg_lens[i]
                 if seg_d < 0.2:
                     continue
                 u = get_gnode(valid_nds[i], lat0, lon0)
@@ -619,8 +890,8 @@ def build_tiles(
                 g_edges.append((u, v, seg_d, speed, g_flags, rclass, name or ref))
                 if not oneway:
                     g_edges.append((v, u, seg_d, speed, g_flags, rclass, name or ref))
-                if seg_d >= 18.0 and len(smart_hills) < 25:
-                    grade = abs(elevs[i + 1] - elevs[i]) / seg_d
+                if not is_elevated and seg_d >= 18.0 and len(smart_hills) < 25:
+                    grade = abs(raw_dem[i + 1] - raw_dem[i]) / seg_d
                     if 0.06 <= grade <= 0.22:
                         smart_hills.append({
                             "lat": round(0.5 * (lat0 + lat1), 6),
@@ -649,7 +920,7 @@ def build_tiles(
                     node_approaches[nid].append((dx / ln, dz / ln, width_m, rclass, speed))
 
         touched_tiles: set[tuple[int, int]] = set()
-        for lat, lon in coords:
+        for lat, lon in out_coords:
             tx, ty = geo_to_tile(lat, lon, zoom)
             if tile_in_region(tx, ty):
                 touched_tiles.add((tx, ty))
@@ -657,12 +928,12 @@ def build_tiles(
         for tx, ty in touched_tiles:
             olat, olon, m_lat, m_lon = tile_origins[(tx, ty)]
             local_pts = []
-            for (lat, lon), el in zip(coords, elevs):
+            for (lat, lon), el in zip(out_coords, out_elevs):
                 lx, lz = to_local(lat, lon, olat, olon, m_lat, m_lon)
                 local_pts.append((lx, el, lz))
-            pts_str = ";".join(f"{x:.2f},{y:.2f},{z:.2f}" for (x, y, z) in local_pts)
+            pts_str = ";".join(f"{x:.2f},{y:.3f},{z:.2f}" for (x, y, z) in local_pts)
             line = (
-                f"ROAD\t{r['id']}\t{rclass}\t{surf}\t{lanes_fwd}\t{lanes_bwd}\t"
+                f"ROAD\t{pr['id']}\t{rclass}\t{surf}\t{lanes_fwd}\t{lanes_bwd}\t"
                 f"{speed}\t{flags}\t{width_m:.2f}\t{name}\t{ref}\t{len(local_pts)}\t{pts_str}"
             )
             bucket = get_bucket(tx, ty)
@@ -684,19 +955,20 @@ def build_tiles(
                 rx, rz = -uz, ux
                 seg_yaw = heading_yaw_from_vec(ux, uz)
 
-                # Urban street lamps every 34m on lit urban roads
+                # Urban street lamps every 34m on lit urban roads (sit on bridge deck when elevated)
                 if (flags & FLAG_LIT) and rclass in (3, 4, 5, 6):
+                    lamp_off = (width_m * 0.5 + 0.35) if is_elevated else (width_m * 0.5 + 1.35)
                     while next_lamp < dist_acc + slen:
                         t = (next_lamp - dist_acc) / slen
-                        px = x0 + dx * t + rx * (width_m * 0.5 + 1.35)
+                        px = x0 + dx * t + rx * lamp_off
                         py = y0 + dy * t
-                        pz = z0 + dz * t + rz * (width_m * 0.5 + 1.35)
+                        pz = z0 + dz * t + rz * lamp_off
                         if abs(px) < 385.0 and abs(pz) < 385.0:
                             bucket.props.append(f"PROP\t{px:.2f}\t{py:.2f}\t{pz:.2f}\t{seg_yaw:.3f}\t0")
                         next_lamp += 34.0
 
-                # Leitpfosten every 50m on highways/rural primary/secondary/trunk roads
-                if rclass in (1, 2, 3, 4) and (flags & FLAG_CURBS) == 0:
+                # Leitpfosten every 50m on non-bridge rural highways/primary/secondary/trunk roads
+                if not is_elevated and rclass in (1, 2, 3, 4) and (flags & FLAG_CURBS) == 0:
                     while next_post < dist_acc + slen:
                         t = (next_post - dist_acc) / slen
                         for sgn in (-1.0, 1.0):
@@ -707,8 +979,8 @@ def build_tiles(
                                 bucket.props.append(f"PROP\t{px:.2f}\t{py:.2f}\t{pz:.2f}\t{seg_yaw:.3f}\t1")
                         next_post += 50.0
 
-                # Leitplanken (guardrails) on motorways and bridges
-                if rclass in (1, 2) or (flags & FLAG_BRIDGE):
+                # Leitplanken (guardrails) on ground motorways/trunks (bridges render integrated 3D concrete parapets & railings)
+                if not is_elevated and rclass in (1, 2):
                     steps = max(1, int(slen // 6.0))
                     for si in range(steps):
                         t = (si + 0.5) / steps
@@ -719,22 +991,22 @@ def build_tiles(
                             if abs(px) < 385.0 and abs(pz) < 385.0:
                                 bucket.props.append(f"PROP\t{px:.2f}\t{py:.2f}\t{pz:.2f}\t{seg_yaw:.3f}\t2")
 
-                # Sparse street trees along wide boulevards/secondary/tertiary roads
-                if rclass in (3, 4, 5) and len(bucket.vegts) < 280:
+                # Sparse street trees along non-bridge wide boulevards/secondary/tertiary roads
+                if not is_elevated and (flags & FLAG_RAMP) == 0 and rclass in (3, 4, 5) and len(bucket.vegts) < 280:
                     while next_tree < dist_acc + slen:
                         t = (next_tree - dist_acc) / slen
                         px = x0 + dx * t - rx * (width_m * 0.5 + 2.8)
                         py = y0 + dy * t
                         pz = z0 + dz * t - rz * (width_m * 0.5 + 2.8)
                         if abs(px) < 380.0 and abs(pz) < 380.0:
-                            sc = 0.85 + ((r["id"] + int(next_tree)) % 35) * 0.01
+                            sc = 0.85 + ((pr["id"] + int(next_tree)) % 35) * 0.01
                             bucket.vegts.append(f"VEGT\t{px:.2f}\t{py:.2f}\t{pz:.2f}\t{sc:.2f}\t{(next_tree * 0.7) % 6.28:.2f}\t3")
                         next_tree += 38.0
 
                 dist_acc += slen
 
             # Synthesize German StVO signs at key road entries
-            if len(local_pts) >= 2 and rclass in (3, 4, 5, 6, 7):
+            if not is_elevated and len(local_pts) >= 2 and rclass in (3, 4, 5, 6, 7):
                 x0, y0, z0 = local_pts[0]
                 x1, _, z1 = local_pts[1]
                 dx, dz = x1 - x0, z1 - z0
@@ -749,12 +1021,14 @@ def build_tiles(
                         bucket.signs.append(f"SIGN\t{sx:.2f}\t{y0:.2f}\t{sz:.2f}\t{face_yaw:.4f}\t{SIGN_LIVING_STREET}\t7\t1\tDE:325.1")
                     elif roundabout:
                         bucket.signs.append(f"SIGN\t{sx:.2f}\t{y0:.2f}\t{sz:.2f}\t{face_yaw:.4f}\t{SIGN_ROUNDABOUT}\t0\t1\tDE:215")
-                    elif speed in (30, 50, 70) and (r["id"] % 3 == 0):
+                    elif speed in (30, 50, 70) and (pr["id"] % 3 == 0):
                         skind = SIGN_ZONE_30 if (speed == 30 and rclass == 6) else SIGN_SPEED_LIMIT
                         scode = "DE:274.1" if skind == SIGN_ZONE_30 else f"DE:274-{speed}"
                         bucket.signs.append(f"SIGN\t{sx:.2f}\t{y0:.2f}\t{sz:.2f}\t{face_yaw:.4f}\t{skind}\t{speed}\t1\t{scode}")
-                    elif rclass in (3, 4) and (r["id"] % 4 == 0):
+                    elif rclass in (3, 4) and (pr["id"] % 4 == 0):
                         bucket.signs.append(f"SIGN\t{sx:.2f}\t{y0:.2f}\t{sz:.2f}\t{face_yaw:.4f}\t{SIGN_PRIORITY}\t0\t1\tDE:306")
+
+    print(f"[map-builder] Bridges/elevated ways: {elevated_bridge_count}, ramped approach ways: {ramped_road_count}")
 
     # 2. Buildings with real DEM base_y & roof:shape
     for b in buildings:
@@ -885,7 +1159,7 @@ def build_tiles(
             clusters.append((assigned_id, lat, lon))
 
         nx, nz = to_local(lat, lon, olat, olon, m_lat, m_lon)
-        ny = dem.sample_rel_y(lat, lon)
+        ny = node_road_y.get(nid, dem.sample_rel_y(lat, lon))
         approaches = node_approaches.get(nid) or [(0.0, -1.0, 6.5, 4, 50), (0.0, 1.0, 6.5, 4, 50)]
         dedup = []
         for ux, uz, rw, _, _ in approaches:
@@ -911,7 +1185,7 @@ def build_tiles(
             continue
         olat, olon, m_lat, m_lon = tile_origins[(tx, ty)]
         nx, nz = to_local(lat, lon, olat, olon, m_lat, m_lon)
-        ny = dem.sample_rel_y(lat, lon)
+        ny = node_road_y.get(nid, dem.sample_rel_y(lat, lon))
         approaches = node_approaches.get(nid, [])
         ux, uz, rw = (approaches[0][0], approaches[0][1], approaches[0][2]) if approaches else (0.0, -1.0, 6.0)
         rx, rz = -uz, ux
@@ -947,7 +1221,7 @@ def build_tiles(
         ly = dem.sample_rel_y(po["lat"], po["lon"])
         get_bucket(tx, ty).pois.append(f"POIS\t{lx:.2f}\t{ly:.2f}\t{lz:.2f}\t{po['cat']}\t{po['name']}")
 
-    # 7. Compile all non-empty tiles with DEMH heightmap grids via native C23 dsmt_writer
+    # 7. Compile all non-empty tiles with 33x33 seamless DEMH heightmap grids via native C23 dsmt_writer
     tiles_out = out_dir / "tiles" / str(zoom)
     tiles_out.mkdir(parents=True, exist_ok=True)
     manifest_tiles = []
@@ -962,7 +1236,7 @@ def build_tiles(
             min_x, max_z = to_local(b_min_lat, b_min_lon, olat, olon, m_lat, m_lon)
             max_x, min_z = to_local(b_max_lat, b_max_lon, olat, olon, m_lat, m_lon)
 
-            # Build 17x17 DEMH grid spanning [min_x..max_x] x [min_z..max_z]
+            # Build 33x33 seamless DEMH grid spanning [min_x..max_x] x [min_z..max_z]
             dem_vals = []
             for iz in range(DEM_GRID):
                 fz = iz / (DEM_GRID - 1)
@@ -971,13 +1245,13 @@ def build_tiles(
                 for ix in range(DEM_GRID):
                     fx = ix / (DEM_GRID - 1)
                     lon = b_min_lon + (b_max_lon - b_min_lon) * fx
-                    dem_vals.append(f"{dem.sample_rel_y(lat, lon):.2f}")
+                    dem_vals.append(f"{dem.sample_rel_y(lat, lon):.3f}")
 
             txt_file = tmp_path / f"{tx}_{ty}.dsmt.txt"
             with open(txt_file, "w", encoding="utf-8") as f:
                 f.write(
                     f"TILE\t{zoom}\t{tx}\t{ty}\t{country_iso}\t{olat:.8f}\t{olon:.8f}\t"
-                    f"{min_x:.2f}\t{max_x:.2f}\t{min_z:.2f}\t{max_z:.2f}\n"
+                    f"{min_x:.4f}\t{max_x:.4f}\t{min_z:.4f}\t{max_z:.4f}\n"
                 )
                 f.write(f"DEMH\t{DEM_GRID}\t{DEM_GRID}\t{','.join(dem_vals)}\n")
                 for row in bucket.roads:
@@ -1017,7 +1291,7 @@ def build_tiles(
     manifest = {
         "format": "dsmt",
         "format_version": 1,
-        "engine_version": "0.2.0",
+        "engine_version": "0.2.1",
         "zoom": zoom,
         "elev_ref_m": ELEV_REF_M,
         "routing_graph": "routing_graph.dsrg",
@@ -1080,6 +1354,7 @@ def build_tiles(
             "steep_hill": smart_hills,
             "railway_crossing": smart_rail,
             "zone30_rvl": smart_zone30,
+            "bridge": smart_bridges,
         },
     }
     (out_dir / "search_index.json").write_text(json.dumps(search_index, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
@@ -1087,12 +1362,13 @@ def build_tiles(
     total_bytes = sum(t["bytes"] for t in manifest_tiles)
     print(
         f"[map-builder] Built {len(manifest_tiles)} .dsmt tiles ({total_bytes / 1024:.1f} KiB), "
-        f"{len(street_index)} streets, {len(dedup_addr)} addresses, {len(pois_raw[:2500])} POIs -> {out_dir}"
+        f"{len(street_index)} streets, {len(dedup_addr)} addresses, {len(pois_raw[:2500])} POIs, "
+        f"{len(smart_bridges)} smart bridges -> {out_dir}"
     )
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="DriveSim 2 v0.2.0 Map Builder (OSM + DEM -> .dsmt + DSRG)")
+    ap = argparse.ArgumentParser(description="DriveSim 2 v0.2.1 Map Builder (OSM + DEM -> .dsmt + DSRG)")
     ap.add_argument("--osm", required=True, type=Path)
     ap.add_argument("--writer", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)

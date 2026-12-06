@@ -5,6 +5,49 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.2.1",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.2.1 — Road/bridge physics & 4-wheel tilt fix, grass-free asphalt, 3D bridges & mobile yellow steering slider",
+            [DS_LANG_DE] = "v0.2.1 — Straßen-/Brückenphysik & 4-Rad-Neigung, grasfreier Asphalt, 3D-Brücken & gelber Lenkregler für Mobilgeräte",
+            [DS_LANG_RU] = "v0.2.1 — Исправление проваливания под дорогу и наклона кузова, асфальт без травы, 3D-мосты и жёлтый ползунок руля",
+            [DS_LANG_ES] = "v0.2.1 — Física en carreteras/puentes e inclinación en 4 ruedas, asfalto sin hierba, puentes 3D y deslizador amarillo",
+            [DS_LANG_FR] = "v0.2.1 — Physique routes/ponts et inclinaison 4 roues, asphalte sans herbe, ponts 3D et curseur jaune mobile",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Unified C23 Ground Height Query: vehicle physics now samples the exact road and bridge deck surface geometry first (with seamless DEM fallback off-road), eliminating car sinking under asphalt and height drops at .dsmt tile borders.\n"
+                "- Accurate 4-wheel pitch & roll: computes vehicle pitch and roll from all 4 wheel contact points on the actual road/bridge surface with smooth damping and corrected lateral roll orientation.\n"
+                "- Zero grass on roads: 49x49 road-conforming terrain mesh, finer 6m road slope tessellation, seamless 33x33 DEM tiles, exact tile-seam scaling, and WebGL2 polygon depth offset eliminate terrain Z-fighting and grass poking through asphalt on hills and curves.\n"
+                "- Real 3D bridges & multi-level interchanges: full OSM bridge=* and layer=* parsing with smooth cosine approach ramps, solid concrete decks, parapets, steel railings, underpass-aware piers, and multi-level physics height disambiguation.\n"
+                "- New mobile touch steering control: replaced left/right arrow buttons with a single horizontal proportional steering slider with a bright yellow thumb, smooth auto-centering on release, and full multi-touch alongside Gas/Brake.",
+            [DS_LANG_DE] =
+                "- Einheitliche C23-Höhenabfrage (Ground Height Query): Die Fahrzeugphysik tastet nun direkt die reale Straßen- und Brückenfahrbahn ab (mit nahtlosem DEM-Fallback abseits der Straße) und verhindert Einsinken unter Asphalt sowie Sprünge an .dsmt-Kachelgrenzen.\n"
+                "- Korrekte 4-Rad-Neigung (Pitch & Roll): Berechnung von Nick- und Rollwinkel aus allen 4 Radkontaktpunkten auf der echten Fahrbahn/Brücke mit sanfter Dämpfung und korrigierter Querneigung.\n"
+                "- Kein Gras mehr auf der Straße: Straßenkonformes 49x49-Terrainnetz, feinere 6m-Straßentessellierung, nahtlose 33x33-DEM-Kacheln, exakte Kachelnaht-Skalierung und WebGL2-Polygon-Offset beseitigen Z-Fighting und durchbrechendes Gras an Hängen und Kurven.\n"
+                "- Echte 3D-Brücken & mehrstöckige Kreuzungen: Vollständiges OSM-Parsing von bridge=* und layer=* mit sanften Zufahrtsrampen, massiver Betonbrücke, Geländern, unterführungsbewussten Pfeilern und mehrstufiger Fahrbahnhöhe für die Physik.\n"
+                "- Neuer mobiler Touch-Lenkregler: Die getrennten Links-/Rechts-Pfeiltasten wurden durch einen horizontalen Proportional-Schieberegler mit auffälligem gelbem Knopf, sanfter Rückstellung zur Mitte und vollem Multitouch zusammen mit Gas/Bremse ersetzt.",
+            [DS_LANG_RU] =
+                "- Единый источник высоты (Ground Height Query) на C23: физика автомобиля теперь опирается на фактическую поверхность дороги и моста (с плавным fallback на DEM вне дорог), полностью устраняя проваливание машины под асфальт и разрывы на стыках тайлов .dsmt.\n"
+                "- Корректный наклон кузова (pitch и roll): тангаж и крен рассчитываются по 4 точкам контакта колёс с реальной поверхностью дороги/моста с плавным демпфированием и исправленным знаком поперечного крена.\n"
+                "- Устранена трава на асфальте: рельефная сетка 49×49 с выравниванием под дорожными коридорами, более мелкая тесселяция дорог (6 м), бесшовные DEM-тайлы 33×33, точная стыковка масштаба тайлов и WebGL2 glPolygonOffset полностью исключают Z-fighting и проступание травы на подъёмах и поворотах.\n"
+                "- Полноценные 3D-мосты и многоуровневые развязки: полный парсинг OSM bridge=* и layer=*, плавные заезды (рампы), просвет над нижней дорогой, бетонное полотно, ограждения и опоры, а также многоуровневая физика проезда по мосту и под мостом.\n"
+                "- Новое мобильное руление: раздельные стрелки «влево/вправо» заменены на один горизонтальный пропорциональный ползунок с ярким жёлтым бегунком, плавным автовозвратом в центр и полноценным мультитачем вместе с педалями «Газ/Тормоз».",
+            [DS_LANG_ES] =
+                "- Consulta unificada de altura (Ground Height Query) en C23: la física ahora consulta primero la geometría real de la calzada y puentes (con respaldo DEM continuo fuera de pista), evitando hundimientos bajo el asfalto y saltos en bordes de teselas .dsmt.\n"
+                "- Inclinación precisa (pitch y roll) en 4 ruedas: calcula cabeceo y balanceo desde los 4 puntos de contacto reales sobre la carretera/puente con amortiguación suave y orientación lateral corregida.\n"
+                "- Cero hierba sobre el asfalto: malla de terreno 49x49 adaptada a los corredores viales, teselación fina cada 6 m, teselas DEM 33x33 sin costuras y glPolygonOffset en WebGL2 eliminan el Z-fighting en cuestas y curvas.\n"
+                "- Puentes 3D e intersecciones multinivel: análisis completo de OSM bridge=* y layer=* con rampas suaves, tableros de hormigón, barandillas, pilares que respetan pasos inferiores y física multinivel.\n"
+                "- Nuevo control táctil de dirección móvil: se reemplazaron las flechas izquierda/derecha por un único deslizador horizontal proporcional con mando amarillo, retorno suave al centro y multitáctil completo junto a Gas/Freno.",
+            [DS_LANG_FR] =
+                "- Requête d'altitude unifiée (Ground Height Query) en C23 : la physique échantillonne d'abord la géométrie réelle de la chaussée et des ponts (avec repli DEM continu hors route), supprimant tout enfoncement sous l'asphalte et tout décrochage aux bordures des tuiles .dsmt.\n"
+                "- Inclinaison précise (tangage et roulis) sur 4 roues : calculée aux 4 points de contact réels sur la route/pont avec amortissement fluide et sens de roulis corrigé.\n"
+                "- Zéro herbe sur la route : maillage terrain 49x49 conformé sous les chaussées, tessellation routière fine tous les 6 m, tuiles DEM 33x33 sans couture et glPolygonOffset WebGL2 suppriment le Z-fighting dans les pentes et virages.\n"
+                "- Ponts 3D et échangeurs multi-niveaux : prise en charge complète des tags OSM bridge=* et layer=* avec rampes d'accès progressives, tabliers béton, garde-corps, piles évitant les passages inférieurs et physique multi-niveaux.\n"
+                "- Nouveau curseur de direction tactile mobile : remplacement des flèches gauche/droite par un curseur horizontal proportionnel à bouton jaune vif, retour fluide au centre et multi-touch complet avec Accélérateur/Frein.",
+        },
+    },
+    {
         .version = "0.2.0",
         .date = "2026-12",
         .title = {
