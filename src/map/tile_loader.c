@@ -151,6 +151,10 @@ static void on_tile_loaded(emscripten_fetch_t *fetch) {
                 ds_tile_parse((const uint8_t *)fetch->data, (size_t)fetch->numBytes, &parsed) == DS_OK) {
                 destroy_slot_resources(slot);
                 slot->data = parsed;
+                slot->tile_origin = ds_geo_origin_make((ds_latlon_t){
+                    slot->data.header.origin_lat,
+                    slot->data.header.origin_lon,
+                });
                 ds_tile_gpu_build(&slot->data, ctx->mgr->country, &slot->gpu);
                 slot->state = DS_TILE_READY;
                 ctx->mgr->loaded_count++;
@@ -327,13 +331,12 @@ ds_vec3_t ds_tile_mgr_slot_offset(const ds_tile_manager_t *mgr, const ds_tile_sl
 
 ds_vec3_t ds_tile_mgr_slot_scale(const ds_tile_manager_t *mgr, const ds_tile_slot_t *slot) {
     if (mgr == nullptr || slot == nullptr) return (ds_vec3_t){1.0f, 1.0f, 1.0f};
-    ds_latlon_t tile_origin = {slot->data.header.origin_lat, slot->data.header.origin_lon};
-    ds_geo_origin_t to = ds_geo_origin_make(tile_origin);
-    float sx = (to.meters_per_deg_lon > 1.0)
-        ? (float)(mgr->world_origin.meters_per_deg_lon / to.meters_per_deg_lon)
+    const ds_geo_origin_t *to = &slot->tile_origin;
+    float sx = (to->meters_per_deg_lon > 1.0)
+        ? (float)(mgr->world_origin.meters_per_deg_lon / to->meters_per_deg_lon)
         : 1.0f;
-    float sz = (to.meters_per_deg_lat > 1.0)
-        ? (float)(mgr->world_origin.meters_per_deg_lat / to.meters_per_deg_lat)
+    float sz = (to->meters_per_deg_lat > 1.0)
+        ? (float)(mgr->world_origin.meters_per_deg_lat / to->meters_per_deg_lat)
         : 1.0f;
     return (ds_vec3_t){sx, 1.0f, sz};
 }

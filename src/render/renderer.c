@@ -933,7 +933,7 @@ static void render_scene_pass(
             /* 1. DEM Terrain mesh with polygon depth offset so grass NEVER Z-fights or pokes through asphalt. */
             if (slot->gpu.terrain.vert_count > 0) {
                 glEnable(GL_POLYGON_OFFSET_FILL);
-                glPolygonOffset(2.5f, 4.0f);
+                glPolygonOffset(3.0f, 6.0f);
                 glUniform1i(sh->u_asphalt_mode, 2);
                 glUniform1i(sh->u_alpha_cutout, 0);
                 if (sat_on && slot->sat_tex != 0) {
@@ -1091,7 +1091,8 @@ void ds_renderer_draw_frame(
     if (r == nullptr || !r->initialized || gl == nullptr || cam == nullptr || sun == nullptr) return;
     r->frame_idx++;
 
-    bool shadows_on = (settings == nullptr || settings->shadows_enabled) && sun->direction.y > 0.05f;
+    /* Keep start/vehicle menus crisp and lightweight; render full directional sun shadows while driving. */
+    bool shadows_on = show_hud && (settings == nullptr || settings->shadows_enabled) && sun->direction.y > 0.05f;
     ds_mat4_t light_vp = ds_mat4_identity();
     if (shadows_on) {
         int sh_res = (settings && settings->gfx_quality == DS_GFX_HIGH) ? 2048 : 1024;

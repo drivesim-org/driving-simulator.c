@@ -28,6 +28,7 @@ typedef struct {
     uint32_t last_used_frame;
     ds_tile_data_t data;
     ds_tile_gpu_t gpu;
+    ds_geo_origin_t tile_origin;
 
     /* Optional aerial orthophoto texture (Hesse DOP20 / Esri World Imagery fallback) */
     GLuint sat_tex;

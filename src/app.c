@@ -175,11 +175,11 @@ void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
     ds_vehicle_def_init_builtin(&app->vehicle_def, app->settings.selected_vehicle);
 
     char cfg_url[160];
-    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.2.1-1", app->settings.selected_vehicle);
+    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.2.1-2", app->settings.selected_vehicle);
     fetch_asset(cfg_url, on_vehicle_json_fetched, app);
 
     char glb_url[160];
-    snprintf(glb_url, sizeof(glb_url), "assets/vehicles/%s/model.glb?v=0.2.1-1", app->settings.selected_vehicle);
+    snprintf(glb_url, sizeof(glb_url), "assets/vehicles/%s/model.glb?v=0.2.1-2", app->settings.selected_vehicle);
     fetch_asset(glb_url, on_vehicle_glb_fetched, app);
 }
 
@@ -304,10 +304,10 @@ ds_result_t ds_app_init(ds_app_t *app) {
     app->pending_snap = true;
 
     /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb). */
-    fetch_asset("assets/rules/DE/profile.json?v=0.2.1-1", on_profile_fetched, app);
-    fetch_asset("assets/signs/DE/atlas.png?v=0.2.1-1", on_signs_atlas_fetched, app);
-    fetch_asset("assets/textures/facade_de.png?v=0.2.1-1", on_facade_tex_fetched, app);
-    fetch_asset("assets/textures/roof_tiles_de.png?v=0.2.1-1", on_roof_tex_fetched, app);
+    fetch_asset("assets/rules/DE/profile.json?v=0.2.1-2", on_profile_fetched, app);
+    fetch_asset("assets/signs/DE/atlas.png?v=0.2.1-2", on_signs_atlas_fetched, app);
+    fetch_asset("assets/textures/facade_de.png?v=0.2.1-2", on_facade_tex_fetched, app);
+    fetch_asset("assets/textures/roof_tiles_de.png?v=0.2.1-2", on_roof_tex_fetched, app);
 
     char rg_url[256];
     snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg", DS_TILES_BASE_URL);
@@ -391,13 +391,13 @@ void ds_app_frame(ds_app_t *app) {
                 &app->vehicle, &app->vehicle_def, &app->input,
                 cs.ground_y, cs.slope_fwd, cs.slope_right, dt
             );
-            /* Post-step anti-sink clamp at new horizontal position so high-speed ramp entries never clip asphalt. */
+            /* Fast single-point post-step anti-sink clamp at new position for high-speed ramp entries. */
             if (fabsf(app->vehicle.speed_mps) > 0.05f) {
-                ds_chassis_sample_t post_cs = sample_vehicle_chassis(
-                    &app->tiles, app->vehicle.pos, app->vehicle.yaw_rad, &app->vehicle_def, true
+                float post_y = ds_tile_mgr_sample_surface(
+                    &app->tiles, app->vehicle.pos, app->vehicle.pos.y, true, nullptr, nullptr
                 );
-                if (app->vehicle.pos.y < post_cs.ground_y) {
-                    app->vehicle.pos.y = post_cs.ground_y;
+                if (app->vehicle.pos.y < post_y) {
+                    app->vehicle.pos.y = post_y;
                 }
             }
             if (app->vehicle.lights.click_pulse) {

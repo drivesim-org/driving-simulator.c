@@ -6,7 +6,7 @@
 // C23 simulation state onto the light-theme HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.2.1-1';
+  const ASSET_VER = '0.2.1-2';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
   const TILES_BASE = 'https://drivesim-org.github.io/driving-simulator.c';
@@ -1687,8 +1687,9 @@
     let frame = 0;
     let lastTs = performance.now();
     function tick(now) {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) * 0.001));
-      lastTs = now;
+      const nowTs = (typeof now === 'number' && Number.isFinite(now)) ? now : performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (nowTs - lastTs) * 0.001));
+      lastTs = nowTs;
       if (ready) {
         // Smoothly spring the mobile yellow steering slider back to center when released.
         if (!touch.steerDragging && Math.abs(touch.steerVal) > 0.0001) {
