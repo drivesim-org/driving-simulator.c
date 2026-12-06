@@ -514,8 +514,13 @@
     requestAnimationFrame(tick);
   }
 
+  const ASSET_VER = '0.1.0-3';
+
   window.Module = {
     canvas: $('canvas'),
+    locateFile(path) {
+      return `${path}?v=${ASSET_VER}`;
+    },
     async onRuntimeInitialized() {
       ready = true;
       syncUtcClock();
