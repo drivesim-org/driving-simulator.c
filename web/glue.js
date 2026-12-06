@@ -6,7 +6,7 @@
 // C23 simulation state onto the light-theme HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.2.0-4';
+  const ASSET_VER = '0.2.0-5';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
   const TILES_BASE = 'https://drivesim-org.github.io/driving-simulator.c';
@@ -1101,11 +1101,11 @@
   }
 
   function wireControlsAndUI() {
-    // Keyboard controls
-    window.addEventListener('keydown', (e) => {
+    // Keyboard controls (capture phase so map M/Esc and driving keys work reliably across layouts)
+    document.addEventListener('keydown', (e) => {
       if (!ready) return;
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-      if (e.code === 'Escape') {
+      if (e.code === 'Escape' || e.key === 'Escape') {
         if (!$('modal-fav-name').classList.contains('hidden')) { $('modal-fav-name').classList.add('hidden'); return; }
         if (map2d.openFlag) { map2d.close(); return; }
         if (!$('modal-changelog').classList.contains('hidden')) { $('modal-changelog').classList.add('hidden'); syncRenderPaused(); return; }
@@ -1113,13 +1113,15 @@
         if (!$('panel-seat').classList.contains('hidden')) { $('panel-seat').classList.add('hidden'); return; }
         if (latestHud && latestHud.photo) { Module._ds_action_toggle_photo(); return; }
       }
-      audio.ensure();
+      const isMapKey = e.code === 'KeyM' || e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь';
+      if (!e.repeat && isMapKey) {
+        e.preventDefault();
+        if (map2d.openFlag) map2d.close();
+        else if ((latestHud && latestHud.screen === 2) || !$('hud-root').classList.contains('hidden')) map2d.open();
+        return;
+      }
+      try { audio.ensure(); } catch (_) {}
       if (!e.repeat) {
-        if (e.code === 'KeyM') {
-          if (map2d.openFlag) map2d.close();
-          else if (latestHud && latestHud.screen === 2) map2d.open();
-          return;
-        }
         if (map2d.openFlag) return;
 
         if (e.code === 'KeyF') { Module._ds_action_toggle_photo(); return; }
@@ -1156,7 +1158,7 @@
       }
       keys.add(e.code);
       pushAnalogInput();
-    });
+    }, true);
 
     window.addEventListener('keyup', (e) => {
       keys.delete(e.code);
