@@ -13,11 +13,17 @@ option(DRIVESIM_SANITIZERS "Enable ASan and UBSan on native builds" OFF)
 set(DRIVESIM_CORE_SOURCES
     src/core/geo.c
     src/core/sun.c
+    src/core/settings.c
     src/i18n/i18n.c
     src/i18n/changelog.c
     src/map/dsmt_format.c
+    src/map/snap_to_road.c
+    src/map/traffic_lights.c
     src/rules/license_cat.c
     src/rules/country_profile.c
+    src/vehicle/vehicle_def.c
+    src/vehicle/vehicle_lights.c
+    src/vehicle/vehicle_physics.c
 )
 
 add_library(drivesim_core STATIC ${DRIVESIM_CORE_SOURCES})
@@ -87,6 +93,7 @@ else()
         tests/test_sun.c
         tests/test_i18n.c
         tests/test_dsmt.c
+        tests/test_physics.c
     )
     target_link_libraries(drivesim_tests PRIVATE drivesim_core m)
     target_compile_options(drivesim_tests PRIVATE -Wall -Wextra -Werror)

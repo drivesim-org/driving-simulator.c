@@ -1,0 +1,124 @@
+{
+  "id": "family_suv",
+  "license_category": "B",
+  "name": {
+    "en": "Kassel Cross SUV",
+    "de": "Kassel Cross SUV",
+    "ru": "Кассель Кросс SUV",
+    "es": "Kassel Cross SUV",
+    "fr": "Kassel Cross SUV"
+  },
+  "description": {
+    "en": "Elevated driving position and extra stability for urban & rural roads.",
+    "de": "Erhöhte Sitzposition und hohe Übersicht für Stadt und Landstraße.",
+    "ru": "Высокая посадка и отличный обзор на городских и загородных дорогах.",
+    "es": "Posición elevada y excelente visibilidad.",
+    "fr": "Position de conduite surélevée et excellente visibilité."
+  },
+  "model": "assets/vehicles/family_suv/model.glb",
+  "branding": {
+    "rear_bumper_text": "maureranton.com"
+  },
+  "dimensions": {
+    "length_m": 4.52,
+    "width_m": 1.88,
+    "height_m": 1.66,
+    "wheelbase_m": 2.72,
+    "track_width_m": 1.72,
+    "ground_clearance_m": 0.29,
+    "mass_kg": 1680
+  },
+  "wheels": [
+    {
+      "node": "wheel_fl",
+      "pos": [
+        -0.86,
+        0.36,
+        -1.36
+      ],
+      "radius_m": 0.36,
+      "steerable": true,
+      "driven": true
+    },
+    {
+      "node": "wheel_fr",
+      "pos": [
+        0.86,
+        0.36,
+        -1.36
+      ],
+      "radius_m": 0.36,
+      "steerable": true,
+      "driven": true
+    },
+    {
+      "node": "wheel_rl",
+      "pos": [
+        -0.86,
+        0.36,
+        1.36
+      ],
+      "radius_m": 0.36,
+      "steerable": false,
+      "driven": false
+    },
+    {
+      "node": "wheel_rr",
+      "pos": [
+        0.86,
+        0.36,
+        1.36
+      ],
+      "radius_m": 0.36,
+      "steerable": false,
+      "driven": false
+    }
+  ],
+  "hitch": {
+    "supported": true,
+    "pos": [
+      0.0,
+      0.47,
+      2.4099999999999997
+    ]
+  },
+  "cameras": {
+    "chase": {
+      "offset": [
+        0.0,
+        2.35,
+        6.609999999999999
+      ],
+      "look_at": [
+        0.0,
+        1.05,
+        -2.0
+      ]
+    },
+    "hood": {
+      "pos": [
+        0.0,
+        1.2824,
+        -0.63
+      ]
+    },
+    "cockpit": {
+      "pos": [
+        -0.36,
+        1.42,
+        0.18
+      ],
+      "fov_deg": 68.0
+    }
+  },
+  "physics": {
+    "engine_power_kw": 125,
+    "max_speed_kmh": 200,
+    "max_steer_deg": 35.0,
+    "accel_mps2": 4.2,
+    "brake_mps2": 8.8,
+    "drag_coeff": 0.3,
+    "default_transmission": "auto",
+    "supports_manual": true
+  }
+}
