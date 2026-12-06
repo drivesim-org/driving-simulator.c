@@ -15,6 +15,17 @@ typedef enum : uint8_t {
     DS_CAM_COUNT = 3,
 } ds_camera_mode_t;
 
+typedef enum : uint8_t {
+    DS_TRANS_AUTO = 0, /* Automatic transmission (default) */
+    DS_TRANS_MANUAL = 1, /* Manual transmission with clutch, stall & hill rollback */
+} ds_transmission_t;
+
+typedef enum : uint8_t {
+    DS_GFX_LOW = 0,
+    DS_GFX_MEDIUM = 1,
+    DS_GFX_HIGH = 2,
+} ds_gfx_quality_t;
+
 typedef struct {
     ds_lang_t lang;
     ds_time_mode_t time_mode;
@@ -22,6 +33,30 @@ typedef struct {
     bool audio_enabled;
     ds_camera_mode_t camera_mode;
     char selected_vehicle[32];
+
+    /* v0.2.0 driving & gearbox settings */
+    ds_transmission_t transmission;
+    uint16_t engine_power_pct; /* 50 .. 200 (default 100) */
+
+    /* v0.2.0 graphics & satellite layer */
+    ds_gfx_quality_t gfx_quality; /* Controls draw distance, tree density & shadow resolution */
+    bool shadows_enabled;
+    bool antialias_enabled;
+    bool satellite_layer; /* Open Hesse DOP20 orthophoto ground layer */
+
+    /* v0.2.0 mirrors, cockpit & seat/FOV (F2 / F4) */
+    bool virtual_mirrors; /* F2 virtual mirrors on screen */
+    bool smart_cockpit_look; /* Auto glance into steering/blinker direction */
+    float cockpit_opacity; /* 0.25 .. 1.0 */
+    float seat_x; /* -0.25 .. +0.25 m */
+    float seat_y; /* -0.20 .. +0.25 m */
+    float seat_z; /* -0.30 .. +0.30 m */
+    float cockpit_fov; /* 50 .. 90 deg */
+
+    /* v0.2.0 POI & Route Advisor */
+    uint16_t poi_filter_mask; /* 9-bit mask for ds_poi_cat_t */
+    bool poi_3d_markers;
+    bool voice_guidance;
 } ds_settings_t;
 
 void ds_settings_init_defaults(ds_settings_t *s);

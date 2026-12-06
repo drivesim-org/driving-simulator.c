@@ -19,6 +19,22 @@ void ds_settings_init_defaults(ds_settings_t *s) {
         .audio_enabled = true,
         .camera_mode = DS_CAM_CHASE,
         .selected_vehicle = "compact_hatch",
+        .transmission = DS_TRANS_AUTO,
+        .engine_power_pct = 100U,
+        .gfx_quality = DS_GFX_MEDIUM,
+        .shadows_enabled = true,
+        .antialias_enabled = true,
+        .satellite_layer = false,
+        .virtual_mirrors = false,
+        .smart_cockpit_look = true,
+        .cockpit_opacity = 1.0f,
+        .seat_x = 0.0f,
+        .seat_y = 0.0f,
+        .seat_z = 0.0f,
+        .cockpit_fov = 68.0f,
+        .poi_filter_mask = 0x1FFU,
+        .poi_3d_markers = true,
+        .voice_guidance = true,
     };
 }
 
@@ -27,13 +43,34 @@ size_t ds_settings_to_json(const ds_settings_t *s, char *buf, size_t cap) {
     int n = snprintf(
         buf, cap,
         "{\"lang\":\"%s\",\"time_mode\":%u,\"manual_hour\":%.2f,"
-        "\"audio_enabled\":%s,\"camera_mode\":%u,\"selected_vehicle\":\"%s\"}",
+        "\"audio_enabled\":%s,\"camera_mode\":%u,\"selected_vehicle\":\"%s\","
+        "\"transmission\":%u,\"engine_power_pct\":%u,\"gfx_quality\":%u,"
+        "\"shadows_enabled\":%s,\"antialias_enabled\":%s,\"satellite_layer\":%s,"
+        "\"virtual_mirrors\":%s,\"smart_cockpit_look\":%s,\"cockpit_opacity\":%.2f,"
+        "\"seat_x\":%.3f,\"seat_y\":%.3f,\"seat_z\":%.3f,\"cockpit_fov\":%.1f,"
+        "\"poi_filter_mask\":%u,\"poi_3d_markers\":%s,\"voice_guidance\":%s}",
         ds_lang_code(s->lang),
         (unsigned)s->time_mode,
         (double)s->manual_hour,
         s->audio_enabled ? "true" : "false",
         (unsigned)s->camera_mode,
-        s->selected_vehicle
+        s->selected_vehicle,
+        (unsigned)s->transmission,
+        (unsigned)s->engine_power_pct,
+        (unsigned)s->gfx_quality,
+        s->shadows_enabled ? "true" : "false",
+        s->antialias_enabled ? "true" : "false",
+        s->satellite_layer ? "true" : "false",
+        s->virtual_mirrors ? "true" : "false",
+        s->smart_cockpit_look ? "true" : "false",
+        (double)s->cockpit_opacity,
+        (double)s->seat_x,
+        (double)s->seat_y,
+        (double)s->seat_z,
+        (double)s->cockpit_fov,
+        (unsigned)s->poi_filter_mask,
+        s->poi_3d_markers ? "true" : "false",
+        s->voice_guidance ? "true" : "false"
     );
     return n > 0 ? (size_t)n : 0;
 }
@@ -48,7 +85,7 @@ void ds_settings_from_json(ds_settings_t *s, const char *json, size_t len) {
 
     jsmn_parser p;
     jsmn_init(&p);
-    jsmntok_t toks[64];
+    jsmntok_t toks[128];
     int n = jsmn_parse(&p, json, len, toks, DS_ARRAY_LEN(toks));
     if (n < 1 || toks[0].type != JSMN_OBJECT) return;
 
@@ -67,8 +104,7 @@ void ds_settings_from_json(ds_settings_t *s, const char *json, size_t len) {
             unsigned long tm = strtoul(tmp, nullptr, 10);
             if (tm <= DS_TIME_MANUAL_SLIDER) s->time_mode = (ds_time_mode_t)tm;
         } else if (tok_eq(json, k, "manual_hour")) {
-            float h = strtof(tmp, nullptr);
-            s->manual_hour = ds_clampf(h, 0.0f, 24.0f);
+            s->manual_hour = ds_clampf(strtof(tmp, nullptr), 0.0f, 24.0f);
         } else if (tok_eq(json, k, "audio_enabled")) {
             s->audio_enabled = (strcmp(tmp, "true") == 0);
         } else if (tok_eq(json, k, "camera_mode")) {
@@ -78,6 +114,43 @@ void ds_settings_from_json(ds_settings_t *s, const char *json, size_t len) {
             if (clen > 0U && clen < sizeof(s->selected_vehicle)) {
                 memcpy(s->selected_vehicle, tmp, clen + 1U);
             }
+        } else if (tok_eq(json, k, "transmission")) {
+            unsigned long tr = strtoul(tmp, nullptr, 10);
+            if (tr <= DS_TRANS_MANUAL) s->transmission = (ds_transmission_t)tr;
+        } else if (tok_eq(json, k, "engine_power_pct")) {
+            unsigned long ep = strtoul(tmp, nullptr, 10);
+            if (ep < 50U) ep = 50U;
+            if (ep > 200U) ep = 200U;
+            s->engine_power_pct = (uint16_t)ep;
+        } else if (tok_eq(json, k, "gfx_quality")) {
+            unsigned long gq = strtoul(tmp, nullptr, 10);
+            if (gq <= DS_GFX_HIGH) s->gfx_quality = (ds_gfx_quality_t)gq;
+        } else if (tok_eq(json, k, "shadows_enabled")) {
+            s->shadows_enabled = (strcmp(tmp, "true") == 0);
+        } else if (tok_eq(json, k, "antialias_enabled")) {
+            s->antialias_enabled = (strcmp(tmp, "true") == 0);
+        } else if (tok_eq(json, k, "satellite_layer")) {
+            s->satellite_layer = (strcmp(tmp, "true") == 0);
+        } else if (tok_eq(json, k, "virtual_mirrors")) {
+            s->virtual_mirrors = (strcmp(tmp, "true") == 0);
+        } else if (tok_eq(json, k, "smart_cockpit_look")) {
+            s->smart_cockpit_look = (strcmp(tmp, "true") == 0);
+        } else if (tok_eq(json, k, "cockpit_opacity")) {
+            s->cockpit_opacity = ds_clampf(strtof(tmp, nullptr), 0.25f, 1.0f);
+        } else if (tok_eq(json, k, "seat_x")) {
+            s->seat_x = ds_clampf(strtof(tmp, nullptr), -0.25f, 0.25f);
+        } else if (tok_eq(json, k, "seat_y")) {
+            s->seat_y = ds_clampf(strtof(tmp, nullptr), -0.20f, 0.25f);
+        } else if (tok_eq(json, k, "seat_z")) {
+            s->seat_z = ds_clampf(strtof(tmp, nullptr), -0.30f, 0.30f);
+        } else if (tok_eq(json, k, "cockpit_fov")) {
+            s->cockpit_fov = ds_clampf(strtof(tmp, nullptr), 50.0f, 90.0f);
+        } else if (tok_eq(json, k, "poi_filter_mask")) {
+            s->poi_filter_mask = (uint16_t)(strtoul(tmp, nullptr, 10) & 0x1FFU);
+        } else if (tok_eq(json, k, "poi_3d_markers")) {
+            s->poi_3d_markers = (strcmp(tmp, "true") == 0);
+        } else if (tok_eq(json, k, "voice_guidance")) {
+            s->voice_guidance = (strcmp(tmp, "true") == 0);
         }
     }
 }

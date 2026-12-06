@@ -57,8 +57,8 @@ typedef struct {
     bool pending_click_audio;
 
     /* Cached JSON output buffers for thin JS glue */
-    char hud_json[768];
-    char settings_json[256];
+    char hud_json[1536];
+    char settings_json[1024];
     char categories_json[1536];
 } ds_app_t;
 

@@ -17,6 +17,7 @@ set(DRIVESIM_CORE_SOURCES
     src/i18n/i18n.c
     src/i18n/changelog.c
     src/map/dsmt_format.c
+    src/map/router.c
     src/map/snap_to_road.c
     src/map/traffic_lights.c
     src/render/camera.c
