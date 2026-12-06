@@ -423,23 +423,25 @@
   }
 
   function wireControlsAndUI() {
-    // Keyboard controls
-    window.addEventListener('keydown', (e) => {
+    // Keyboard controls (capture phase so map M/Esc and driving keys work reliably across layouts)
+    document.addEventListener('keydown', (e) => {
       if (!ready) return;
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-      if (e.code === 'Escape') {
+      if (e.code === 'Escape' || e.key === 'Escape') {
         if (minimapExpanded) { setMinimapExpanded(false); return; }
         if (!$('modal-changelog').classList.contains('hidden')) { $('modal-changelog').classList.add('hidden'); syncRenderPaused(); return; }
         if (!$('modal-settings').classList.contains('hidden')) { $('modal-settings').classList.add('hidden'); syncRenderPaused(); return; }
       }
-      audio.ensure();
+      const isMapKey = e.code === 'KeyM' || e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь';
+      if (!e.repeat && isMapKey) {
+        e.preventDefault();
+        if (minimapExpanded) setMinimapExpanded(false);
+        else if (currentScreen === 2 || !$('hud-root').classList.contains('hidden')) setMinimapExpanded(true);
+        return;
+      }
+      try { audio.ensure(); } catch (_) {}
       if (!e.repeat) {
-        if (e.code === 'KeyM') {
-          if (minimapExpanded) setMinimapExpanded(false);
-          else if (currentScreen === 2) setMinimapExpanded(true);
-          return;
-        }
-        if (e.code === 'Space') { e.preventDefault(); Module._ds_action_handbrake(); }
+        if (e.code === 'Space' || e.key === ' ') { e.preventDefault(); Module._ds_action_handbrake(); }
         else if (e.code === 'KeyQ') Module._ds_action_blinker_left();
         else if (e.code === 'KeyE') Module._ds_action_blinker_right();
         else if (e.code === 'KeyX') Module._ds_action_hazard();
@@ -455,7 +457,7 @@
       }
       keys.add(e.code);
       pushAnalogInput();
-    });
+    }, true);
 
     window.addEventListener('keyup', (e) => {
       keys.delete(e.code);
@@ -623,7 +625,7 @@
     requestAnimationFrame(tick);
   }
 
-  const ASSET_VER = '0.1.0-4';
+  const ASSET_VER = '0.1.0-5';
 
   window.Module = {
     canvas: $('canvas'),
