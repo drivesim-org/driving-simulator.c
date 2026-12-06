@@ -405,7 +405,7 @@ ds_result_t ds_tile_serialize(const ds_tile_data_t *tile, uint8_t **out_buf, siz
 
     /* Chunk directory entries. */
     struct {
-        char code[4];
+        const char *code;
         size_t off;
         size_t len;
     } dirs[6] = {
