@@ -1,0 +1,76 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* DriveSim 2: Your Streets — Top-level application state & C23 simulation loop */
+
+#ifndef DRIVESIM_APP_H
+#define DRIVESIM_APP_H
+
+#include "core/geo.h"
+#include "core/settings.h"
+#include "core/sun.h"
+#include "core/types.h"
+#include "i18n/i18n.h"
+#include "rules/country_profile.h"
+#include "rules/license_cat.h"
+#include "vehicle/vehicle_def.h"
+#include "vehicle/vehicle_physics.h"
+
+#ifdef __EMSCRIPTEN__
+
+#include "map/tile_loader.h"
+#include "render/camera.h"
+#include "render/gl_ctx.h"
+#include "render/renderer.h"
+
+typedef enum : uint8_t {
+    DS_SCREEN_CATEGORY = 0,
+    DS_SCREEN_VEHICLE = 1,
+    DS_SCREEN_DRIVING = 2,
+} ds_screen_t;
+
+typedef struct {
+    ds_gl_ctx_t gl;
+    ds_renderer_t renderer;
+    ds_tile_manager_t tiles;
+    ds_camera_t camera;
+
+    ds_country_profile_t country;
+    ds_settings_t settings;
+    ds_utc_datetime_t utc_now;
+    ds_screen_t screen;
+    ds_license_cat_id_t selected_category;
+
+    ds_vehicle_def_t vehicle_def;
+    ds_vehicle_state_t vehicle;
+    ds_vehicle_input_t input;
+
+    double last_time_s;
+    double sim_time_s;
+    float preview_angle;
+
+    /* GPS / Snap-to-Road state */
+    bool pending_snap;
+    bool snapped_once;
+    ds_latlon_t target_spawn;
+    char current_street[64];
+    int notice_str_id; /* 0 = none, else ds_str_id_t */
+    float notice_timer;
+    bool pending_click_audio;
+
+    /* Cached JSON output buffers for thin JS glue */
+    char hud_json[768];
+    char settings_json[256];
+    char categories_json[1536];
+} ds_app_t;
+
+ds_result_t ds_app_init(ds_app_t *app);
+void ds_app_frame(ds_app_t *app);
+void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id);
+void ds_app_start_driving(ds_app_t *app);
+void ds_app_on_gps_position(ds_app_t *app, double lat, double lon);
+void ds_app_on_gps_fallback(ds_app_t *app);
+const char *ds_app_build_hud_json(ds_app_t *app);
+const char *ds_app_build_categories_json(ds_app_t *app);
+
+#endif /* __EMSCRIPTEN__ */
+
+#endif /* DRIVESIM_APP_H */

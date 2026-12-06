@@ -2,18 +2,220 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>DriveSim 2: Your Streets</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
-  <div id="ui-root" class="ui-root">
-    <div class="boot-card">
-      <h1 id="app-title">DriveSim 2: Your Streets</h1>
-      <p id="app-status">Loading WebAssembly (C23 / WebGL2)...</p>
+
+  <!-- Loading overlay -->
+  <div id="boot-overlay" class="overlay-center">
+    <div class="card boot-card">
+      <h1 id="boot-title">DriveSim 2: Your Streets</h1>
+      <p id="boot-status">Loading C23 / WebGL2 engine...</p>
     </div>
   </div>
+
+  <!-- Screen 1: Driving License Category Selection -->
+  <div id="screen-category" class="screen-overlay hidden">
+    <div class="panel menu-panel">
+      <header class="panel-header">
+        <div>
+          <h1 id="cat-app-title" class="brand-title">DriveSim 2: Your Streets</h1>
+          <p id="cat-subtitle" class="brand-subtitle"></p>
+        </div>
+        <div class="header-actions">
+          <button id="btn-whats-new-cat" class="btn btn-secondary" type="button"></button>
+          <button id="btn-settings-cat" class="btn btn-secondary" type="button"></button>
+        </div>
+      </header>
+
+      <h2 id="cat-heading" class="section-title"></h2>
+      <div id="category-grid" class="category-grid"></div>
+
+      <footer class="panel-footer">
+        <span id="cat-country-badge" class="pill"></span>
+        <span id="cat-license-badge" class="pill pill-muted"></span>
+        <span id="cat-version-badge" class="pill pill-muted"></span>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Screen 2: Vehicle Selection (live 3D rotating vehicle preview on canvas) -->
+  <div id="screen-vehicle" class="screen-overlay screen-vehicle hidden">
+    <div class="panel vehicle-panel">
+      <header class="panel-header">
+        <div>
+          <button id="btn-back-cat" class="btn btn-ghost btn-sm" type="button"></button>
+          <h2 id="veh-heading" class="section-title"></h2>
+        </div>
+        <div class="header-actions">
+          <button id="btn-whats-new-veh" class="btn btn-secondary btn-sm" type="button"></button>
+          <button id="btn-settings-veh" class="btn btn-secondary btn-sm" type="button"></button>
+        </div>
+      </header>
+
+      <div id="vehicle-list" class="vehicle-list"></div>
+
+      <div class="vehicle-actions">
+        <button id="btn-start-drive" class="btn btn-primary btn-lg" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Screen 3: Driving HUD -->
+  <div id="hud-root" class="hud-root hidden">
+    <!-- Top bar -->
+    <div class="hud-top">
+      <div class="hud-top-left">
+        <button id="btn-hud-menu" class="btn btn-surface btn-sm" type="button">☰</button>
+        <button id="btn-hud-settings" class="btn btn-surface btn-sm" type="button">⚙</button>
+        <button id="btn-hud-changelog" class="btn btn-surface btn-sm" type="button">★</button>
+        <div id="hud-street" class="hud-pill street-pill">Friedrich-Ebert-Allee</div>
+      </div>
+      <div id="hud-notice" class="hud-notice hidden"></div>
+    </div>
+
+    <!-- Permanent high-visibility Handbrake warning indicator -->
+    <div id="hud-handbrake-banner" class="handbrake-banner hidden" role="status" aria-live="polite">
+      <span class="hb-circle">P</span>
+      <span id="hud-handbrake-label">HANDBRAKE</span>
+    </div>
+
+    <!-- Instrument cluster & quick actions -->
+    <div class="hud-cluster">
+      <div class="cluster-indicators">
+        <span id="ind-left" class="ind-lamp" title="Left blinker (Q)">◀</span>
+        <span id="ind-low" class="ind-lamp" title="Low beam (L)">🔦</span>
+        <span id="ind-high" class="ind-lamp ind-blue" title="High beam (K)">☀</span>
+        <span id="ind-hazard" class="ind-lamp ind-red" title="Hazard (X)">▲</span>
+        <span id="ind-right" class="ind-lamp" title="Right blinker (E)">▶</span>
+      </div>
+
+      <div class="cluster-main">
+        <div class="speed-box">
+          <span id="hud-speed">0</span>
+          <span id="hud-unit" class="speed-unit">km/h</span>
+        </div>
+        <div class="gear-box">
+          <span id="hud-gear" class="gear-letter">D</span>
+          <span id="hud-gear-num" class="gear-num">1</span>
+        </div>
+        <div id="hud-cruise-pill" class="cruise-pill hidden">
+          <span id="hud-cruise-label">TEMPOMAT</span>
+          <strong id="hud-cruise-val">50</strong>
+        </div>
+      </div>
+
+      <div class="cluster-actions">
+        <button id="act-bl" class="btn-chip" type="button" title="Q">◀</button>
+        <button id="act-br" class="btn-chip" type="button" title="E">▶</button>
+        <button id="act-haz" class="btn-chip" type="button" title="X">▲</button>
+        <button id="act-low" class="btn-chip" type="button" title="L">💡</button>
+        <button id="act-high" class="btn-chip" type="button" title="K">☀</button>
+        <button id="act-cruise" class="btn-chip" type="button" title="T">CC</button>
+        <button id="act-hb" class="btn-chip btn-chip-hb" type="button" title="Space">(P)</button>
+        <button id="act-cam" class="btn-chip" type="button" title="C">📷</button>
+        <button id="act-horn" class="btn-chip" type="button" title="H">📢</button>
+      </div>
+      <div id="hud-controls-hint" class="controls-hint"></div>
+    </div>
+
+    <!-- Smartphone Touch Controls (Left: Steering, Right: Gas & Brake Pedals) -->
+    <div id="touch-controls" class="touch-controls">
+      <div class="touch-left">
+        <button id="touch-steer-l" class="touch-btn touch-steer" type="button" aria-label="Steer Left">◀</button>
+        <button id="touch-steer-r" class="touch-btn touch-steer" type="button" aria-label="Steer Right">▶</button>
+      </div>
+      <div class="touch-right">
+        <button id="touch-brake" class="touch-btn touch-pedal touch-brake" type="button">STOP</button>
+        <button id="touch-gas" class="touch-btn touch-pedal touch-gas" type="button">GAS</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="modal-settings" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="set-title">Settings</h2>
+        <button id="btn-close-settings" class="btn btn-ghost btn-sm" type="button">✕</button>
+      </div>
+
+      <div class="form-group">
+        <label id="lbl-lang" for="sel-lang"></label>
+        <select id="sel-lang" class="form-control">
+          <option value="0">English</option>
+          <option value="1">Deutsch</option>
+          <option value="2">Русский</option>
+          <option value="3">Español</option>
+          <option value="4">Français</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label id="lbl-time-mode" for="sel-time-mode"></label>
+        <select id="sel-time-mode" class="form-control">
+          <option id="opt-time-day" value="0"></option>
+          <option id="opt-time-real" value="1"></option>
+          <option id="opt-time-manual" value="2"></option>
+        </select>
+      </div>
+
+      <div id="manual-hour-row" class="form-group hidden">
+        <label for="rng-hour">
+          <span id="lbl-time-hour"></span>: <strong id="val-hour">12:00</strong>
+        </label>
+        <input id="rng-hour" type="range" min="0" max="24" step="0.25" value="12" class="form-range">
+      </div>
+
+      <div class="form-group">
+        <label id="lbl-cam-mode" for="sel-cam-mode"></label>
+        <select id="sel-cam-mode" class="form-control">
+          <option id="opt-cam-chase" value="0"></option>
+          <option id="opt-cam-hood" value="1"></option>
+          <option id="opt-cam-cockpit" value="2"></option>
+        </select>
+      </div>
+
+      <div class="form-group form-check">
+        <input id="chk-audio" type="checkbox" checked>
+        <label id="lbl-audio" for="chk-audio"></label>
+      </div>
+
+      <div class="modal-footer">
+        <button id="btn-done-settings" class="btn btn-primary" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- What's New Modal (5 languages) -->
+  <div id="modal-changelog" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="chg-title">What's new</h2>
+        <button id="btn-close-changelog" class="btn btn-ghost btn-sm" type="button">✕</button>
+      </div>
+      <div id="changelog-list" class="changelog-list"></div>
+      <div class="modal-footer">
+        <button id="btn-done-changelog" class="btn btn-primary" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Smartphone Back-Button Exit Confirmation Dialog -->
+  <div id="modal-exit" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2 id="exit-title"></h2>
+      <p id="exit-body" class="modal-text"></p>
+      <div class="modal-footer modal-footer-split">
+        <button id="btn-exit-continue" class="btn btn-primary" type="button"></button>
+        <button id="btn-exit-confirm" class="btn btn-danger" type="button"></button>
+      </div>
+    </div>
+  </div>
+
   <script src="glue.js"></script>
   <script async src="drivesim.js"></script>
 </body>

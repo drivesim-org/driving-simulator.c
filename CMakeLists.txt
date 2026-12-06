@@ -42,6 +42,7 @@ if(EMSCRIPTEN)
 
     add_executable(drivesim
         src/main.c
+        src/app.c
         src/map/road_mesh.c
         src/map/tile_loader.c
         src/render/gl_ctx.c
@@ -64,7 +65,7 @@ if(EMSCRIPTEN)
         -sALLOW_MEMORY_GROWTH=1
         -sFETCH=1
         -sENVIRONMENT=web
-        "-sEXPORTED_FUNCTIONS=_main,_ds_get_version,_ds_get_i18n,_ds_set_lang,_ds_get_lang,_ds_get_changelog_title,_ds_get_changelog_body"
+        "-sEXPORTED_FUNCTIONS=_main,_ds_get_version,_ds_get_i18n,_ds_set_lang,_ds_get_lang,_ds_get_changelog_count,_ds_get_changelog_title,_ds_get_changelog_body,_ds_get_categories_json,_ds_get_hud_json,_ds_get_settings_json,_ds_load_settings_json,_ds_set_time_mode,_ds_set_manual_hour,_ds_set_audio_enabled,_ds_set_camera_mode,_ds_set_utc_clock,_ds_set_screen,_ds_select_vehicle,_ds_on_gps_position,_ds_on_gps_fallback,_ds_input_analog,_ds_action_handbrake,_ds_action_blinker_left,_ds_action_blinker_right,_ds_action_hazard,_ds_action_low_beam,_ds_action_high_beam,_ds_action_cruise,_ds_action_cruise_adj,_ds_action_cycle_camera"
         "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToUTF8,lengthBytesUTF8"
     )
 
