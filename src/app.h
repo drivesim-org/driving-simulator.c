@@ -54,6 +54,7 @@ typedef struct {
     float photo_right;
     float photo_up;
     bool photo_fast;
+    bool render_paused;
 
     double last_time_s;
     double sim_time_s;

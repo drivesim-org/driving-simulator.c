@@ -6,7 +6,7 @@
 // C23 simulation state onto the light-theme HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.2.0-2';
+  const ASSET_VER = '0.2.0-3';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
   const TILES_BASE = 'https://drivesim-org.github.io/driving-simulator.c';
@@ -503,10 +503,10 @@
 
   // Favorite naming modal
   let pendingFavTarget = null;
-  let favOpenedAt = 0;
+  let favEnterArmed = false;
   function openFavPrompt(lat, lon, sub, defaultName = '', editIdx = -1) {
     pendingFavTarget = { lat, lon, sub: sub || '', editIdx };
-    favOpenedAt = Date.now();
+    favEnterArmed = false;
     const inp = $('inp-fav-name');
     inp.value = defaultName;
     $('modal-fav-name').classList.remove('hidden');
@@ -606,6 +606,7 @@
     },
     open() {
       this.openFlag = true;
+      if (ready && Module._ds_set_render_paused) Module._ds_set_render_paused(1);
       if (latestHud) {
         this.centerLat = latestHud.lat;
         this.centerLon = latestHud.lon;
@@ -618,6 +619,7 @@
       this.openFlag = false;
       $('modal-map').classList.add('hidden');
       $('map-search-results').classList.add('hidden');
+      if (ready && Module._ds_set_render_paused) Module._ds_set_render_paused(0);
     },
     focus(lat, lon, zoom) {
       this.centerLat = lat;
@@ -1348,10 +1350,12 @@
       map2d.draw();
     };
     $('btn-save-fav').addEventListener('click', saveFavAction);
+    $('inp-fav-name').addEventListener('input', () => { favEnterArmed = true; });
+    $('inp-fav-name').addEventListener('keyup', () => { favEnterArmed = true; });
     $('inp-fav-name').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        if (Date.now() - favOpenedAt > 180) saveFavAction();
+        if (!e.repeat && favEnterArmed) saveFavAction();
       } else if (e.key === 'Escape') {
         e.preventDefault();
         closeFavModal();

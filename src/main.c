@@ -225,6 +225,9 @@ EMSCRIPTEN_KEEPALIVE int ds_route_to(double lat, double lon, const char *label) 
 EMSCRIPTEN_KEEPALIVE void ds_action_route_clear(void) {
     ds_app_route_clear(&g_app);
 }
+EMSCRIPTEN_KEEPALIVE void ds_set_render_paused(int paused) {
+    g_app.render_paused = (paused != 0);
+}
 
 int main(void) {
     if (ds_app_init(&g_app) != DS_OK) {
