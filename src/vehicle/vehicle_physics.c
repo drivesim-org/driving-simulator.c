@@ -109,6 +109,10 @@ void ds_vehicle_restart_engine(ds_vehicle_state_t *st) {
     st->stalled = false;
     st->stall_timer = 0.0f;
     st->engine_rpm = 860.0f;
+    if (st->transmission == DS_TRANS_MANUAL && fabsf(st->speed_mps) < 1.2f) {
+        st->manual_gear = 0;
+        st->gear = DS_GEAR_N;
+    }
 }
 
 float ds_vehicle_max_steer_at_speed(const ds_vehicle_def_t *def, float abs_speed_mps) {

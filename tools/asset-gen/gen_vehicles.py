@@ -490,43 +490,39 @@ def generate_vehicle(spec: dict, out_root: Path, plate_png: bytes) -> None:
     sw_mb.add_box(-rim_r + 0.01, -0.018, -0.012, rim_r - 0.01, 0.018, 0.012)
     sw_mb.add_box(-0.020, -rim_r + 0.01, -0.012, 0.020, -0.03, 0.012)
 
-    # 6. 3D Cockpit interior (dashboard, instrument hood, A-pillars, roof header, center console, interior mirror)
+    # 6. 3D Cockpit interior (sleek dark dashboard, slim A-pillars, compact interior mirror, clean visibility)
     cockpit_mb = MeshBuilder()
-    cockpit_accent_mb = MeshBuilder()
-    dash_z0 = spec["cabin_front_z"] - 0.05
-    dash_z1 = spec["cabin_front_z"] + 0.42
-    dash_top = belt_y + 0.04
-    # Main sculpted dashboard shelf
-    cockpit_mb.add_box(-hw * 0.86, gy + 0.25, dash_z0, hw * 0.86, dash_top, dash_z1)
-    # Instrument cluster cowl hood above steering column (driver side -X)
-    cockpit_mb.add_box(-0.56, dash_top, dash_z0 + 0.06, -0.14, dash_top + 0.12, dash_z1 - 0.02)
-    # Center infotainment bezel + air vent bar
-    cockpit_accent_mb.add_box(-0.10, dash_top - 0.02, dash_z1 - 0.04, 0.20, dash_top + 0.14, dash_z1 + 0.02)
-    # Center console tunnel between seats
-    cockpit_mb.add_box(-0.13, gy + 0.18, dash_z1 - 0.04, 0.13, dash_top - 0.14, spec["cabin_rear_z"] - 0.45)
-    # Left & Right A-pillars framing windshield cleanly
+    cockpit_trim_mb = MeshBuilder()
+    dash_z0 = spec["cabin_front_z"] - 0.04
+    dash_z1 = spec["cabin_front_z"] + 0.34
+    dash_top = belt_y - 0.02
+    # Main sculpted dark dashboard shelf (lower so full road + circular wheel shine cleanly)
+    cockpit_mb.add_box(-hw * 0.84, gy + 0.25, dash_z0, hw * 0.84, dash_top, dash_z1)
+    # Compact driver instrument cowl hood above steering column
+    cockpit_mb.add_box(-0.54, dash_top, dash_z0 + 0.05, -0.18, dash_top + 0.08, dash_z1 - 0.02)
+    # Subtle dark infotainment screen bezel in center
+    cockpit_trim_mb.add_box(-0.08, dash_top - 0.01, dash_z1 - 0.03, 0.16, dash_top + 0.09, dash_z1 + 0.01)
+    # Slim Left & Right A-pillars framing windshield without obstructing road
     cockpit_mb.add_trapezoid(
-        -hw * 0.86, -hw * 0.77, dash_z0 + 0.02, dash_z0 + 0.13, dash_top,
-        -hw * 0.75, -hw * 0.67, spec["roof_front_z"] - 0.04, spec["roof_front_z"] + 0.07, roof_y - 0.03,
+        -hw * 0.85, -hw * 0.79, dash_z0 + 0.02, dash_z0 + 0.09, dash_top,
+        -hw * 0.76, -hw * 0.71, spec["roof_front_z"] - 0.02, spec["roof_front_z"] + 0.05, roof_y - 0.02,
     )
     cockpit_mb.add_trapezoid(
-        hw * 0.77, hw * 0.86, dash_z0 + 0.02, dash_z0 + 0.13, dash_top,
-        hw * 0.67, hw * 0.75, spec["roof_front_z"] - 0.04, spec["roof_front_z"] + 0.07, roof_y - 0.03,
+        hw * 0.79, hw * 0.85, dash_z0 + 0.02, dash_z0 + 0.09, dash_top,
+        hw * 0.71, hw * 0.76, spec["roof_front_z"] - 0.02, spec["roof_front_z"] + 0.05, roof_y - 0.02,
     )
-    # Upper windshield header & sun visor trim + rear-view mirror housing
-    cockpit_mb.add_box(-hw * 0.75, roof_y - 0.08, spec["roof_front_z"] - 0.05, hw * 0.75, roof_y - 0.01, spec["roof_front_z"] + 0.18)
-    cockpit_mb.add_box(-0.11, roof_y - 0.19, spec["roof_front_z"] + 0.02, 0.11, roof_y - 0.12, spec["roof_front_z"] + 0.08)
+    # Slim upper windshield header + compact interior rear-view mirror
+    cockpit_mb.add_box(-hw * 0.76, roof_y - 0.045, spec["roof_front_z"] - 0.03, hw * 0.76, roof_y, spec["roof_front_z"] + 0.14)
+    cockpit_mb.add_box(-0.085, roof_y - 0.125, spec["roof_front_z"] + 0.03, 0.085, roof_y - 0.075, spec["roof_front_z"] + 0.07)
     # Visible hood strip through windshield in body color
     hood_vis_mb = MeshBuilder()
     hood_vis_mb.add_trapezoid(
-        -hw * 0.88, hw * 0.88, -hl + 0.12, dash_z0 + 0.02, belt_y - 0.12,
-        -hw * 0.84, hw * 0.84, -hl + 0.25, dash_z0 + 0.05, belt_y - 0.01,
+        -hw * 0.86, hw * 0.86, -hl + 0.12, dash_z0 + 0.01, belt_y - 0.14,
+        -hw * 0.82, hw * 0.82, -hl + 0.28, dash_z0 + 0.03, belt_y - 0.04,
     )
-    # Door window sills left & right + side mirror pods visible from cockpit
-    cockpit_mb.add_box(-hw * 0.88, gy + 0.30, dash_z0, -hw * 0.78, belt_y + 0.02, spec["cabin_rear_z"] - 0.35)
-    cockpit_mb.add_box(hw * 0.78, gy + 0.30, dash_z0, hw * 0.88, belt_y + 0.02, spec["cabin_rear_z"] - 0.35)
-    cockpit_accent_mb.add_box(-hw - 0.14, belt_y + 0.02, spec["cabin_front_z"] + 0.10, -hw, belt_y + 0.12, spec["cabin_front_z"] + 0.24)
-    cockpit_accent_mb.add_box(hw, belt_y + 0.02, spec["cabin_front_z"] + 0.10, hw + 0.14, belt_y + 0.12, spec["cabin_front_z"] + 0.24)
+    # Slim dark door window sills
+    cockpit_mb.add_box(-hw * 0.87, gy + 0.30, dash_z0, -hw * 0.80, belt_y - 0.02, spec["cabin_rear_z"] - 0.35)
+    cockpit_mb.add_box(hw * 0.80, gy + 0.30, dash_z0, hw * 0.87, belt_y - 0.02, spec["cabin_rear_z"] - 0.35)
 
     nodes_spec = [
         {"name": "chassis", "primitives": [(body_mb, 0), (trim_mb, 1), (glass_mb, 2)]},
@@ -543,8 +539,8 @@ def generate_vehicle(spec: dict, out_root: Path, plate_png: bytes) -> None:
         {"name": "blinker_fr", "primitives": [(light_box(hw * 0.86, hl_y0, -hl + 0.01, hw * 0.99, hl_y1, -hl + 0.16), 7)]},
         {"name": "blinker_rl", "primitives": [(light_box(-hw * 0.98, tl_y0, hl - 0.14, -hw * 0.86, tl_y1, hl + 0.015), 7)]},
         {"name": "blinker_rr", "primitives": [(light_box(hw * 0.86, tl_y0, hl - 0.14, hw * 0.98, tl_y1, hl + 0.015), 7)]},
-        {"name": "steering_wheel", "translation": [-0.36, belt_y + 0.05, spec["cabin_front_z"] + 0.50], "primitives": [(sw_mb, 1)]},
-        {"name": "cockpit_interior", "primitives": [(cockpit_mb, 1), (cockpit_accent_mb, 4), (hood_vis_mb, 0)]},
+        {"name": "steering_wheel", "translation": [-0.36, belt_y + 0.10, spec["cabin_front_z"] + 0.44], "primitives": [(sw_mb, 1)]},
+        {"name": "cockpit_interior", "primitives": [(cockpit_mb, 1), (cockpit_trim_mb, 2), (hood_vis_mb, 0)]},
     ]
 
     glb_bytes = build_glb(materials, nodes_spec, [plate_png])

@@ -66,6 +66,7 @@ typedef struct {
     GLuint facade_tex;
     GLuint roof_tex;
     ds_glb_model_t vehicle_model;
+    uint32_t frame_idx;
     bool initialized;
 } ds_renderer_t;
 

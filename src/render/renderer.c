@@ -321,8 +321,8 @@ static void init_shadow_fbo(ds_renderer_t *r, int size) {
 }
 
 static void init_mirror_fbos(ds_renderer_t *r) {
-    r->mirror_w = 256;
-    r->mirror_h = 144;
+    r->mirror_w = 192;
+    r->mirror_h = 108;
     GLuint *texs[2] = {&r->mirror_tex_l, &r->mirror_tex_r};
     for (int i = 0; i < 2; ++i) {
         glGenTextures(1, texs[i]);
@@ -756,7 +756,12 @@ static ds_mat4_t render_shadow_pass(
             const ds_tile_slot_t *slot = &tiles->slots[si];
             if (slot->state != DS_TILE_READY) continue;
             ds_vec3_t off = ds_tile_mgr_slot_offset(tiles, slot);
-            if (fabsf(off.x - focus_pos.x) > 560.0f || fabsf(off.z - focus_pos.z) > 560.0f) continue;
+            if (off.x + slot->data.header.max_x < focus_pos.x - 115.0f ||
+                off.x + slot->data.header.min_x > focus_pos.x + 115.0f ||
+                off.z + slot->data.header.max_z < focus_pos.z - 115.0f ||
+                off.z + slot->data.header.min_z > focus_pos.z + 115.0f) {
+                continue;
+            }
 
             ds_mat4_t mvp = ds_mat4_mul(light_vp, ds_mat4_translate(off));
             glUniformMatrix4fv(sh->shadow_u_mvp, 1, GL_FALSE, mvp.m);
@@ -786,7 +791,7 @@ static ds_mat4_t render_shadow_pass(
         }
     }
 
-    /* Instanced trees casting shadows! */
+    /* Instanced trees casting shadows (culled tightly to shadow frustum tiles). */
     if (tiles != nullptr) {
         glUseProgram(sh->inst_shadow_prog);
         glUniformMatrix4fv(sh->inst_shadow_u_vp, 1, GL_FALSE, light_vp.m);
@@ -798,7 +803,12 @@ static ds_mat4_t render_shadow_pass(
                 const ds_tile_slot_t *slot = &tiles->slots[si];
                 if (slot->state != DS_TILE_READY || slot->gpu.vegt_count[k] <= 0) continue;
                 ds_vec3_t off = ds_tile_mgr_slot_offset(tiles, slot);
-                if (fabsf(off.x - focus_pos.x) > 560.0f || fabsf(off.z - focus_pos.z) > 560.0f) continue;
+                if (off.x + slot->data.header.max_x < focus_pos.x - 115.0f ||
+                    off.x + slot->data.header.min_x > focus_pos.x + 115.0f ||
+                    off.z + slot->data.header.max_z < focus_pos.z - 115.0f ||
+                    off.z + slot->data.header.min_z > focus_pos.z + 115.0f) {
+                    continue;
+                }
                 glUniform3f(sh->inst_shadow_u_tile_off, off.x, off.y, off.z);
                 glBindBuffer(GL_ARRAY_BUFFER, slot->gpu.vegt_vbo[k]);
                 glEnableVertexAttribArray(4);
@@ -1013,8 +1023,8 @@ static void render_scene_pass(
         draw_vehicle(r, cam, veh, settings, cam_mode);
     }
 
-    /* 11. GPU-instanced vegetation (thousands of trees & shrubs via glDrawElementsInstanced!) */
-    if (tiles != nullptr) {
+    /* 11. GPU-instanced vegetation (skip in tiny rear-view mirror FBO to keep mobile FPS locked high) */
+    if (!is_mirror_pass && tiles != nullptr) {
         draw_instanced_vegetation(r, cam, sun, tiles, light_vp, fog_density, shadows_on, vegt_ratio);
     }
 }
@@ -1070,6 +1080,7 @@ void ds_renderer_draw_frame(
     bool show_hud
 ) {
     if (r == nullptr || !r->initialized || gl == nullptr || cam == nullptr || sun == nullptr) return;
+    r->frame_idx++;
 
     bool shadows_on = (settings == nullptr || settings->shadows_enabled) && sun->direction.y > 0.05f;
     ds_mat4_t light_vp = ds_mat4_identity();
@@ -1079,7 +1090,7 @@ void ds_renderer_draw_frame(
         light_vp = render_shadow_pass(r, sun, tiles, veh, focus, sh_res);
     }
 
-    /* Render Virtual Rear-View Mirrors (F2) into offscreen FBO before main pass. */
+    /* Render Virtual Rear-View Mirrors (F2) alternating L/R per frame for smooth mobile & software WebGL2 FPS. */
     bool draw_mirrors = show_hud && settings != nullptr && settings->virtual_mirrors &&
                         veh != nullptr && vdef != nullptr && !cam->photo_mode;
     if (draw_mirrors) {
@@ -1087,15 +1098,20 @@ void ds_renderer_draw_frame(
         glBindFramebuffer(GL_FRAMEBUFFER, r->mirror_fbo);
         glViewport(0, 0, r->mirror_w, r->mirror_h);
 
-        ds_camera_t mcam_l = {};
-        ds_camera_build_mirror(&mcam_l, veh, vdef, false, m_aspect, 240.0f);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->mirror_tex_l, 0);
-        render_scene_pass(r, &mcam_l, sun, tiles, country, settings, veh, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
-
-        ds_camera_t mcam_r = {};
-        ds_camera_build_mirror(&mcam_r, veh, vdef, true, m_aspect, 240.0f);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->mirror_tex_r, 0);
-        render_scene_pass(r, &mcam_r, sun, tiles, country, settings, veh, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
+        bool do_l = (r->frame_idx % 2U) == 0U || r->frame_idx <= 2U;
+        bool do_r = (r->frame_idx % 2U) == 1U || r->frame_idx <= 2U;
+        if (do_l) {
+            ds_camera_t mcam_l = {};
+            ds_camera_build_mirror(&mcam_l, veh, vdef, false, m_aspect, 220.0f);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->mirror_tex_l, 0);
+            render_scene_pass(r, &mcam_l, sun, tiles, country, settings, veh, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
+        }
+        if (do_r) {
+            ds_camera_t mcam_r = {};
+            ds_camera_build_mirror(&mcam_r, veh, vdef, true, m_aspect, 220.0f);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->mirror_tex_r, 0);
+            render_scene_pass(r, &mcam_r, sun, tiles, country, settings, veh, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
+        }
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }

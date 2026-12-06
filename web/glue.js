@@ -6,7 +6,7 @@
 // C23 simulation state onto the light-theme HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.2.0-1';
+  const ASSET_VER = '0.2.0-2';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
   const TILES_BASE = 'https://drivesim-org.github.io/driving-simulator.c';
@@ -503,11 +503,14 @@
 
   // Favorite naming modal
   let pendingFavTarget = null;
+  let favOpenedAt = 0;
   function openFavPrompt(lat, lon, sub, defaultName = '', editIdx = -1) {
     pendingFavTarget = { lat, lon, sub: sub || '', editIdx };
-    $('inp-fav-name').value = defaultName;
+    favOpenedAt = Date.now();
+    const inp = $('inp-fav-name');
+    inp.value = defaultName;
     $('modal-fav-name').classList.remove('hidden');
-    setTimeout(() => $('inp-fav-name').focus(), 30);
+    setTimeout(() => { inp.focus(); inp.select(); }, 35);
   }
 
   function showScreen(screenId) {
@@ -1056,8 +1059,8 @@
         else if (e.code === 'Equal' || e.code === 'BracketRight') Module._ds_action_cruise_adj(5.0);
         else if (e.code === 'Minus' || e.code === 'BracketLeft') Module._ds_action_cruise_adj(-5.0);
         else if (e.code === 'KeyC') { Module._ds_action_cycle_camera(); saveSettings(); }
-        else if (e.code === 'KeyR' || e.code === 'PageUp') Module._ds_action_shift_up();
-        else if (e.code === 'KeyV' || e.code === 'PageDown') Module._ds_action_shift_down();
+        else if (e.code === 'KeyU' || e.code === 'KeyR' || e.code === 'PageUp') Module._ds_action_shift_up();
+        else if (e.code === 'KeyJ' || e.code === 'KeyV' || e.code === 'PageDown') Module._ds_action_shift_down();
         else if (e.code === 'KeyI') Module._ds_action_restart_engine();
         else if (e.code === 'Digit0') Module._ds_action_set_gear(0);
         else if (e.code >= 'Digit1' && e.code <= 'Digit6') Module._ds_action_set_gear(parseInt(e.code.slice(5), 10));
@@ -1346,8 +1349,13 @@
     };
     $('btn-save-fav').addEventListener('click', saveFavAction);
     $('inp-fav-name').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); saveFavAction(); }
-      else if (e.key === 'Escape') { e.preventDefault(); closeFavModal(); }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (Date.now() - favOpenedAt > 180) saveFavAction();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeFavModal();
+      }
     });
 
     // Unified Search input + cross-browser ArrowDown/ArrowUp/Enter/Escape
