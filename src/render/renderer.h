@@ -7,6 +7,8 @@
 #include "core/settings.h"
 #include "core/sun.h"
 #include "core/types.h"
+#include "env/roadworks.h"
+#include "env/weather.h"
 #include "map/router.h"
 #include "map/tile_loader.h"
 #include "render/camera.h"
@@ -17,6 +19,7 @@
 #include "rules/country_profile.h"
 #include "traffic/ai_traffic.h"
 #include "traffic/pedestrians.h"
+#include "traffic/transit.h"
 #include "vehicle/vehicle_def.h"
 #include "vehicle/vehicle_physics.h"
 
@@ -72,9 +75,11 @@ typedef struct {
     /* 4 sculpted European AI vehicle prototypes (Hatch, Sedan, SUV, Van) */
     ds_ai_car_proto_t ai_car_proto[DS_AI_STYLE_COUNT];
 
-    /* Dynamic 3D route ribbon VBO */
+    /* Dynamic 3D route ribbon & weather precipitation VBOs */
     GLuint route_vao;
     GLuint route_vbo;
+    GLuint precip_vao;
+    GLuint precip_vbo;
 
     /* 4 lightweight GPU-instanced vegetation models (broadleaf, conifer, shrub, street tree) */
     ds_vegt_proto_t vegt_proto[DS_VEGT_KIND_COUNT];
@@ -119,6 +124,9 @@ void ds_renderer_draw_frame(
     const ds_vehicle_def_t *vdef,
     const ds_ai_traffic_t *traffic,
     const ds_pedestrians_t *peds,
+    const ds_weather_state_t *weather,
+    const ds_roadworks_t *roadworks,
+    const ds_transit_t *transit,
     const ds_route_t *route,
     const ds_driven_trail_t *trail,
     ds_camera_mode_t cam_mode,

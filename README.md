@@ -17,7 +17,7 @@ A 100% FOSS 3D web driving simulator written in pure **C23** compiled to **WebAs
 - **Thin JS Glue (`web/glue.js`):** Restricted strictly to browser APIs unavailable directly from WASM (Geolocation, `localStorage`, `history.pushState`/`popstate`, multi-touch/on-screen controls, Web Audio, Web Speech, Gamepad) and reflecting C23 state onto the light-theme UI shell.
 - **Two-Layer Map Architecture:**
   1. **Static 3D Map Tiles (`.dsmt` v1):** Built in GitHub Actions by `tools/map-builder` from OpenStreetMap data using global WGS84 / Slippy Map addressing (`z = 15`) and local ENU metric coordinates. Hosted on GitHub Pages with CORS.
-  2. **Live Real-Time Layer (planned v0.4.0+):** Weather, roadworks (RSA 21), and live public transit (GTFS-RT).
+  2. **Live Real-Time Layer (v0.4.0+):** Dynamic weather (Clear, Fog, Rain, Snow/Ice & Open-Meteo live telemetry with surface grip physics), German RSA 21 roadworks (*Baustellen*), and public transit (NVV City Buses & KVG Kassel Trams) with StVO § 17 & § 20 enforcement.
 - **Extensibility from Day 1:**
   - Global Slippy Map tiling (`Baunatal → Hesse → Germany → World`).
   - Modular country rule profiles (`assets/rules/<ISO>/profile.json`, `assets/signs/<ISO>/`).

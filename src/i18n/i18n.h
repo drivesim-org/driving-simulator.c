@@ -133,6 +133,17 @@ typedef enum : uint16_t {
     DS_STR_EXAM_FAILED,
     DS_STR_EXAM_HINT,
     DS_STR_OPEN_LAW,
+    /* v0.4.0 Dynamic Weather, RSA 21 Roadworks & Public Transit */
+    DS_STR_WEATHER,
+    DS_STR_WEATHER_CLEAR,
+    DS_STR_WEATHER_FOG,
+    DS_STR_WEATHER_RAIN,
+    DS_STR_WEATHER_SNOW,
+    DS_STR_WEATHER_LIVE,
+    DS_STR_ROADWORKS,
+    DS_STR_PUBLIC_TRANSIT,
+    DS_STR_WORKZONE_BADGE,
+    DS_STR_HEADLIGHTS_HINT,
     DS_STR_COUNT,
 } ds_str_id_t;
 

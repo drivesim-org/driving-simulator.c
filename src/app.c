@@ -189,6 +189,9 @@ void ds_app_apply_settings(ds_app_t *app) {
     app->vehicle.power_scale = (float)app->settings.engine_power_pct / 100.0f;
     ds_tile_mgr_set_satellite(&app->tiles, app->settings.satellite_layer);
     ds_tile_mgr_set_radius(&app->tiles, app->settings.gfx_quality == DS_GFX_HIGH ? 2 : 1);
+    ds_weather_set_mode(&app->weather, (ds_weather_mode_t)app->settings.weather_mode);
+    if (!app->settings.roadworks_enabled) ds_roadworks_clear(&app->roadworks);
+    if (!app->settings.transit_enabled) ds_transit_clear(&app->transit);
 }
 
 void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
@@ -202,11 +205,11 @@ void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
     ds_vehicle_def_init_builtin(&app->vehicle_def, app->settings.selected_vehicle);
 
     char cfg_url[160];
-    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.3.0-1", app->settings.selected_vehicle);
+    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.4.0-1", app->settings.selected_vehicle);
     fetch_asset(cfg_url, on_vehicle_json_fetched, app);
 
     char glb_url[160];
-    snprintf(glb_url, sizeof(glb_url), "assets/vehicles/%s/model.glb?v=0.3.0-1", app->settings.selected_vehicle);
+    snprintf(glb_url, sizeof(glb_url), "assets/vehicles/%s/model.glb?v=0.4.0-1", app->settings.selected_vehicle);
     fetch_asset(glb_url, on_vehicle_glb_fetched, app);
 }
 
@@ -217,6 +220,8 @@ void ds_app_teleport_geo(ds_app_t *app, double lat, double lon) {
     ds_tile_mgr_set_origin(&app->tiles, ll);
     ds_ai_traffic_clear(&app->traffic);
     ds_pedestrians_clear(&app->pedestrians);
+    ds_roadworks_clear(&app->roadworks);
+    ds_transit_clear(&app->transit);
     bool dest_missing = false;
     bool dest_ready = ds_tile_mgr_has_tile_at(&app->tiles, ll, &dest_missing);
     float gy = dest_ready
@@ -335,16 +340,19 @@ ds_result_t ds_app_init(ds_app_t *app) {
     ds_vehicle_state_init(&app->vehicle, (ds_vec3_t){0.0f, 0.0f, 0.0f}, 0.0f);
     ds_ai_traffic_init(&app->traffic, 0x20260300U);
     ds_pedestrians_init(&app->pedestrians, 0x77123456U);
+    ds_weather_init(&app->weather);
+    ds_roadworks_init(&app->roadworks);
+    ds_transit_init(&app->transit, 0x40405161U);
     ds_stvo_init(&app->stvo);
     ds_camera_reset(&app->camera, &app->vehicle);
     ds_app_apply_settings(app);
     app->pending_snap = true;
 
     /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb). */
-    fetch_asset("assets/rules/DE/profile.json?v=0.3.0-1", on_profile_fetched, app);
-    fetch_asset("assets/signs/DE/atlas.png?v=0.3.0-1", on_signs_atlas_fetched, app);
-    fetch_asset("assets/textures/facade_de.png?v=0.3.0-1", on_facade_tex_fetched, app);
-    fetch_asset("assets/textures/roof_tiles_de.png?v=0.3.0-1", on_roof_tex_fetched, app);
+    fetch_asset("assets/rules/DE/profile.json?v=0.4.0-1", on_profile_fetched, app);
+    fetch_asset("assets/signs/DE/atlas.png?v=0.4.0-1", on_signs_atlas_fetched, app);
+    fetch_asset("assets/textures/facade_de.png?v=0.4.0-1", on_facade_tex_fetched, app);
+    fetch_asset("assets/textures/roof_tiles_de.png?v=0.4.0-1", on_roof_tex_fetched, app);
 
     char rg_url[256];
     snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg", DS_TILES_BASE_URL);
@@ -442,6 +450,8 @@ void ds_app_frame(ds_app_t *app) {
         app->utc_now,
         app->settings.manual_hour
     );
+    ds_weather_step(&app->weather, sun.elevation_deg, dt);
+    ds_weather_modulate_sun(&app->weather, &sun);
 
     float aspect = app->gl.height > 0 ? ((float)app->gl.width / (float)app->gl.height) : 1.77f;
 
@@ -458,6 +468,7 @@ void ds_app_frame(ds_app_t *app) {
             ds_chassis_sample_t cs = sample_vehicle_chassis(
                 &app->tiles, app->vehicle.pos, app->vehicle.yaw_rad, &app->vehicle_def, true
             );
+            app->vehicle.surface_grip = app->weather.surface_grip;
             ds_vehicle_step_terrain(
                 &app->vehicle, &app->vehicle_def, &app->input,
                 cs.ground_y, cs.slope_fwd, cs.slope_right, dt
@@ -481,28 +492,46 @@ void ds_app_frame(ds_app_t *app) {
                 ds_vehicle_collide_tile_buildings(&app->vehicle, &app->vehicle_def, &slot->data, toff);
             }
 
-            /* Step pedestrians/cyclists and AI road traffic, then resolve collisions & evaluate StVO rules. */
+            /* Step pedestrians/cyclists, RSA 21 roadworks, AI road traffic, public transit & StVO rules. */
             if (wcount > 0U) {
+                ds_roadworks_step(
+                    &app->roadworks, &wview, &app->vehicle, &app->vehicle_def,
+                    app->settings.roadworks_enabled, dt
+                );
                 ds_pedestrians_step(
                     &app->pedestrians, &wview, &app->country, &app->vehicle,
                     app->settings.traffic_density, app->sim_time_s, dt
                 );
                 ds_ai_ped_hint_t ped_hints[DS_PED_MAX_AGENTS];
                 size_t hint_cnt = ds_pedestrians_collect_ai_hints(&app->pedestrians, ped_hints, DS_ARRAY_LEN(ped_hints));
-                bool night_hl = (sun.direction.y < 0.16f);
+                bool force_hl = (sun.direction.y < 0.16f) || app->weather.headlights_required;
                 ds_ai_traffic_step(
                     &app->traffic, &wview, &app->country, &app->vehicle,
                     ped_hints, hint_cnt, app->settings.traffic_density,
-                    night_hl, app->sim_time_s, dt
+                    force_hl, app->sim_time_s, dt
                 );
                 ds_ai_traffic_collide_player(&app->traffic, &app->vehicle, &app->vehicle_def);
+
+                ds_transit_step(
+                    &app->transit, &wview, &app->country, &app->vehicle,
+                    app->settings.transit_enabled, force_hl, app->sim_time_s, dt
+                );
+                ds_transit_collide_player(&app->transit, &app->vehicle, &app->vehicle_def);
 
                 uint16_t active_lim = (app->route.active && app->route.current_limit_kmh > 0U)
                     ? app->route.current_limit_kmh
                     : app->current_speed_limit_kmh;
+                if (app->roadworks.player_in_workzone && app->roadworks.active_workzone_limit_kmh > 0U) {
+                    active_lim = app->roadworks.active_workzone_limit_kmh;
+                }
                 ds_stvo_step(
                     &app->stvo, &wview, &app->country, &app->vehicle,
                     &app->traffic, &app->pedestrians, active_lim,
+                    app->current_street, app->sim_time_s, dt
+                );
+                ds_stvo_step_env(
+                    &app->stvo, &app->vehicle, &app->weather,
+                    &app->roadworks, &app->transit,
                     app->current_street, app->sim_time_s, dt
                 );
             }
@@ -521,12 +550,19 @@ void ds_app_frame(ds_app_t *app) {
             ds_camera_update_v2(&app->camera, &app->settings, &app->vehicle, &app->vehicle_def, aspect, dt);
         }
     } else {
-        /* Keep living AI traffic rolling gently behind start/vehicle screens! */
+        /* Keep living AI traffic & public transit rolling gently behind start/vehicle screens! */
+        bool force_hl = (sun.direction.y < 0.16f) || app->weather.headlights_required;
         if (wcount > 0U && app->settings.traffic_density > 0U) {
             ds_ai_traffic_step(
                 &app->traffic, &wview, &app->country, &app->vehicle,
                 nullptr, 0U, app->settings.traffic_density,
-                (sun.direction.y < 0.16f), app->sim_time_s, dt
+                force_hl, app->sim_time_s, dt
+            );
+        }
+        if (wcount > 0U && app->settings.transit_enabled) {
+            ds_transit_step(
+                &app->transit, &wview, &app->country, &app->vehicle,
+                true, force_hl, app->sim_time_s, dt
             );
         }
         app->preview_angle += dt * 0.28f;
@@ -572,6 +608,9 @@ void ds_app_frame(ds_app_t *app) {
         &app->vehicle_def,
         &app->traffic,
         &app->pedestrians,
+        &app->weather,
+        &app->roadworks,
+        &app->transit,
         &app->route,
         &app->trail,
         app->screen == DS_SCREEN_DRIVING ? app->settings.camera_mode : DS_CAM_CHASE,
@@ -631,6 +670,9 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
     uint16_t spd_lim = (app->route.active && app->route.current_limit_kmh > 0U)
         ? app->route.current_limit_kmh
         : app->current_speed_limit_kmh;
+    if (app->roadworks.player_in_workzone && app->roadworks.active_workzone_limit_kmh > 0U) {
+        spd_lim = app->roadworks.active_workzone_limit_kmh;
+    }
     float exam_rem = fmaxf(0.0f, app->stvo.exam_time_limit_s - app->stvo.exam_elapsed_s);
 
     snprintf(
@@ -649,7 +691,9 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
         "\"ai_cnt\":%u,\"ped_cnt\":%u,"
         "\"exam_state\":%u,\"exam_rem_s\":%.0f,\"exam_dist_m\":%.0f,\"exam_target_m\":%.0f,"
         "\"toast_on\":%s,\"v_id\":%u,\"v_sev\":%u,\"v_pts\":%u,"
-        "\"v_ref\":\"%s\",\"v_url\":\"%s\",\"v_title\":\"%s\",\"v_tip\":\"%s\"}",
+        "\"v_ref\":\"%s\",\"v_url\":\"%s\",\"v_title\":\"%s\",\"v_tip\":\"%s\","
+        "\"weather_mode\":%u,\"weather\":%u,\"temp_c\":%.0f,\"grip\":%.2f,"
+        "\"in_wz\":%s,\"wz_cnt\":%u,\"tr_cnt\":%u,\"hl_req\":%s}",
         (unsigned)app->screen,
         (double)(fabsf(app->vehicle.speed_mps) * 3.6f),
         (double)app->vehicle.engine_rpm,
@@ -708,7 +752,15 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
         ds_stvo_rule_law_ref(vrule),
         ds_stvo_rule_law_url(vrule),
         v_title_esc,
-        v_tip_esc
+        v_tip_esc,
+        (unsigned)app->weather.mode,
+        (unsigned)app->weather.effective_kind,
+        (double)app->weather.temp_c,
+        (double)app->weather.surface_grip,
+        app->roadworks.player_in_workzone ? "true" : "false",
+        (unsigned)app->roadworks.active_count,
+        (unsigned)app->transit.active_count,
+        app->weather.headlights_required ? "true" : "false"
     );
     return app->hud_json;
 }
@@ -814,6 +866,46 @@ const char *ds_app_build_traffic_json(ds_app_t *app) {
     }
     snprintf(app->traffic_json + pos, cap - pos, "]");
     return app->traffic_json;
+}
+
+const char *ds_app_build_env_json(ds_app_t *app) {
+    if (app == nullptr) return "{\"roadworks\":[],\"transit\":[]}";
+    size_t pos = 0U;
+    size_t cap = sizeof(app->env_json);
+    pos += (size_t)snprintf(app->env_json + pos, cap - pos, "{\"roadworks\":[");
+    bool first = true;
+    for (int i = 0; i < DS_MAX_ROADWORKS && pos + 48U < cap; ++i) {
+        const ds_roadwork_t *z = &app->roadworks.zones[i];
+        if (!z->active) continue;
+        ds_latlon_t ll = ds_local_to_geo(&app->tiles.world_origin, z->center_pos);
+        pos += (size_t)snprintf(
+            app->env_json + pos, cap - pos,
+            "%s[%.5f,%.5f]",
+            first ? "" : ",",
+            ll.lat, ll.lon
+        );
+        first = false;
+    }
+    pos += (size_t)snprintf(app->env_json + pos, cap - pos, "],\"transit\":[");
+    first = true;
+    for (int i = 0; i < DS_MAX_TRANSIT && pos + 80U < cap; ++i) {
+        const ds_transit_veh_t *v = &app->transit.vehs[i];
+        if (!v->active) continue;
+        ds_latlon_t ll = ds_local_to_geo(&app->tiles.world_origin, v->pos);
+        char line_esc[24];
+        json_escape(v->line_code, line_esc, sizeof(line_esc));
+        pos += (size_t)snprintf(
+            app->env_json + pos, cap - pos,
+            "%s[%.5f,%.5f,%.2f,%u,\"%s\",%s]",
+            first ? "" : ",",
+            ll.lat, ll.lon, (double)v->yaw_rad,
+            (unsigned)v->kind, line_esc,
+            v->at_stop ? "true" : "false"
+        );
+        first = false;
+    }
+    snprintf(app->env_json + pos, cap - pos, "]}");
+    return app->env_json;
 }
 
 #endif /* __EMSCRIPTEN__ */

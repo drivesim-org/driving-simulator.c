@@ -267,6 +267,37 @@ EMSCRIPTEN_KEEPALIVE void ds_action_reset_stvo(void) {
     ds_stvo_reset_session(&g_app.stvo);
 }
 
+/* v0.4.0 Dynamic Weather, RSA 21 Roadworks & Public Transit */
+EMSCRIPTEN_KEEPALIVE const char *ds_get_env_json(void) {
+    return ds_app_build_env_json(&g_app);
+}
+EMSCRIPTEN_KEEPALIVE void ds_set_weather_mode(int mode) {
+    if (mode < 0) mode = 0;
+    if (mode >= (int)DS_WEATHER_MODE_COUNT) mode = 0;
+    g_app.settings.weather_mode = (uint8_t)mode;
+    ds_weather_set_mode(&g_app.weather, (ds_weather_mode_t)mode);
+}
+EMSCRIPTEN_KEEPALIVE void ds_action_cycle_weather(void) {
+    uint8_t next = (uint8_t)((g_app.settings.weather_mode + 1U) % 4U);
+    g_app.settings.weather_mode = next;
+    ds_weather_set_mode(&g_app.weather, (ds_weather_mode_t)next);
+}
+EMSCRIPTEN_KEEPALIVE void ds_set_live_weather(int wmo_code, float temp_c, float wind_kmh) {
+    ds_weather_set_live_wmo(&g_app.weather, wmo_code, temp_c, wind_kmh);
+}
+EMSCRIPTEN_KEEPALIVE void ds_set_roadworks_enabled(int on) {
+    g_app.settings.roadworks_enabled = (on != 0);
+    if (!g_app.settings.roadworks_enabled) {
+        ds_roadworks_clear(&g_app.roadworks);
+    }
+}
+EMSCRIPTEN_KEEPALIVE void ds_set_transit_enabled(int on) {
+    g_app.settings.transit_enabled = (on != 0);
+    if (!g_app.settings.transit_enabled) {
+        ds_transit_clear(&g_app.transit);
+    }
+}
+
 int main(void) {
     if (ds_app_init(&g_app) != DS_OK) {
         fprintf(stderr, "[DriveSim] Initialization failed.\n");

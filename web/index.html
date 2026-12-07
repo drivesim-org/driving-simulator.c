@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>DriveSim 2: Your Streets</title>
-  <link rel="stylesheet" href="style.css?v=0.3.0-1">
+  <link rel="stylesheet" href="style.css?v=0.4.0-1">
 </head>
 <body>
   <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
@@ -91,6 +91,12 @@
             <span class="exam-dot" aria-hidden="true"></span>
             <span id="hud-exam-text">05:00 · 0/1200 m</span>
           </button>
+          <button id="btn-hud-weather" class="hud-pill weather-pill" type="button" title="Weather (G)">
+            <span id="hud-weather-icon" aria-hidden="true">☀</span>
+            <span id="hud-weather-temp">18°C</span>
+          </button>
+          <span id="hud-wz-pill" class="hud-pill wz-pill hidden">🚧 30</span>
+          <button id="hud-hl-pill" class="hud-pill hl-pill hidden" type="button" title="Headlights (L)">💡 L</button>
         </div>
       </div>
 
@@ -437,10 +443,23 @@
             <option id="opt-traffic-heavy" value="3"></option>
           </select>
         </div>
+
+        <div class="form-group">
+          <label id="lbl-weather" for="sel-weather"></label>
+          <select id="sel-weather" class="form-control">
+            <option id="opt-weather-clear" value="0"></option>
+            <option id="opt-weather-fog" value="1"></option>
+            <option id="opt-weather-rain" value="2"></option>
+            <option id="opt-weather-snow" value="3"></option>
+            <option id="opt-weather-live" value="4"></option>
+          </select>
+        </div>
       </div>
 
       <div class="settings-checks">
         <label class="form-check"><input id="chk-stvo-instructor" type="checkbox" checked><span id="lbl-stvo-instructor"></span></label>
+        <label class="form-check"><input id="chk-roadworks" type="checkbox" checked><span id="lbl-roadworks"></span></label>
+        <label class="form-check"><input id="chk-transit" type="checkbox" checked><span id="lbl-transit"></span></label>
         <label class="form-check"><input id="chk-shadows" type="checkbox" checked><span id="lbl-shadows"></span></label>
         <label class="form-check"><input id="chk-aa" type="checkbox" checked><span id="lbl-aa"></span></label>
         <label class="form-check"><input id="chk-sat" type="checkbox"><span id="lbl-sat"></span></label>
@@ -530,7 +549,7 @@
     </div>
   </div>
 
-  <script src="glue.js?v=0.3.0-1"></script>
-  <script async src="drivesim.js?v=0.3.0-1"></script>
+  <script src="glue.js?v=0.4.0-1"></script>
+  <script async src="drivesim.js?v=0.4.0-1"></script>
 </body>
 </html>

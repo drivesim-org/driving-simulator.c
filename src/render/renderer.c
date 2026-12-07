@@ -570,6 +570,21 @@ static void init_ai_and_ped_prototypes(ds_renderer_t *r) {
         p->tl_y = s->belt - 0.16f;
         p->tl_z = s->hl + 0.02f;
     }
+
+    /* 4. Dynamic 3D weather precipitation VAO/VBO (rain streaks & snow flakes) */
+    glGenVertexArrays(1, &r->precip_vao);
+    glGenBuffers(1, &r->precip_vbo);
+    glBindVertexArray(r->precip_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, r->precip_vbo);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, px));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, nx));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, u));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, r));
+    glBindVertexArray(0);
 }
 
 ds_result_t ds_renderer_init(ds_renderer_t *r) {
@@ -624,6 +639,7 @@ static void draw_vehicle(
     const ds_vehicle_state_t *veh,
     const ds_vehicle_def_t *vdef,
     const ds_settings_t *settings,
+    const ds_weather_state_t *weather,
     ds_camera_mode_t cam_mode
 ) {
     if (!r->vehicle_model.loaded) return;
@@ -754,6 +770,27 @@ static void draw_vehicle(
         if (glass_pass) {
             glDepthMask(GL_TRUE);
             glDisable(GL_BLEND);
+        }
+    }
+
+    /* 3. Animated Cockpit windshield wipers during rain/snow */
+    if (cam_mode == DS_CAM_COCKPIT && weather != nullptr && weather->precip_intensity > 0.08f && r->box_vao != 0) {
+        glBindVertexArray(r->box_vao);
+        glUniform1i(sh->u_asphalt_mode, 0);
+        glUniform1i(sh->u_use_tex, 0);
+        glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+        glUniform4f(sh->u_tint, 0.08f, 0.09f, 0.11f, 1.0f);
+        const float px[2] = {-0.38f, 0.22f};
+        for (int w = 0; w < 2; ++w) {
+            ds_mat4_t wm = ds_mat4_mul(car_world, ds_mat4_translate((ds_vec3_t){px[w], 0.90f, -0.96f}));
+            wm = ds_mat4_mul(wm, ds_mat4_rotate_x(0.46f)); /* Tilt back along windshield rake */
+            wm = ds_mat4_mul(wm, ds_mat4_rotate_z(weather->wiper_angle_rad));
+            wm = ds_mat4_mul(wm, ds_mat4_translate((ds_vec3_t){0.0f, 0.24f, 0.0f}));
+            wm = ds_mat4_mul(wm, ds_mat4_scale((ds_vec3_t){0.022f, 0.48f, 0.018f}));
+            ds_mat4_t wmvp = ds_mat4_mul(cam->vp, wm);
+            glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, wm.m);
+            glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, wmvp.m);
+            glDrawArrays(GL_TRIANGLES, 0, 36);
         }
     }
 
@@ -995,6 +1032,8 @@ static void draw_instanced_vegetation(
     const ds_tile_manager_t *tiles,
     const ds_mat4_t *light_vp,
     float fog_density,
+    float wetness,
+    float snow_cover,
     bool shadows_on,
     float vegt_ratio
 ) {
@@ -1009,6 +1048,7 @@ static void draw_instanced_vegetation(
     glUniform1f(sh->inst_u_fog_density, fog_density);
     glUniform3f(sh->inst_u_cam_pos, cam->eye.x, cam->eye.y, cam->eye.z);
     glUniform1i(sh->inst_u_shadows_on, shadows_on ? 1 : 0);
+    glUniform2f(sh->inst_u_weather_params, wetness, snow_cover);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, r->shadow_tex);
     glUniform1i(sh->inst_u_shadow_map, 1);
@@ -1400,6 +1440,369 @@ static void draw_pedestrians(
     glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
 }
 
+static void draw_roadworks(
+    const ds_renderer_t *r,
+    const ds_camera_t *cam,
+    const ds_roadworks_t *rw,
+    bool is_mirror_pass
+) {
+    if (rw == nullptr || rw->active_count == 0U || r->box_vao == 0) return;
+    const ds_shaders_t *sh = &r->shaders;
+    float max_d2 = is_mirror_pass ? (150.0f * 150.0f) : (230.0f * 230.0f);
+    bool beacon_on = fmodf(rw->beacon_clock, 0.90f) < 0.45f;
+
+    glBindVertexArray(r->box_vao);
+    glUniform1i(sh->u_use_tex, 0);
+    glUniform1i(sh->u_alpha_cutout, 0);
+    glUniform1i(sh->u_asphalt_mode, 0);
+
+    ds_vec4_t yellow_mark = {0.96f, 0.78f, 0.10f, 1.0f};
+    ds_vec4_t red_col = {0.88f, 0.14f, 0.10f, 1.0f};
+    ds_vec4_t white_col = {0.95f, 0.96f, 0.98f, 1.0f};
+    ds_vec4_t dark_base = {0.14f, 0.16f, 0.19f, 1.0f};
+    ds_vec4_t cone_col = {0.96f, 0.36f, 0.06f, 1.0f};
+    ds_vec4_t exc_yel = {0.95f, 0.68f, 0.06f, 1.0f};
+    ds_vec4_t glass = {0.18f, 0.25f, 0.34f, 1.0f};
+    ds_vec4_t amber = {1.0f, 0.68f, 0.04f, 1.0f};
+    ds_vec3_t amber_em = beacon_on ? (ds_vec3_t){1.45f, 0.78f, 0.04f} : (ds_vec3_t){0.18f, 0.08f, 0.0f};
+    ds_vec3_t zero_em = {0.0f, 0.0f, 0.0f};
+
+    for (int i = 0; i < DS_MAX_ROADWORKS; ++i) {
+        const ds_roadwork_t *z = &rw->zones[i];
+        if (!z->active) continue;
+        float dx = z->center_pos.x - cam->eye.x;
+        float dz = z->center_pos.z - cam->eye.z;
+        if (dx * dx + dz * dz > max_d2) continue;
+
+        /* Align local frame: -Z along z->dir, +X along z->right */
+        float yaw = atan2f(-z->dir_x, -z->dir_z);
+        ds_mat4_t base = ds_mat4_mul(ds_mat4_translate(z->center_pos), ds_mat4_rotate_y(yaw));
+        float half_l = z->length_m * 0.5f;
+        float bar_x = 0.28f;
+        float curb_x = fmaxf(1.8f, z->road_half_w - 0.25f);
+
+        /* 1. Yellow RSA 21 temporary bypass lane markings (Gelbmarkierung) */
+        draw_box_part(r, cam, base, (ds_vec3_t){-0.08f, 0.055f, 0.0f}, 0.0f, (ds_vec3_t){0.18f, 0.02f, z->length_m + 14.0f}, yellow_mark, zero_em);
+        draw_box_part(r, cam, base, (ds_vec3_t){-z->road_half_w + 0.35f, 0.055f, 0.0f}, 0.0f, (ds_vec3_t){0.16f, 0.02f, z->length_m + 14.0f}, yellow_mark, zero_em);
+
+        /* 2. Red/white striped Leitbaken (Zeichen 605) with flashing amber Warnleuchten */
+        int n_posts = (int)(z->length_m / 4.8f);
+        if (n_posts < 4) n_posts = 4;
+        if (n_posts > 8) n_posts = 8;
+        for (int p = 0; p <= n_posts; ++p) {
+            float t = (float)p / (float)n_posts;
+            float zp = half_l - t * z->length_m;
+            /* Diagonal RSA 21 entry taper on the first 2 posts */
+            float xp = bar_x;
+            if (p == 0) xp = curb_x * 0.85f;
+            else if (p == 1) xp = bar_x + (curb_x - bar_x) * 0.42f;
+            /* Weighted black base + alternating red/white beacon panel + top amber lamp */
+            draw_box_part(r, cam, base, (ds_vec3_t){xp, 0.08f, zp}, 0.0f, (ds_vec3_t){0.46f, 0.16f, 0.34f}, dark_base, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){xp, 0.34f, zp}, 0.0f, (ds_vec3_t){0.26f, 0.26f, 0.08f}, red_col, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){xp, 0.60f, zp}, 0.0f, (ds_vec3_t){0.26f, 0.26f, 0.08f}, white_col, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){xp, 0.86f, zp}, 0.0f, (ds_vec3_t){0.26f, 0.26f, 0.08f}, red_col, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){xp, 1.09f, zp}, 0.0f, (ds_vec3_t){0.18f, 0.18f, 0.14f}, amber, amber_em);
+        }
+
+        /* 3. Entry & exit red/white Absperrschranken (horizontal barrier boards) + cones */
+        float bar_cx = 0.5f * (bar_x + curb_x);
+        float bar_w = fmaxf(1.2f, curb_x - bar_x);
+        const float zends[2] = {half_l - 1.0f, -half_l + 1.0f};
+        for (int e = 0; e < 2; ++e) {
+            draw_box_part(r, cam, base, (ds_vec3_t){bar_cx, 0.86f, zends[e]}, 0.0f, (ds_vec3_t){bar_w, 0.26f, 0.09f}, red_col, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){bar_cx, 0.86f, zends[e] - 0.01f}, 0.0f, (ds_vec3_t){bar_w * 0.45f, 0.24f, 0.10f}, white_col, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){bar_x + 0.12f, 0.48f, zends[e]}, 0.0f, (ds_vec3_t){0.08f, 0.96f, 0.08f}, dark_base, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){curb_x - 0.12f, 0.48f, zends[e]}, 0.0f, (ds_vec3_t){0.08f, 0.96f, 0.08f}, dark_base, zero_em);
+            /* Traffic cone next to barrier */
+            draw_box_part(r, cam, base, (ds_vec3_t){bar_x - 0.12f, 0.26f, zends[e] + (e == 0 ? 1.4f : -1.4f)}, 0.0f, (ds_vec3_t){0.26f, 0.52f, 0.26f}, cone_col, zero_em);
+        }
+
+        /* 4. German Baustelle entrance warning mast (Zeichen 123 / 30 km/h board) */
+        draw_box_part(r, cam, base, (ds_vec3_t){curb_x + 0.15f, 1.15f, half_l + 4.5f}, 0.0f, (ds_vec3_t){0.08f, 2.30f, 0.08f}, dark_base, zero_em);
+        draw_box_part(r, cam, base, (ds_vec3_t){curb_x + 0.15f, 2.08f, half_l + 4.46f}, 0.0f, (ds_vec3_t){0.74f, 0.74f, 0.06f}, red_col, zero_em);
+        draw_box_part(r, cam, base, (ds_vec3_t){curb_x + 0.15f, 2.08f, half_l + 4.43f}, 0.0f, (ds_vec3_t){0.56f, 0.56f, 0.07f}, white_col, zero_em);
+
+        /* 5. Compact yellow mini-excavator (Bagger) parked inside closed work lane */
+        if (!is_mirror_pass) {
+            float ex = bar_cx;
+            draw_box_part(r, cam, base, (ds_vec3_t){ex - 0.52f, 0.26f, 0.0f}, 0.0f, (ds_vec3_t){0.34f, 0.52f, 2.25f}, dark_base, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){ex + 0.52f, 0.26f, 0.0f}, 0.0f, (ds_vec3_t){0.34f, 0.52f, 2.25f}, dark_base, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){ex, 0.86f, 0.22f}, 0.0f, (ds_vec3_t){1.42f, 0.72f, 2.05f}, exc_yel, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){ex - 0.16f, 1.66f, 0.18f}, 0.0f, (ds_vec3_t){1.02f, 0.92f, 1.24f}, exc_yel, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){ex - 0.16f, 1.72f, 0.18f}, 0.0f, (ds_vec3_t){1.05f, 0.56f, 0.94f}, glass, zero_em);
+            /* Excavator boom arm & digging bucket */
+            draw_box_part(r, cam, base, (ds_vec3_t){ex + 0.25f, 1.62f, -1.35f}, -0.45f, (ds_vec3_t){0.24f, 0.26f, 2.10f}, exc_yel, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){ex + 0.25f, 1.05f, -2.42f}, 0.68f, (ds_vec3_t){0.22f, 0.24f, 1.35f}, exc_yel, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){ex + 0.25f, 0.36f, -2.85f}, 0.0f, (ds_vec3_t){0.62f, 0.42f, 0.56f}, dark_base, zero_em);
+            /* Flashing amber beacon on excavator roof */
+            draw_box_part(r, cam, base, (ds_vec3_t){ex - 0.16f, 2.22f, 0.18f}, 0.0f, (ds_vec3_t){0.18f, 0.18f, 0.18f}, amber, amber_em);
+        }
+    }
+
+    glBindVertexArray(0);
+    glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+    glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+static void draw_transit(
+    const ds_renderer_t *r,
+    const ds_camera_t *cam,
+    const ds_transit_t *tr,
+    bool is_mirror_pass
+) {
+    if (tr == nullptr || tr->active_count == 0U || r->box_vao == 0) return;
+    const ds_shaders_t *sh = &r->shaders;
+    float max_d2 = is_mirror_pass ? (180.0f * 180.0f) : (255.0f * 255.0f);
+
+    glUniform1i(sh->u_use_tex, 0);
+    glUniform1i(sh->u_alpha_cutout, 0);
+
+    ds_vec3_t zero_em = {0.0f, 0.0f, 0.0f};
+    ds_vec4_t dark = {0.13f, 0.15f, 0.19f, 1.0f};
+    ds_vec4_t glass = {0.14f, 0.21f, 0.30f, 1.0f};
+    ds_vec4_t white = {0.94f, 0.96f, 0.98f, 1.0f};
+    ds_vec4_t nvv_blue = {0.06f, 0.44f, 0.78f, 1.0f};
+    ds_vec4_t nvv_cyan = {0.06f, 0.68f, 0.80f, 1.0f};
+    ds_vec4_t kvg_yel = {0.96f, 0.76f, 0.08f, 1.0f};
+    ds_vec4_t kvg_slate = {0.22f, 0.25f, 0.30f, 1.0f};
+    ds_vec4_t led_amb = {1.0f, 0.72f, 0.12f, 1.0f};
+    ds_vec3_t led_em = {1.15f, 0.62f, 0.05f};
+    ds_vec4_t h_green = {0.08f, 0.56f, 0.24f, 1.0f};
+
+    for (int i = 0; i < DS_MAX_TRANSIT; ++i) {
+        const ds_transit_veh_t *v = &tr->vehs[i];
+        if (!v->active) continue;
+        float dx = v->pos.x - cam->eye.x;
+        float dz = v->pos.z - cam->eye.z;
+        float d2 = dx * dx + dz * dz;
+        if (d2 > max_d2) continue;
+
+        ds_mat4_t vm = ds_mat4_translate(v->pos);
+        vm = ds_mat4_mul(vm, ds_mat4_rotate_y(v->yaw_rad));
+        vm = ds_mat4_mul(vm, ds_mat4_rotate_x(v->pitch_rad));
+
+        /* 1. Ground contact shadow */
+        if (!is_mirror_pass && r->contact_vao != 0 && d2 < 160.0f * 160.0f) {
+            ds_mat4_t cm = ds_mat4_mul(
+                vm,
+                ds_mat4_mul(
+                    ds_mat4_translate((ds_vec3_t){0.0f, 0.025f, 0.0f}),
+                    ds_mat4_scale((ds_vec3_t){v->width_m * 1.18f, 1.0f, v->length_m * 1.06f})
+                )
+            );
+            ds_mat4_t cmvp = ds_mat4_mul(cam->vp, cm);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(-2.0f, -2.0f);
+            glUniform1i(sh->u_asphalt_mode, 4);
+            glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+            glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+            glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, cm.m);
+            glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, cmvp.m);
+            glBindVertexArray(r->contact_vao);
+            glDrawArrays(GL_TRIANGLES, 0, 6);
+            glDisable(GL_POLYGON_OFFSET_FILL);
+            glDepthMask(GL_TRUE);
+            glDisable(GL_BLEND);
+        }
+
+        glBindVertexArray(r->box_vao);
+        glUniform1i(sh->u_asphalt_mode, 3);
+        glUniform2f(sh->u_pbr_params, 0.35f, 0.28f);
+
+        float hl = v->length_m * 0.5f;
+        float hw = v->width_m * 0.5f;
+
+        if (v->kind == DS_TRANSIT_TRAM) {
+            /* KVG Kassel RegioTram / Line 5: bright yellow lower body, slate upper glass band, rooftop pantograph */
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 0.78f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m, 1.12f, v->length_m}, kvg_yel, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.02f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m * 0.98f, 1.38f, v->length_m * 0.97f}, kvg_slate, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.84f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m * 0.90f, 0.28f, v->length_m * 0.94f}, white, zero_em);
+            /* Articulated center bellows & panoramic window strip */
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.60f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.04f, 2.55f, 0.65f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.98f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.02f, 1.05f, v->length_m * 0.88f}, glass, zero_em);
+            /* Rooftop pantograph diamond arm */
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.32f, -2.2f}, 0.45f, (ds_vec3_t){0.08f, 0.95f, 0.08f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.32f, -1.6f}, -0.45f, (ds_vec3_t){0.08f, 0.95f, 0.08f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.76f, -1.9f}, 0.0f, (ds_vec3_t){1.45f, 0.07f, 0.14f}, dark, zero_em);
+            /* Glowing front destination LED ("5") */
+            glUniform1i(sh->u_asphalt_mode, 0);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.52f, -hl + 0.02f}, 0.0f, (ds_vec3_t){1.25f, 0.24f, 0.08f}, led_amb, led_em);
+        } else {
+            /* NVV Stadtbus (Baunatal-Kassel): crisp white upper body, blue/cyan livery skirt, roof HVAC, panoramic windows */
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 0.72f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m, 0.92f, v->length_m}, nvv_blue, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.24f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.02f, 0.18f, v->length_m * 0.99f}, nvv_cyan, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.08f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m * 0.98f, 1.54f, v->length_m * 0.98f}, white, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.98f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.02f, 1.08f, v->length_m * 0.88f}, glass, zero_em);
+            /* Front panoramic windshield + roof HVAC pods */
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.78f, -hl + 0.02f}, 0.0f, (ds_vec3_t){v->width_m * 0.92f, 1.42f, 0.08f}, glass, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.98f, -1.2f}, 0.0f, (ds_vec3_t){1.70f, 0.28f, 2.80f}, white, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.96f, 2.8f}, 0.0f, (ds_vec3_t){1.55f, 0.22f, 1.90f}, white, zero_em);
+            /* Glowing front destination LED ("61") */
+            glUniform1i(sh->u_asphalt_mode, 0);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.64f, -hl + 0.01f}, 0.0f, (ds_vec3_t){1.42f, 0.24f, 0.08f}, led_amb, led_em);
+
+            /* Spinning heavy bus wheels */
+            if (r->ai_wheel_vao != 0 && d2 < 170.0f * 170.0f) {
+                glBindVertexArray(r->ai_wheel_vao);
+                glUniform1i(sh->u_asphalt_mode, 3);
+                glUniform2f(sh->u_pbr_params, 0.30f, 0.55f);
+                glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+                glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+                const float wx[4] = {-hw + 0.14f, hw - 0.14f, -hw + 0.14f, hw - 0.14f};
+                const float wz[4] = {-hl + 2.3f, -hl + 2.3f, hl - 2.6f, hl - 2.6f};
+                for (int w = 0; w < 4; ++w) {
+                    ds_mat4_t wm = ds_mat4_mul(vm, ds_mat4_translate((ds_vec3_t){wx[w], 0.48f, wz[w]}));
+                    wm = ds_mat4_mul(wm, ds_mat4_rotate_x(v->wheel_roll_rad));
+                    wm = ds_mat4_mul(wm, ds_mat4_scale((ds_vec3_t){0.48f, 0.48f, 0.48f}));
+                    ds_mat4_t wmvp = ds_mat4_mul(cam->vp, wm);
+                    glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, wm.m);
+                    glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, wmvp.m);
+                    glDrawArrays(GL_TRIANGLES, 0, r->ai_wheel_verts);
+                }
+                glBindVertexArray(r->box_vao);
+            }
+
+            /* When bus stops at Haltestelle, render crisp German green-yellow "H" bus stop pole on right curb! */
+            if (v->at_stop && !is_mirror_pass) {
+                glUniform1i(sh->u_asphalt_mode, 0);
+                draw_box_part(r, cam, vm, (ds_vec3_t){hw + 1.05f, 1.35f, -hl + 1.2f}, 0.0f, (ds_vec3_t){0.08f, 2.70f, 0.08f}, dark, zero_em);
+                draw_box_part(r, cam, vm, (ds_vec3_t){hw + 1.05f, 2.48f, -hl + 1.2f}, 0.0f, (ds_vec3_t){0.54f, 0.54f, 0.08f}, h_green, zero_em);
+                draw_box_part(r, cam, vm, (ds_vec3_t){hw + 1.05f, 2.48f, -hl + 1.2f}, 0.0f, (ds_vec3_t){0.42f, 0.42f, 0.10f}, kvg_yel, zero_em);
+            }
+        }
+
+        /* Headlights, brake lights & StVO § 20 flashing Warnblinker (hazard lights!) */
+        glUniform1i(sh->u_asphalt_mode, 0);
+        ds_vec3_t hl_em = v->headlights ? (ds_vec3_t){1.30f, 1.26f, 1.08f} : (ds_vec3_t){0.35f, 0.36f, 0.40f};
+        draw_box_part(r, cam, vm, (ds_vec3_t){-hw + 0.35f, 0.72f, -hl - 0.02f}, 0.0f, (ds_vec3_t){0.36f, 0.18f, 0.06f}, white, hl_em);
+        draw_box_part(r, cam, vm, (ds_vec3_t){ hw - 0.35f, 0.72f, -hl - 0.02f}, 0.0f, (ds_vec3_t){0.36f, 0.18f, 0.06f}, white, hl_em);
+
+        ds_vec3_t tl_em = v->brake_lights ? (ds_vec3_t){1.40f, 0.08f, 0.05f} : (ds_vec3_t){0.32f, 0.02f, 0.02f};
+        ds_vec4_t red_lamp = {0.86f, 0.08f, 0.08f, 1.0f};
+        draw_box_part(r, cam, vm, (ds_vec3_t){-hw + 0.35f, 0.85f, hl + 0.02f}, 0.0f, (ds_vec3_t){0.36f, 0.22f, 0.06f}, red_lamp, tl_em);
+        draw_box_part(r, cam, vm, (ds_vec3_t){ hw - 0.35f, 0.85f, hl + 0.02f}, 0.0f, (ds_vec3_t){0.36f, 0.22f, 0.06f}, red_lamp, tl_em);
+
+        if (v->hazard_blink_lit) {
+            ds_vec3_t hz_em = {1.65f, 0.85f, 0.02f};
+            /* Front, rear & upper-rear warning blinkers so player clearly sees StVO § 20 Warnblinker! */
+            draw_box_part(r, cam, vm, (ds_vec3_t){-hw + 0.20f, 0.92f, -hl - 0.03f}, 0.0f, (ds_vec3_t){0.22f, 0.16f, 0.08f}, led_amb, hz_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){ hw - 0.20f, 0.92f, -hl - 0.03f}, 0.0f, (ds_vec3_t){0.22f, 0.16f, 0.08f}, led_amb, hz_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){-hw + 0.20f, 1.12f,  hl + 0.03f}, 0.0f, (ds_vec3_t){0.24f, 0.18f, 0.08f}, led_amb, hz_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){ hw - 0.20f, 1.12f,  hl + 0.03f}, 0.0f, (ds_vec3_t){0.24f, 0.18f, 0.08f}, led_amb, hz_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){-hw + 0.22f, 2.72f,  hl + 0.03f}, 0.0f, (ds_vec3_t){0.26f, 0.16f, 0.08f}, led_amb, hz_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){ hw - 0.22f, 2.72f,  hl + 0.03f}, 0.0f, (ds_vec3_t){0.26f, 0.16f, 0.08f}, led_amb, hz_em);
+        }
+    }
+
+    glBindVertexArray(0);
+    glUniform1i(sh->u_asphalt_mode, 0);
+    glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+    glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+static void draw_precipitation(
+    const ds_renderer_t *r,
+    const ds_camera_t *cam,
+    const ds_weather_state_t *weather
+) {
+    if (weather == nullptr || weather->precip_intensity < 0.04f || r->precip_vao == 0) return;
+
+    enum { DS_MAX_DROPS = 320 };
+    static ds_rvtx_t verts[DS_MAX_DROPS * 6];
+
+    int count = (int)(weather->precip_intensity * (float)DS_MAX_DROPS);
+    if (count < 16) count = 16;
+    if (count > DS_MAX_DROPS) count = DS_MAX_DROPS;
+
+    bool snow = weather->precip_is_snow;
+    float t = weather->precip_clock;
+    float fall_spd = snow ? 2.6f : 19.5f;
+    float box_xz = snow ? 26.0f : 24.0f;
+    float box_y = 14.0f;
+
+    /* Center precipitation volume slightly ahead of camera eye */
+    ds_vec3_t fwd = ds_vec3_norm(ds_vec3_sub(cam->target, cam->eye));
+    ds_vec3_t right = ds_vec3_norm(ds_vec3_cross(fwd, (ds_vec3_t){0, 1, 0}));
+    ds_vec3_t center = {
+        cam->eye.x + fwd.x * 8.0f,
+        cam->eye.y + 2.5f,
+        cam->eye.z + fwd.z * 8.0f,
+    };
+
+    float hw = snow ? 0.055f : 0.015f;
+    float hh = snow ? 0.055f : 0.34f;
+    float cr = snow ? 0.96f : 0.78f;
+    float cg = snow ? 0.98f : 0.85f;
+    float cb = snow ? 1.00f : 0.94f;
+    float ca = (snow ? 0.82f : 0.44f) * weather->precip_intensity;
+
+    int v = 0;
+    for (int i = 0; i < count; ++i) {
+        /* Deterministic golden-ratio spatial hash per particle */
+        float h1 = fmodf((float)(i + 1) * 0.6180339f, 1.0f);
+        float h2 = fmodf((float)(i + 1) * 0.3247179f, 1.0f);
+        float h3 = fmodf((float)(i + 1) * 0.2207440f, 1.0f);
+
+        float wx = h1 * box_xz;
+        float wz = h2 * box_xz;
+        if (snow) {
+            wx += sinf(t * 1.4f + h3 * 12.0f) * 0.85f;
+            wz += cosf(t * 1.1f + h1 * 12.0f) * 0.85f;
+        }
+        /* Wrap world-anchored particle smoothly into camera-centered cube */
+        float rx = fmodf(wx - center.x + box_xz * 1000.5f, box_xz) - box_xz * 0.5f;
+        float rz = fmodf(wz - center.z + box_xz * 1000.5f, box_xz) - box_xz * 0.5f;
+        float y_off = fmodf(h3 * box_y - t * fall_spd + box_y * 1000.0f, box_y) - box_y * 0.42f;
+        float px = center.x + rx;
+        float py = center.y + y_off;
+        float pz = center.z + rz;
+
+        /* Skip drops immediately touching camera lens */
+        float cdx = px - cam->eye.x, cdz = pz - cam->eye.z;
+        if (cdx * cdx + cdz * cdz < 1.2f) continue;
+
+        float lean = snow ? 0.0f : 0.06f;
+        ds_vec3_t rvec = ds_vec3_scale(right, hw);
+        ds_rvtx_t p0 = {px - rvec.x, py - hh, pz - rvec.z, 0, 1, 0, 0, 0, cr, cg, cb, ca};
+        ds_rvtx_t p1 = {px + rvec.x, py - hh, pz + rvec.z, 0, 1, 0, 1, 0, cr, cg, cb, ca};
+        ds_rvtx_t p2 = {px + rvec.x + lean, py + hh, pz + rvec.z, 0, 1, 0, 1, 1, cr, cg, cb, ca * 0.55f};
+        ds_rvtx_t p3 = {px - rvec.x + lean, py + hh, pz - rvec.z, 0, 1, 0, 0, 1, cr, cg, cb, ca * 0.55f};
+        verts[v++] = p0; verts[v++] = p1; verts[v++] = p2;
+        verts[v++] = p0; verts[v++] = p2; verts[v++] = p3;
+    }
+
+    if (v <= 0) return;
+
+    const ds_shaders_t *sh = &r->shaders;
+    ds_mat4_t id = ds_mat4_identity();
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+
+    glUniform1i(sh->u_use_tex, 0);
+    glUniform1i(sh->u_alpha_cutout, 0);
+    glUniform1i(sh->u_asphalt_mode, 0);
+    glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+    glUniform3f(sh->u_emissive, snow ? 0.55f : 0.35f, snow ? 0.58f : 0.40f, snow ? 0.62f : 0.48f);
+    glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, id.m);
+    glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, cam->vp.m);
+
+    glBindVertexArray(r->precip_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, r->precip_vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)v * sizeof(ds_rvtx_t)), verts, GL_DYNAMIC_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, v);
+    glBindVertexArray(0);
+
+    glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+}
+
 static void render_scene_pass(
     const ds_renderer_t *r,
     const ds_camera_t *cam,
@@ -1411,6 +1814,9 @@ static void render_scene_pass(
     const ds_vehicle_def_t *vdef,
     const ds_ai_traffic_t *traffic,
     const ds_pedestrians_t *peds,
+    const ds_weather_state_t *weather,
+    const ds_roadworks_t *roadworks,
+    const ds_transit_t *transit,
     const ds_route_t *route,
     const ds_mat4_t *light_vp,
     ds_camera_mode_t cam_mode,
@@ -1437,7 +1843,10 @@ static void render_scene_pass(
     glEnable(GL_CULL_FACE);
 
     ds_gfx_quality_t q = settings ? settings->gfx_quality : DS_GFX_MEDIUM;
-    float fog_density = (q == DS_GFX_LOW) ? 0.0028f : ((q == DS_GFX_HIGH) ? 0.00088f : 0.00145f);
+    float base_fog = (q == DS_GFX_LOW) ? 0.0028f : ((q == DS_GFX_HIGH) ? 0.00088f : 0.00145f);
+    float fog_density = (weather != nullptr && weather->fog_density > base_fog) ? weather->fog_density : base_fog;
+    float wetness = weather ? weather->wetness : 0.0f;
+    float snow_cover = weather ? weather->snow_cover : 0.0f;
     float vegt_ratio = is_mirror_pass ? 0.45f : ((q == DS_GFX_LOW) ? 0.50f : ((q == DS_GFX_HIGH) ? 1.0f : 0.85f));
     bool sat_on = settings && settings->satellite_layer;
 
@@ -1449,6 +1858,7 @@ static void render_scene_pass(
     glUniform3f(sh->u_fog_color, sun->sky_horizon_color.x, sun->sky_horizon_color.y, sun->sky_horizon_color.z);
     glUniform3f(sh->u_sky_zenith, sun->sky_zenith_color.x, sun->sky_zenith_color.y, sun->sky_zenith_color.z);
     glUniform2f(sh->u_pbr_params, 0.0f, 0.55f);
+    glUniform2f(sh->u_weather_params, wetness, snow_cover);
     glUniform1f(sh->u_fog_density, fog_density);
     glUniform3f(sh->u_cam_pos, cam->eye.x, cam->eye.y, cam->eye.z);
     glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
@@ -1601,9 +2011,15 @@ static void render_scene_pass(
         draw_route_ribbon(r, cam, tiles, route);
     }
 
+    /* 9b. German RSA 21 roadworks (Baustellen) */
+    if (roadworks != nullptr) {
+        glUseProgram(sh->world_prog);
+        draw_roadworks(r, cam, roadworks, is_mirror_pass);
+    }
+
     /* 10. GPU-instanced opaque vegetation drawn before vehicle glass so foliage shows cleanly through tinted glazing. */
     if (!is_mirror_pass && tiles != nullptr) {
-        draw_instanced_vegetation(r, cam, sun, tiles, light_vp, fog_density, shadows_on, vegt_ratio);
+        draw_instanced_vegetation(r, cam, sun, tiles, light_vp, fog_density, wetness, snow_cover, shadows_on, vegt_ratio);
     }
 
     /* 11. Animated pedestrians, zebra crossers & urban cyclists */
@@ -1612,16 +2028,26 @@ static void render_scene_pass(
         draw_pedestrians(r, cam, peds);
     }
 
-    /* 12. Living AI road traffic (visible in main view AND F2 virtual rear-view mirrors!) */
+    /* 12. Living AI road traffic & Public Transit (NVV Bus / KVG Tram, visible in mirrors too!) */
     if (traffic != nullptr) {
         glUseProgram(sh->world_prog);
         draw_ai_traffic(r, cam, traffic, sim_time_s, is_mirror_pass);
     }
+    if (transit != nullptr) {
+        glUseProgram(sh->world_prog);
+        draw_transit(r, cam, transit, is_mirror_pass);
+    }
 
-    /* 13. Player 3D vehicle (soft contact shadow + opaque metallic PBR + semi-transparent tinted glass). */
+    /* 13. Player 3D vehicle (soft contact shadow + opaque metallic PBR + semi-transparent tinted glass + wipers). */
     if (!is_mirror_pass && veh != nullptr) {
         glUseProgram(sh->world_prog);
-        draw_vehicle(r, cam, veh, vdef, settings, cam_mode);
+        draw_vehicle(r, cam, veh, vdef, settings, weather, cam_mode);
+    }
+
+    /* 14. 3D falling rain streaks / snow flakes (camera-wrapped transparent pass). */
+    if (!is_mirror_pass && weather != nullptr && weather->precip_intensity > 0.04f) {
+        glUseProgram(sh->world_prog);
+        draw_precipitation(r, cam, weather);
     }
 }
 
@@ -1671,6 +2097,9 @@ void ds_renderer_draw_frame(
     const ds_vehicle_def_t *vdef,
     const ds_ai_traffic_t *traffic,
     const ds_pedestrians_t *peds,
+    const ds_weather_state_t *weather,
+    const ds_roadworks_t *roadworks,
+    const ds_transit_t *transit,
     const ds_route_t *route,
     const ds_driven_trail_t *trail,
     ds_camera_mode_t cam_mode,
@@ -1703,13 +2132,13 @@ void ds_renderer_draw_frame(
             ds_camera_t mcam_l = {};
             ds_camera_build_mirror(&mcam_l, veh, vdef, false, m_aspect, 220.0f);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->mirror_tex_l, 0);
-            render_scene_pass(r, &mcam_l, sun, tiles, country, settings, veh, vdef, traffic, nullptr, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
+            render_scene_pass(r, &mcam_l, sun, tiles, country, settings, veh, vdef, traffic, nullptr, weather, roadworks, transit, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
         }
         if (do_r) {
             ds_camera_t mcam_r = {};
             ds_camera_build_mirror(&mcam_r, veh, vdef, true, m_aspect, 220.0f);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->mirror_tex_r, 0);
-            render_scene_pass(r, &mcam_r, sun, tiles, country, settings, veh, vdef, traffic, nullptr, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
+            render_scene_pass(r, &mcam_r, sun, tiles, country, settings, veh, vdef, traffic, nullptr, weather, roadworks, transit, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
         }
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1717,7 +2146,7 @@ void ds_renderer_draw_frame(
 
     /* Main 3D viewport pass. */
     glViewport(0, 0, gl->width, gl->height);
-    render_scene_pass(r, cam, sun, tiles, country, settings, veh, vdef, traffic, peds, route, &light_vp, cam_mode, sim_time_s, shadows_on, false);
+    render_scene_pass(r, cam, sun, tiles, country, settings, veh, vdef, traffic, peds, weather, roadworks, transit, route, &light_vp, cam_mode, sim_time_s, shadows_on, false);
 
     /* Composite Virtual Rear-View Mirrors (F2). */
     if (draw_mirrors) {
@@ -1726,7 +2155,7 @@ void ds_renderer_draw_frame(
 
     /* Live WebGL2 road minimap HUD (hidden in Photo Mode for clean screenshots!). */
     if (show_hud && !cam->photo_mode && tiles != nullptr && veh != nullptr) {
-        ds_hud_draw_minimap(&r->hud, &r->shaders, tiles, veh, traffic, route, trail, gl->width, gl->height, gl->dpr);
+        ds_hud_draw_minimap(&r->hud, &r->shaders, tiles, veh, traffic, roadworks, transit, route, trail, gl->width, gl->height, gl->dpr);
     }
 }
 
@@ -1751,6 +2180,8 @@ void ds_renderer_destroy(ds_renderer_t *r) {
     if (r->poi_vbo) glDeleteBuffers(1, &r->poi_vbo);
     if (r->route_vao) glDeleteVertexArrays(1, &r->route_vao);
     if (r->route_vbo) glDeleteBuffers(1, &r->route_vbo);
+    if (r->precip_vao) glDeleteVertexArrays(1, &r->precip_vao);
+    if (r->precip_vbo) glDeleteBuffers(1, &r->precip_vbo);
     if (r->contact_vao) glDeleteVertexArrays(1, &r->contact_vao);
     if (r->contact_vbo) glDeleteBuffers(1, &r->contact_vbo);
     if (r->box_vao) glDeleteVertexArrays(1, &r->box_vao);

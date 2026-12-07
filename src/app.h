@@ -8,6 +8,8 @@
 #include "core/settings.h"
 #include "core/sun.h"
 #include "core/types.h"
+#include "env/roadworks.h"
+#include "env/weather.h"
 #include "i18n/i18n.h"
 #include "map/router.h"
 #include "rules/country_profile.h"
@@ -15,6 +17,7 @@
 #include "rules/stvo_engine.h"
 #include "traffic/ai_traffic.h"
 #include "traffic/pedestrians.h"
+#include "traffic/transit.h"
 #include "vehicle/vehicle_def.h"
 #include "vehicle/vehicle_physics.h"
 
@@ -57,6 +60,11 @@ typedef struct {
     ds_pedestrians_t pedestrians;
     ds_stvo_engine_t stvo;
 
+    /* v0.4.0 Dynamic weather & grip, German RSA 21 roadworks & Public Transit */
+    ds_weather_state_t weather;
+    ds_roadworks_t roadworks;
+    ds_transit_t transit;
+
     /* Photo Mode (F) input velocities */
     float photo_fwd;
     float photo_right;
@@ -79,13 +87,14 @@ typedef struct {
     bool pending_click_audio;
 
     /* Cached JSON output buffers for thin JS glue */
-    char hud_json[2560];
+    char hud_json[2816];
     char settings_json[1024];
     char categories_json[2048];
     char route_json[32768];
     char trail_json[16384];
     char violations_json[8192];
     char traffic_json[2048];
+    char env_json[2048];
 } ds_app_t;
 
 ds_result_t ds_app_init(ds_app_t *app);
@@ -105,6 +114,7 @@ const char *ds_app_build_route_json(ds_app_t *app);
 const char *ds_app_build_trail_json(ds_app_t *app);
 const char *ds_app_build_violations_json(ds_app_t *app);
 const char *ds_app_build_traffic_json(ds_app_t *app);
+const char *ds_app_build_env_json(ds_app_t *app);
 
 #endif /* __EMSCRIPTEN__ */
 

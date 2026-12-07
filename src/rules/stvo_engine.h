@@ -5,29 +5,35 @@
 #define DRIVESIM_RULES_STVO_ENGINE_H
 
 #include "core/types.h"
+#include "env/roadworks.h"
+#include "env/weather.h"
 #include "i18n/i18n.h"
 #include "rules/country_profile.h"
 #include "traffic/ai_traffic.h"
 #include "traffic/pedestrians.h"
+#include "traffic/transit.h"
 #include "vehicle/vehicle_physics.h"
 
 #define DS_STVO_LOG_CAP 24
 
 typedef enum : uint8_t {
     DS_VIOL_NONE = 0,
-    DS_VIOL_SPEED_MINOR = 1,   /* StVO § 3 Abs. 3 (+5..15 km/h) */
-    DS_VIOL_SPEED_MAJOR = 2,   /* StVO § 3 Abs. 3 (+16 km/h+) */
-    DS_VIOL_RED_LIGHT = 3,     /* StVO § 37 Abs. 2 (Rotlichtverstoß) */
-    DS_VIOL_STOP_SIGN = 4,     /* Anlage 2 StVO Z. 206 (STOP) */
-    DS_VIOL_WRONG_WAY = 5,     /* Anlage 2 StVO Z. 220/267 (One-way) */
-    DS_VIOL_NO_BLINKER = 6,    /* StVO § 9 Abs. 1 (Missing turn signal) */
-    DS_VIOL_WRONG_LANE = 7,    /* StVO § 2 Abs. 1-2 (Rechtsfahrgebot) */
-    DS_VIOL_PED_ZEBRA = 8,     /* StVO § 26 Abs. 1 (Pedestrian crossing) */
-    DS_VIOL_CYCLIST_GAP = 9,   /* StVO § 5 Abs. 4 (1.5 m cyclist clearance) */
-    DS_VIOL_TAILGATING = 10,   /* StVO § 4 Abs. 1 (Safe following distance) */
-    DS_VIOL_RIGHT_OF_WAY = 11, /* StVO § 8 Abs. 1 (Vorfahrt / Rechts vor Links) */
-    DS_VIOL_COLLISION = 12,    /* StVO § 1 Abs. 2 (Collision) */
-    DS_VIOL_RULE_COUNT = 13,
+    DS_VIOL_SPEED_MINOR = 1,    /* StVO § 3 Abs. 3 (+5..15 km/h) */
+    DS_VIOL_SPEED_MAJOR = 2,    /* StVO § 3 Abs. 3 (+16 km/h+) */
+    DS_VIOL_RED_LIGHT = 3,      /* StVO § 37 Abs. 2 (Rotlichtverstoß) */
+    DS_VIOL_STOP_SIGN = 4,      /* Anlage 2 StVO Z. 206 (STOP) */
+    DS_VIOL_WRONG_WAY = 5,      /* Anlage 2 StVO Z. 220/267 (One-way) */
+    DS_VIOL_NO_BLINKER = 6,     /* StVO § 9 Abs. 1 (Missing turn signal) */
+    DS_VIOL_WRONG_LANE = 7,     /* StVO § 2 Abs. 1-2 (Rechtsfahrgebot) */
+    DS_VIOL_PED_ZEBRA = 8,      /* StVO § 26 Abs. 1 (Pedestrian crossing) */
+    DS_VIOL_CYCLIST_GAP = 9,    /* StVO § 5 Abs. 4 (1.5 m cyclist clearance) */
+    DS_VIOL_TAILGATING = 10,    /* StVO § 4 Abs. 1 (Safe following distance) */
+    DS_VIOL_RIGHT_OF_WAY = 11,  /* StVO § 8 Abs. 1 (Vorfahrt / Rechts vor Links) */
+    DS_VIOL_COLLISION = 12,     /* StVO § 1 Abs. 2 (Collision) */
+    DS_VIOL_NO_HEADLIGHTS = 13, /* StVO § 17 Abs. 1 & 3 (Headlights in fog/rain/snow/darkness) */
+    DS_VIOL_WORKZONE_SPEED = 14,/* StVO § 3 Abs. 1 / RSA 21 (Speeding/barrier in Baustelle) */
+    DS_VIOL_BUS_HAZARD = 15,    /* StVO § 20 Abs. 3 & 4 (Passing hazard-flashing bus > Schrittgeschwindigkeit) */
+    DS_VIOL_RULE_COUNT = 16,
 } ds_stvo_rule_t;
 
 typedef enum : uint8_t {
@@ -84,6 +90,8 @@ typedef struct {
     float wrong_way_timer;
     float wrong_lane_timer;
     float tailgate_timer;
+    float no_headlights_timer;
+    float workzone_speed_timer;
 
     float recent_blinker_l;
     float recent_blinker_r;
@@ -115,7 +123,7 @@ void ds_stvo_stop_exam(ds_stvo_engine_t *eng);
 /* Notify engine that driver performed a shoulder check (Z/B) for positive coaching feedback. */
 void ds_stvo_note_shoulder_check(ds_stvo_engine_t *eng);
 
-/* Evaluates all active German StVO rules for the current physics tick. */
+/* Evaluates core German StVO rules for the current physics tick. */
 void ds_stvo_step(
     ds_stvo_engine_t *eng,
     const ds_world_view_t *world,
@@ -124,6 +132,18 @@ void ds_stvo_step(
     const ds_ai_traffic_t *traffic,
     const ds_pedestrians_t *peds,
     uint16_t speed_limit_kmh,
+    const char *current_street,
+    double sim_time_s,
+    float dt
+);
+
+/* Evaluates v0.4.0 weather (StVO § 17), RSA 21 workzone (§ 3) & public bus (§ 20) rules. */
+void ds_stvo_step_env(
+    ds_stvo_engine_t *eng,
+    const ds_vehicle_state_t *player,
+    const ds_weather_state_t *weather,
+    const ds_roadworks_t *roadworks,
+    const ds_transit_t *transit,
     const char *current_street,
     double sim_time_s,
     float dt

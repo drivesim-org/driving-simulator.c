@@ -281,6 +281,69 @@ static const ds_stvo_meta_t DS_STVO_META[DS_VIOL_RULE_COUNT] = {
             [DS_LANG_FR] = "Conduisez prudemment en évitant tout contact avec les autres usagers.",
         },
     },
+    [DS_VIOL_NO_HEADLIGHTS] = {
+        .law_ref = "StVO § 17 Abs. 1 & 3",
+        .law_url = "https://www.gesetze-im-internet.de/stvo_2013/__17.html",
+        .penalty = 10,
+        .severity = DS_SEV_MAJOR,
+        .cooldown_s = 12.0f,
+        .title = {
+            [DS_LANG_EN] = "Headlights Required (Low Visibility)",
+            [DS_LANG_DE] = "Fahren ohne Abblendlicht (§ 17 StVO)",
+            [DS_LANG_RU] = "Езда без ближнего света фар",
+            [DS_LANG_ES] = "Luces de cruce obligatorias",
+            [DS_LANG_FR] = "Feux de croisement obligatoires",
+        },
+        .tip = {
+            [DS_LANG_EN] = "Switch on low beam (L) in fog, rain, snow, or darkness.",
+            [DS_LANG_DE] = "Bei Nebel, Regen, Schnee oder Dunkelheit Abblendlicht (L) einschalten!",
+            [DS_LANG_RU] = "Включайте ближний свет (L) в туман, дождь, снег и в тёмное время суток.",
+            [DS_LANG_ES] = "Encienda las luces de cruce (L) con niebla, lluvia, nieve o de noche.",
+            [DS_LANG_FR] = "Allumez les feux de croisement (L) par brouillard, pluie, neige ou nuit.",
+        },
+    },
+    [DS_VIOL_WORKZONE_SPEED] = {
+        .law_ref = "StVO § 3 Abs. 1 / RSA 21",
+        .law_url = "https://www.gesetze-im-internet.de/stvo_2013/__3.html",
+        .penalty = 15,
+        .severity = DS_SEV_MAJOR,
+        .cooldown_s = 9.0f,
+        .title = {
+            [DS_LANG_EN] = "Roadwork Zone Violation (Baustelle)",
+            [DS_LANG_DE] = "Verstoß in der Baustelle (RSA 21)",
+            [DS_LANG_RU] = "Нарушение в зоне дорожных работ",
+            [DS_LANG_ES] = "Infracción en zona de obras",
+            [DS_LANG_FR] = "Infraction en zone de travaux",
+        },
+        .tip = {
+            [DS_LANG_EN] = "Slow to 30 km/h and follow yellow temporary markings past RSA 21 barriers.",
+            [DS_LANG_DE] = "In Baustellen max. 30 km/h fahren und gelben Markierungen / Leitbaken folgen.",
+            [DS_LANG_RU] = "Снизьте скорость до 30 км/ч и объезжайте ограждения по жёлтой разметке.",
+            [DS_LANG_ES] = "Reduzca a 30 km/h y siga las marcas amarillas temporales de obra.",
+            [DS_LANG_FR] = "Ralentissez à 30 km/h et suivez le marquage jaune temporaire.",
+        },
+    },
+    [DS_VIOL_BUS_HAZARD] = {
+        .law_ref = "StVO § 20 Abs. 3 & 4",
+        .law_url = "https://www.gesetze-im-internet.de/stvo_2013/__20.html",
+        .penalty = 20,
+        .severity = DS_SEV_CRITICAL,
+        .cooldown_s = 8.0f,
+        .title = {
+            [DS_LANG_EN] = "Passed Hazard-Flashing Bus Too Fast",
+            [DS_LANG_DE] = "Vorbeifahrt am Bus mit Warnblinker!",
+            [DS_LANG_RU] = "Опасный объезд автобуса с аварийкой",
+            [DS_LANG_ES] = "Adelantamiento rápido a autobús detenido",
+            [DS_LANG_FR] = "Dépassement trop rapide d'un bus à l'arrêt",
+        },
+        .tip = {
+            [DS_LANG_EN] = "Pass buses stopped with hazard lights ONLY at walking speed (<= 15 km/h)!",
+            [DS_LANG_DE] = "An Linienbussen mit Warnblinklicht nur in Schrittgeschwindigkeit vorbeifahren!",
+            [DS_LANG_RU] = "Объезжайте автобус с включённой аварийкой на остановке только со скоростью шага!",
+            [DS_LANG_ES] = "Pase junto a autobuses con luces de emergencia solo a paso de peatón.",
+            [DS_LANG_FR] = "Dépassez les bus à l'arrêt avec feux de détresse uniquement au pas.",
+        },
+    },
 };
 
 const char *ds_stvo_rule_law_ref(ds_stvo_rule_t rule) {
@@ -723,6 +786,62 @@ void ds_stvo_step(
         }
     } else {
         eng->wrong_lane_timer = fmaxf(0.0f, eng->wrong_lane_timer - dt * 2.0f);
+    }
+}
+
+void ds_stvo_step_env(
+    ds_stvo_engine_t *eng,
+    const ds_vehicle_state_t *player,
+    const ds_weather_state_t *weather,
+    const ds_roadworks_t *roadworks,
+    const ds_transit_t *transit,
+    const char *current_street,
+    double sim_time_s,
+    float dt
+) {
+    if (eng == nullptr || player == nullptr) return;
+    dt = ds_clampf(dt, 0.0f, 0.05f);
+    float speed_kmh = fabsf(player->speed_mps) * 3.6f;
+
+    /* 5. StVO § 17 Abs. 1 & 3: Headlights required in fog, rain, snow, or dusk/night */
+    if (weather != nullptr && weather->headlights_required && speed_kmh > 15.0f &&
+        !player->lights.low_beam && !player->lights.high_beam) {
+        eng->no_headlights_timer += dt;
+        if (eng->no_headlights_timer >= 2.8f) {
+            record_violation(eng, DS_VIOL_NO_HEADLIGHTS, current_street, sim_time_s);
+            eng->no_headlights_timer = 0.0f;
+        }
+    } else {
+        eng->no_headlights_timer = fmaxf(0.0f, eng->no_headlights_timer - dt * 2.0f);
+    }
+
+    /* 6. StVO § 3 / RSA 21: Baustelle workzone 30 km/h speed limit & barrier safety */
+    if (roadworks != nullptr) {
+        if (roadworks->player_hit_barrier) {
+            record_violation(eng, DS_VIOL_WORKZONE_SPEED, current_street, sim_time_s);
+        }
+        uint16_t wz_lim = roadworks->active_workzone_limit_kmh > 0U ? roadworks->active_workzone_limit_kmh : 30U;
+        if (roadworks->player_in_workzone && speed_kmh > (float)wz_lim + 5.0f) {
+            eng->workzone_speed_timer += dt;
+            if (eng->workzone_speed_timer >= 1.6f) {
+                record_violation(eng, DS_VIOL_WORKZONE_SPEED, current_street, sim_time_s);
+                eng->workzone_speed_timer = 0.0f;
+            }
+        } else {
+            eng->workzone_speed_timer = fmaxf(0.0f, eng->workzone_speed_timer - dt * 2.0f);
+        }
+    }
+
+    /* 7. StVO § 20 Abs. 3 & 4: Public bus stopped with Warnblinker + transit collision */
+    if (transit != nullptr) {
+        if (transit->player_collided) {
+            record_violation(eng, DS_VIOL_COLLISION, current_street, sim_time_s);
+        }
+        if (transit->bus_hazard_pass_violation) {
+            record_violation(eng, DS_VIOL_BUS_HAZARD, current_street, sim_time_s);
+        } else if (transit->bus_hazard_safe_pass) {
+            eng->good_habits++;
+        }
     }
 }
 

@@ -39,6 +39,7 @@ typedef struct {
 
     ds_transmission_t transmission;
     float power_scale; /* 0.5 .. 2.0 (default 1.0) */
+    float surface_grip; /* 0.40 .. 1.00 (1.0 dry, 0.72 rain, 0.46 snow/ice) */
     ds_auto_gear_t gear;
     uint8_t auto_gear_num; /* 1..6 simulated AT gear */
     int8_t manual_gear; /* -1 (R), 0 (N), 1..6 for MT */

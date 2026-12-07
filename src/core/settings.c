@@ -37,6 +37,9 @@ void ds_settings_init_defaults(ds_settings_t *s) {
         .voice_guidance = true,
         .traffic_density = 2U,
         .stvo_instructor = true,
+        .weather_mode = 0U,
+        .roadworks_enabled = true,
+        .transit_enabled = true,
     };
 }
 
@@ -51,7 +54,8 @@ size_t ds_settings_to_json(const ds_settings_t *s, char *buf, size_t cap) {
         "\"virtual_mirrors\":%s,\"smart_cockpit_look\":%s,\"cockpit_opacity\":%.2f,"
         "\"seat_x\":%.3f,\"seat_y\":%.3f,\"seat_z\":%.3f,\"cockpit_fov\":%.1f,"
         "\"poi_filter_mask\":%u,\"poi_3d_markers\":%s,\"voice_guidance\":%s,"
-        "\"traffic_density\":%u,\"stvo_instructor\":%s}",
+        "\"traffic_density\":%u,\"stvo_instructor\":%s,"
+        "\"weather_mode\":%u,\"roadworks_enabled\":%s,\"transit_enabled\":%s}",
         ds_lang_code(s->lang),
         (unsigned)s->time_mode,
         (double)s->manual_hour,
@@ -75,7 +79,10 @@ size_t ds_settings_to_json(const ds_settings_t *s, char *buf, size_t cap) {
         s->poi_3d_markers ? "true" : "false",
         s->voice_guidance ? "true" : "false",
         (unsigned)s->traffic_density,
-        s->stvo_instructor ? "true" : "false"
+        s->stvo_instructor ? "true" : "false",
+        (unsigned)s->weather_mode,
+        s->roadworks_enabled ? "true" : "false",
+        s->transit_enabled ? "true" : "false"
     );
     return n > 0 ? (size_t)n : 0;
 }
@@ -161,6 +168,13 @@ void ds_settings_from_json(ds_settings_t *s, const char *json, size_t len) {
             if (td <= 3U) s->traffic_density = (uint8_t)td;
         } else if (tok_eq(json, k, "stvo_instructor")) {
             s->stvo_instructor = (strcmp(tmp, "true") == 0);
+        } else if (tok_eq(json, k, "weather_mode")) {
+            unsigned long wm = strtoul(tmp, nullptr, 10);
+            if (wm <= 4U) s->weather_mode = (uint8_t)wm;
+        } else if (tok_eq(json, k, "roadworks_enabled")) {
+            s->roadworks_enabled = (strcmp(tmp, "true") == 0);
+        } else if (tok_eq(json, k, "transit_enabled")) {
+            s->transit_enabled = (strcmp(tmp, "true") == 0);
         }
     }
 }

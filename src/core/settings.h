@@ -61,6 +61,11 @@ typedef struct {
     /* v0.3.0 AI traffic, pedestrians & live StVO driving instructor */
     uint8_t traffic_density; /* 0 = Off, 1 = Low, 2 = Normal (default), 3 = Heavy */
     bool stvo_instructor; /* Live StVO violation alerts & coaching */
+
+    /* v0.4.0 Dynamic weather, RSA 21 roadworks & public transit */
+    uint8_t weather_mode; /* 0=Clear, 1=Fog, 2=Rain, 3=Snow, 4=Live Weather */
+    bool roadworks_enabled; /* German RSA 21 Baustellen */
+    bool transit_enabled; /* NVV City Bus & KVG Tram */
 } ds_settings_t;
 
 void ds_settings_init_defaults(ds_settings_t *s);

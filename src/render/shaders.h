@@ -41,6 +41,7 @@ typedef struct {
     GLint u_headlight_pos;
     GLint u_headlight_dir;
     GLint u_headlight_strength;
+    GLint u_weather_params; /* vec2(wetness, snow_cover) */
     GLint u_tex;
     GLint u_shadow_map;
 
@@ -56,6 +57,7 @@ typedef struct {
     GLint inst_u_fog_density;
     GLint inst_u_cam_pos;
     GLint inst_u_shadows_on;
+    GLint inst_u_weather_params; /* vec2(wetness, snow_cover) */
     GLint inst_u_shadow_map;
 
     /* Directional sun shadow depth pass */

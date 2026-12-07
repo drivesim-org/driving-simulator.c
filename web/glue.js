@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.3.0)
+// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.4.0)
 // Strictly restricted to browser APIs unavailable directly from WASM:
 // Geolocation, localStorage (settings & favorites), history.pushState/popstate,
-// multi-touch, Web Audio API, Web Speech API, Web Gamepad API, and reflecting
-// C23 simulation state onto the light-theme HTML shell & 2D interactive map.
+// multi-touch, Web Audio API, Web Speech API, Web Gamepad API, Open-Meteo Live Weather,
+// and reflecting C23 simulation state onto the light-theme HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.3.0-1';
+  const ASSET_VER = '0.4.0-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
   const TILES_BASE = 'https://drivesim-org.github.io/driving-simulator.c';
@@ -47,6 +47,9 @@
     SAFETY_SCORE: 103, VIOLATIONS: 104, GOOD_HABITS: 105, NO_VIOLATIONS: 106,
     RESET_SCORE: 107, START_EXAM: 108, STOP_EXAM: 109, EXAM_RUNNING: 110,
     EXAM_PASSED: 111, EXAM_FAILED: 112, EXAM_HINT: 113, OPEN_LAW: 114,
+    WEATHER: 115, WEATHER_CLEAR: 116, WEATHER_FOG: 117, WEATHER_RAIN: 118,
+    WEATHER_SNOW: 119, WEATHER_LIVE: 120, ROADWORKS: 121, PUBLIC_TRANSIT: 122,
+    WORKZONE_BADGE: 123, HEADLIGHTS_HINT: 124,
   };
 
   const POI_COLORS = [
@@ -69,6 +72,8 @@
   let trainCursor = {};
   let lastViolationId = 0;
   let lastExamState = 0;
+  let lastLiveWeatherFetchMs = 0;
+  let liveWeatherInFlight = false;
 
   // Input state (merged keyboard + proportional multi-touch steering slider + Web Gamepad)
   const keys = new Set();
@@ -229,6 +234,43 @@
     const d = new Date();
     const hourUtc = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
     Module._ds_set_utc_clock(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), hourUtc);
+  }
+
+  function weatherIcon(kind) {
+    if (kind === 1) return '🌫';
+    if (kind === 2) return '🌧';
+    if (kind === 3) return '❄';
+    return '☀';
+  }
+
+  function weatherClass(kind) {
+    if (kind === 1) return 'weather-fog';
+    if (kind === 2) return 'weather-rain';
+    if (kind === 3) return 'weather-snow';
+    return '';
+  }
+
+  function fetchLiveWeather(force = false) {
+    if (!ready || liveWeatherInFlight) return;
+    const now = Date.now();
+    if (!force && now - lastLiveWeatherFetchMs < 300000) return;
+    const lat = (latestHud && Number.isFinite(latestHud.lat)) ? latestHud.lat : 51.2558;
+    const lon = (latestHud && Number.isFinite(latestHud.lon)) ? latestHud.lon : 9.4135;
+    liveWeatherInFlight = true;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=weather_code,temperature_2m,wind_speed_10m`;
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && data.current && ready) {
+          const wmo = Number(data.current.weather_code) || 0;
+          const temp = Number(data.current.temperature_2m);
+          const wind = Number(data.current.wind_speed_10m) || 8;
+          Module._ds_set_live_weather(wmo, Number.isFinite(temp) ? temp : 14.0, wind);
+          lastLiveWeatherFetchMs = Date.now();
+        }
+      })
+      .catch(() => {})
+      .finally(() => { liveWeatherInFlight = false; });
   }
 
   function formatHour(h) {
@@ -437,7 +479,19 @@
     $('opt-traffic-low').textContent = t(STR.TRAFFIC_LOW);
     $('opt-traffic-normal').textContent = t(STR.TRAFFIC_NORMAL);
     $('opt-traffic-heavy').textContent = t(STR.TRAFFIC_HEAVY);
+    $('lbl-weather').textContent = t(STR.WEATHER);
+    $('opt-weather-clear').textContent = t(STR.WEATHER_CLEAR);
+    $('opt-weather-fog').textContent = t(STR.WEATHER_FOG);
+    $('opt-weather-rain').textContent = t(STR.WEATHER_RAIN);
+    $('opt-weather-snow').textContent = t(STR.WEATHER_SNOW);
+    $('opt-weather-live').textContent = t(STR.WEATHER_LIVE);
     $('lbl-stvo-instructor').textContent = t(STR.STVO_INSTRUCTOR);
+    $('lbl-roadworks').textContent = t(STR.ROADWORKS);
+    $('lbl-transit').textContent = t(STR.PUBLIC_TRANSIT);
+    $('btn-hud-weather').title = `${t(STR.WEATHER)} (G)`;
+    $('hud-wz-pill').textContent = `🚧 ${t(STR.WORKZONE_BADGE)}`;
+    $('hud-hl-pill').textContent = `💡 ${t(STR.HEADLIGHTS_HINT)}`;
+    $('hud-hl-pill').title = t(STR.HEADLIGHTS_HINT);
     $('lbl-shadows').textContent = t(STR.SHADOWS);
     $('lbl-aa').textContent = t(STR.ANTIALIAS);
     $('lbl-sat').textContent = t(STR.SATELLITE_LAYER);
@@ -1114,6 +1168,66 @@
             ctx.restore();
           }
         } catch (_) {}
+
+        // 6c. Live RSA 21 Roadworks (Baustellen) & Public Transit (NVV Bus / KVG Tram)
+        try {
+          const env = JSON.parse(Module.ccall('ds_get_env_json', 'string', [], []));
+          if (Array.isArray(env.roadworks)) {
+            for (const rw of env.roadworks) {
+              const s = this.llToScreen(rw[0], rw[1], w, h);
+              if (s.x < -16 || s.x > w + 16 || s.y < -16 || s.y > h + 16) continue;
+              ctx.save();
+              ctx.translate(s.x, s.y);
+              ctx.beginPath();
+              ctx.moveTo(0, -10);
+              ctx.lineTo(10, 8);
+              ctx.lineTo(-10, 8);
+              ctx.closePath();
+              ctx.fillStyle = '#fef08a';
+              ctx.fill();
+              ctx.lineWidth = 2.4;
+              ctx.strokeStyle = '#dc2626';
+              ctx.stroke();
+              ctx.fillStyle = '#111827';
+              ctx.font = '800 9px -apple-system, BlinkMacSystemFont, sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillText('30', 0, 5);
+              ctx.restore();
+            }
+          }
+          if (Array.isArray(env.transit)) {
+            ctx.font = '700 10px -apple-system, BlinkMacSystemFont, sans-serif';
+            ctx.textAlign = 'left';
+            for (const tr of env.transit) {
+              const s = this.llToScreen(tr[0], tr[1], w, h);
+              if (s.x < -20 || s.x > w + 20 || s.y < -20 || s.y > h + 20) continue;
+              const isTram = tr[3] === 1;
+              const atStop = !!tr[5];
+              ctx.save();
+              ctx.translate(s.x, s.y);
+              if (atStop) {
+                ctx.beginPath();
+                ctx.arc(0, 0, 12, 0, Math.PI * 2);
+                ctx.strokeStyle = '#f59e0b';
+                ctx.lineWidth = 2.2;
+                ctx.stroke();
+              }
+              ctx.rotate(-(tr[2] || 0));
+              ctx.fillStyle = isTram ? '#eab308' : '#0284c7';
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 1.8;
+              ctx.beginPath();
+              ctx.rect(-4.5, isTram ? -10 : -8, 9, isTram ? 20 : 16);
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+              if (this.zoom >= 14 && tr[4]) {
+                ctx.fillStyle = satelliteEnabled ? '#ffffff' : '#0f172a';
+                ctx.fillText(tr[4], s.x + 11, s.y + 4);
+              }
+            }
+          }
+        } catch (_) {}
       }
 
       // 7. Live Player vehicle arrow
@@ -1489,6 +1603,11 @@
         else if (e.code === 'Equal' || e.code === 'BracketRight') Module._ds_action_cruise_adj(5.0);
         else if (e.code === 'Minus' || e.code === 'BracketLeft') Module._ds_action_cruise_adj(-5.0);
         else if (e.code === 'KeyC') { Module._ds_action_cycle_camera(); saveSettings(); }
+        else if (e.code === 'KeyG') {
+          Module._ds_action_cycle_weather();
+          saveSettings();
+          if (latestHud && latestHud.weather_mode === 3) fetchLiveWeather(true);
+        }
         else if (e.code === 'KeyU' || e.code === 'KeyR' || e.code === 'PageUp') Module._ds_action_shift_up();
         else if (e.code === 'KeyJ' || e.code === 'KeyV' || e.code === 'PageDown') Module._ds_action_shift_down();
         else if (e.code === 'KeyI') Module._ds_action_restart_engine();
@@ -1842,7 +1961,10 @@
       $('rng-cockpit-op').value = String(s.cockpit_opacity);
       $('val-cockpit-op').textContent = `${Math.round(s.cockpit_opacity * 100)}%`;
       $('sel-traffic').value = String(typeof s.traffic_density === 'number' ? s.traffic_density : 2);
+      $('sel-weather').value = String(typeof s.weather_mode === 'number' ? s.weather_mode : 0);
       $('chk-stvo-instructor').checked = s.stvo_instructor !== false;
+      $('chk-roadworks').checked = s.roadworks_enabled !== false;
+      $('chk-transit').checked = s.transit_enabled !== false;
       $('chk-shadows').checked = !!s.shadows_enabled;
       $('chk-aa').checked = !!s.antialias_enabled;
       $('chk-sat').checked = !!s.satellite_layer;
@@ -1910,9 +2032,34 @@
       Module._ds_set_traffic_density(parseInt(e.target.value, 10));
       saveSettings();
     });
+    $('sel-weather').addEventListener('change', (e) => {
+      const wm = parseInt(e.target.value, 10);
+      Module._ds_set_weather_mode(wm);
+      if (wm === 4) fetchLiveWeather(true);
+      saveSettings();
+    });
     $('chk-stvo-instructor').addEventListener('change', (e) => {
       Module._ds_set_stvo_instructor(e.target.checked ? 1 : 0);
       saveSettings();
+    });
+    $('chk-roadworks').addEventListener('change', (e) => {
+      Module._ds_set_roadworks_enabled(e.target.checked ? 1 : 0);
+      saveSettings();
+    });
+    $('chk-transit').addEventListener('change', (e) => {
+      Module._ds_set_transit_enabled(e.target.checked ? 1 : 0);
+      saveSettings();
+    });
+    $('btn-hud-weather').addEventListener('click', () => {
+      audio.ensure();
+      const prevMode = latestHud ? (latestHud.weather_mode || 0) : 0;
+      Module._ds_action_cycle_weather();
+      if (prevMode === 3) fetchLiveWeather(true);
+      saveSettings();
+    });
+    $('hud-hl-pill').addEventListener('click', () => {
+      audio.ensure();
+      Module._ds_action_low_beam();
     });
     $('chk-shadows').addEventListener('change', (e) => { Module._ds_set_shadows(e.target.checked ? 1 : 0); saveSettings(); });
     $('chk-aa').addEventListener('change', (e) => { Module._ds_set_antialias(e.target.checked ? 1 : 0); saveSettings(); });
@@ -2041,6 +2188,19 @@
             $('hud-stvo-score').textContent = String(score);
             $('btn-hud-stvo').className = `hud-pill stvo-score-btn ${scoreClass(score)}`;
 
+            // Dynamic Weather pill, RSA 21 Baustelle badge & StVO § 17 Headlights hint
+            const wKind = typeof hud.weather === 'number' ? hud.weather : 0;
+            const wBtn = $('btn-hud-weather');
+            const wCls = weatherClass(wKind);
+            wBtn.className = `hud-pill weather-pill${wCls ? ` ${wCls}` : ''}`;
+            $('hud-weather-icon').textContent = weatherIcon(wKind);
+            const liveMark = hud.weather_mode === 4 ? ' LIVE' : '';
+            $('hud-weather-temp').textContent = `${Math.round(typeof hud.temp_c === 'number' ? hud.temp_c : 18)}°C${liveMark}`;
+            if (hud.weather_mode === 4) fetchLiveWeather(false);
+
+            $('hud-wz-pill').classList.toggle('hidden', !hud.in_wz);
+            $('hud-hl-pill').classList.toggle('hidden', !(hud.hl_req && !hud.low_beam && !hud.high_beam));
+
             const exState = hud.exam_state || 0;
             const exPill = $('hud-exam-pill');
             if (exState === 1) {
@@ -2150,6 +2310,7 @@
           if (typeof parsed.voice_guidance === 'boolean') voiceGuidance = parsed.voice_guidance;
           if (typeof parsed.poi_filter_mask === 'number') poiFilterMask = parsed.poi_filter_mask;
           if (typeof parsed.satellite_layer === 'boolean') satelliteEnabled = parsed.satellite_layer;
+          if (parsed.weather_mode === 4) fetchLiveWeather(true);
         } else {
           const navLang = (navigator.language || 'en').slice(0, 2).toLowerCase();
           const idx = LANG_CODES.indexOf(navLang);

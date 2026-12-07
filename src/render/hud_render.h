@@ -5,10 +5,12 @@
 #define DRIVESIM_RENDER_HUD_RENDER_H
 
 #include "core/types.h"
+#include "env/roadworks.h"
 #include "map/router.h"
 #include "map/tile_loader.h"
 #include "render/shaders.h"
 #include "traffic/ai_traffic.h"
+#include "traffic/transit.h"
 #include "vehicle/vehicle_physics.h"
 
 #ifdef __EMSCRIPTEN__
@@ -27,6 +29,8 @@ void ds_hud_draw_minimap(
     const ds_tile_manager_t *tiles,
     const ds_vehicle_state_t *veh,
     const ds_ai_traffic_t *traffic,
+    const ds_roadworks_t *roadworks,
+    const ds_transit_t *transit,
     const ds_route_t *route,
     const ds_driven_trail_t *trail,
     int fb_w,

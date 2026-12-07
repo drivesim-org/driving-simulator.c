@@ -75,6 +75,8 @@ void ds_hud_draw_minimap(
     const ds_tile_manager_t *tiles,
     const ds_vehicle_state_t *veh,
     const ds_ai_traffic_t *traffic,
+    const ds_roadworks_t *roadworks,
+    const ds_transit_t *transit,
     const ds_route_t *route,
     const ds_driven_trail_t *trail,
     int fb_w,
@@ -195,6 +197,24 @@ void ds_hud_draw_minimap(
         }
     }
 
+    /* 3a. Active RSA 21 roadworks (yellow/red hazard bars). */
+    if (roadworks != nullptr) {
+        ds_vec4_t wz_rim = {0.82f, 0.16f, 0.10f, 0.98f};
+        ds_vec4_t wz_col = {0.99f, 0.80f, 0.12f, 0.98f};
+        for (int i = 0; i < DS_MAX_ROADWORKS; ++i) {
+            const ds_roadwork_t *z = &roadworks->zones[i];
+            if (!z->active) continue;
+            float ax = z->start_pos.x - veh->pos.x, az = z->start_pos.z - veh->pos.z;
+            float bx = z->end_pos.x - veh->pos.x, bz = z->end_pos.z - veh->pos.z;
+            if (fminf(fabsf(ax), fabsf(bx)) > world_radius_m * 1.2f &&
+                fminf(fabsf(az), fabsf(bz)) > world_radius_m * 1.2f) continue;
+            float rax = c_rot * ax + s_rot * az, raz = -s_rot * ax + c_rot * az;
+            float rbx = c_rot * bx + s_rot * bz, rbz = -s_rot * bx + c_rot * bz;
+            hb_line_thick(&buf, cx + rax * px_per_m, cy + raz * px_per_m, cx + rbx * px_per_m, cy + rbz * px_per_m, 4.8f * dpr, wz_rim);
+            hb_line_thick(&buf, cx + rax * px_per_m, cy + raz * px_per_m, cx + rbx * px_per_m, cy + rbz * px_per_m, 3.0f * dpr, wz_col);
+        }
+    }
+
     /* 3b. Live nearby AI traffic vehicles (amber directional dots). */
     if (traffic != nullptr) {
         ds_vec4_t ai_col = {0.96f, 0.56f, 0.08f, 0.98f};
@@ -212,6 +232,28 @@ void ds_hud_draw_minimap(
             float sy = cy + raz * px_per_m;
             hb_rect(&buf, sx - rdot - 0.8f * dpr, sy - rdot - 0.8f * dpr, sx + rdot + 0.8f * dpr, sy + rdot + 0.8f * dpr, ai_rim);
             hb_rect(&buf, sx - rdot, sy - rdot, sx + rdot, sy + rdot, ai_col);
+        }
+    }
+
+    /* 3c. Public Transit (NVV Bus in teal, KVG Tram in bright gold). */
+    if (transit != nullptr) {
+        ds_vec4_t rim = {0.10f, 0.14f, 0.22f, 0.98f};
+        float rtr = 4.0f * dpr;
+        for (int i = 0; i < DS_MAX_TRANSIT; ++i) {
+            const ds_transit_veh_t *tv = &transit->vehs[i];
+            if (!tv->active) continue;
+            float ax = tv->pos.x - veh->pos.x;
+            float az = tv->pos.z - veh->pos.z;
+            if (fabsf(ax) > world_radius_m * 1.15f || fabsf(az) > world_radius_m * 1.15f) continue;
+            float rax = c_rot * ax + s_rot * az;
+            float raz = -s_rot * ax + c_rot * az;
+            float sx = cx + rax * px_per_m;
+            float sy = cy + raz * px_per_m;
+            ds_vec4_t col = (tv->kind == DS_TRANSIT_TRAM)
+                ? (ds_vec4_t){0.98f, 0.78f, 0.08f, 1.0f}
+                : (ds_vec4_t){0.04f, 0.66f, 0.78f, 1.0f};
+            hb_rect(&buf, sx - rtr - 1.0f * dpr, sy - rtr - 1.0f * dpr, sx + rtr + 1.0f * dpr, sy + rtr + 1.0f * dpr, rim);
+            hb_rect(&buf, sx - rtr, sy - rtr, sx + rtr, sy + rtr, col);
         }
     }
 

@@ -21,6 +21,7 @@ void ds_vehicle_state_init(ds_vehicle_state_t *st, ds_vec3_t pos, float yaw_rad)
         .engine_rpm = 820.0f,
         .transmission = prev_tr,
         .power_scale = prev_pwr,
+        .surface_grip = 1.0f,
         .gear = DS_GEAR_D,
         .auto_gear_num = 1U,
         .manual_gear = 1,
@@ -161,6 +162,9 @@ void ds_vehicle_step_terrain(
     float clutch = ds_clampf(in->clutch, 0.0f, 1.0f);
     float steer_in = ds_clampf(in->steer, -1.0f, 1.0f);
     float pwr = ds_clampf(st->power_scale > 0.1f ? st->power_scale : 1.0f, 0.5f, 2.0f);
+    float grip = ds_clampf(st->surface_grip > 0.1f ? st->surface_grip : 1.0f, 0.38f, 1.0f);
+    float drive_grip = 0.45f + 0.55f * grip;
+    float eff_brake = def->brake_mps2 * grip;
 
     slope_fwd = ds_clampf(slope_fwd, -0.32f, 0.32f);
     slope_right = ds_clampf(slope_right, -0.25f, 0.25f);
@@ -240,10 +244,10 @@ void ds_vehicle_step_terrain(
                 float rpm_norm = ds_clampf((st->engine_rpm - 600.0f) / 3800.0f, 0.0f, 1.0f);
                 float torque_factor = 0.45f + 0.75f * sinf(rpm_norm * DS_PI_F * 0.85f);
                 float ratio_scale = fabsf(ratio) / 2.2f;
-                float drive_accel = torque_dir * throttle * def->accel_mps2 * pwr * torque_factor * ratio_scale * engagement;
+                float drive_accel = torque_dir * throttle * def->accel_mps2 * pwr * drive_grip * torque_factor * ratio_scale * engagement;
                 /* Slight creep torque when releasing clutch gently in 1st/R on flat ground. */
                 if (throttle < 0.05f && abs(st->manual_gear) == 1 && st->engine_rpm > 680.0f) {
-                    drive_accel += torque_dir * 0.85f * engagement * pwr;
+                    drive_accel += torque_dir * 0.85f * engagement * pwr * drive_grip;
                 }
                 /* Prevent over-revving above gear redline (~6000 RPM). */
                 if (wheel_rpm > 5900.0f && (st->speed_mps * torque_dir) > 0.0f) {
@@ -276,9 +280,9 @@ void ds_vehicle_step_terrain(
             }
         }
 
-        /* Service brake & handbrake holding power (prevents hill rollback when held!). */
+        /* Service brake & handbrake holding power (scaled by wet/snow surface grip!). */
         if (brake > 0.02f) brake_lamps_on = true;
-        float total_brake = brake * def->brake_mps2 + (st->handbrake ? def->brake_mps2 * 1.25f : 0.0f);
+        float total_brake = brake * eff_brake + (st->handbrake ? eff_brake * 1.25f : 0.0f);
         float rolling = 0.35f;
         float aero = 0.0014f * def->drag_coeff * st->speed_mps * fabsf(st->speed_mps);
         if (fabsf(st->speed_mps) > 0.02f) {
@@ -306,7 +310,7 @@ void ds_vehicle_step_terrain(
         float accel = grav_accel * 0.45f; /* Mild realistic slope load in AT with auto hill-hold at stop */
         if (st->handbrake) {
             brake_lamps_on = (fabsf(st->speed_mps) > 0.1f);
-            float stop_decel = def->brake_mps2 * 1.25f;
+            float stop_decel = eff_brake * 1.25f;
             if (fabsf(st->speed_mps) <= stop_decel * dt) st->speed_mps = 0.0f;
             else st->speed_mps -= copysignf(stop_decel * dt, st->speed_mps);
         } else {
@@ -325,19 +329,19 @@ void ds_vehicle_step_terrain(
                 if (throttle > 0.0f) {
                     float speed_ratio = ds_clampf(st->speed_mps / max_speed_mps, 0.0f, 1.0f);
                     float power_curve = 1.0f - 0.65f * speed_ratio * speed_ratio;
-                    accel += throttle * def->accel_mps2 * pwr * power_curve;
+                    accel += throttle * def->accel_mps2 * pwr * drive_grip * power_curve;
                 }
                 if (brake > 0.0f && st->speed_mps > 0.05f) {
-                    accel -= brake * def->brake_mps2;
+                    accel -= brake * eff_brake;
                     brake_lamps_on = true;
                 }
             } else if (st->gear == DS_GEAR_R) {
                 if (brake > 0.0f) {
                     float rev_ratio = ds_clampf(-st->speed_mps / max_rev_mps, 0.0f, 1.0f);
-                    accel -= brake * (def->accel_mps2 * pwr * 0.65f) * (1.0f - rev_ratio);
+                    accel -= brake * (def->accel_mps2 * pwr * drive_grip * 0.65f) * (1.0f - rev_ratio);
                 }
                 if (throttle > 0.0f && st->speed_mps < -0.05f) {
-                    accel += throttle * def->brake_mps2;
+                    accel += throttle * eff_brake;
                     brake_lamps_on = true;
                 }
             }
@@ -374,7 +378,7 @@ void ds_vehicle_step_terrain(
         st->engine_rpm = ds_lerpf(st->engine_rpm, ds_clampf(target_rpm, 780.0f, 5600.0f), ds_clampf(dt * 8.0f, 0.0f, 1.0f));
     }
 
-    /* Speed-sensitive smooth steering & self-centering. */
+    /* Speed-sensitive smooth steering & self-centering (softens slightly on wet/snowy surfaces). */
     float abs_v = fabsf(st->speed_mps);
     float max_steer = ds_vehicle_max_steer_at_speed(def, abs_v);
     float target_steer = steer_in * max_steer;
@@ -389,7 +393,8 @@ void ds_vehicle_step_terrain(
     st->steer_angle_rad = ds_clampf(st->steer_angle_rad, -max_steer, max_steer);
 
     float wb = def->wheelbase_m > 0.5f ? def->wheelbase_m : 2.65f;
-    float yaw_rate = (st->speed_mps / wb) * tanf(st->steer_angle_rad);
+    float corner_grip = (abs_v > 6.0f) ? (0.62f + 0.38f * grip) : 1.0f;
+    float yaw_rate = (st->speed_mps / wb) * tanf(st->steer_angle_rad) * corner_grip;
     st->yaw_rad = ds_wrap_angle(st->yaw_rad + yaw_rate * dt);
 
     float fwd_x = -sinf(st->yaw_rad);

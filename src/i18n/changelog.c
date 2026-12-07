@@ -5,6 +5,44 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.4.0",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.4.0 — Real-Time Weather & Grip Physics, German RSA 21 Roadworks (Baustellen) & Public Transit (Bus/Tram)",
+            [DS_LANG_DE] = "v0.4.0 — Echtzeit-Wetter & Straßenhaftung, Baustellen (RSA 21) & ÖPNV (NVV-Bus & KVG-Tram)",
+            [DS_LANG_RU] = "v0.4.0 — Динамическая погода и сцепление, дорожные работы (RSA 21) и общественный транспорт (автобус/трамвай)",
+            [DS_LANG_ES] = "v0.4.0 — Clima en tiempo real y adherencia, obras viales (RSA 21) y transporte público (Bus/Tranvía)",
+            [DS_LANG_FR] = "v0.4.0 — Météo en temps réel et adhérence, chantiers (RSA 21) et transports publics (Bus/Tram)",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Dynamic Weather & Surface Grip Physics: switch smoothly between Clear, Dense Fog, Rain, Snow/Ice, or Live Real-Time Weather (keyless Open-Meteo WMO telemetry) via Settings, the HUD weather pill, or hotkey G. Wet and snowy surfaces physically increase braking distances and soften high-speed traction, paired with 3D WebGL2 rain/snow precipitation, glossy wet asphalt, snow-frosted terrain/roofs/trees, and sweeping Cockpit windshield wipers.\n"
+                "- German RSA 21 Roadworks (Baustellen): deterministic workzones along Baunatal & Kassel streets featuring yellow temporary lane markings (Gelbmarkierung), red/white Leitbaken (Zeichen 605) with flashing amber beacons, barriers, cones, construction equipment, automatic 30 km/h speed-limit enforcement, and map markers.\n"
+                "- Public Transit Layer (NVV City Bus & KVG Tram Line 5): 3D articulated city buses and yellow-slate trams cruising local corridors, stopping at Haltestellen with flashing Warnblinker (hazard lights) and visible on F2 mirrors, minimap, and 2D fullscreen map.\n"
+                "- 3 New Official German StVO Rules (15 total): StVO § 17 (Headlights required in fog, rain, snow, or darkness), StVO § 3 / RSA 21 (Baustelle 30 km/h & barrier compliance), and StVO § 20 Abs. 3 & 4 (passing a stopped hazard-flashing public bus only at walking speed!).",
+            [DS_LANG_DE] =
+                "- Dynamisches Wetter & Haftungsphysik: wechsel nahtlos zwischen Sonnig, Nebel, Regen, Schnee/Glatteis oder Live-Wetter (Open-Meteo WMO-Daten) über Einstellungen, das Wetter-Symbol im HUD oder Taste G. Nasse und verschneite Fahrbahnen verlängern realistisch den Bremsweg, begleitet von 3D-Regen-/Schneepartikeln, glänzendem Nassasphalt, Schneehauben auf Dächern/Bäumen und beweglichen Cockpit-Scheibenwischern.\n"
+                "- Deutsche Baustellen nach RSA 21: realitätsnahe Arbeitsstellen mit gelber Baustellenmarkierung, rot-weißen Leitbaken (Zeichen 605) samt blinkenden Warnleuchten, Absperrschranken, Leitkegeln, Baufahrzeug, automatischer 30-km/h-Begrenzung und Kartenmarkern.\n"
+                "- Öffentlicher Nahverkehr (NVV-Stadtbus & KVG-Tram Linie 5): 3D-Linienbusse und Straßenbahnen im Stadtverkehr mit Haltestellen-Aufenthalten, Warnblinklicht sowie Darstellung in F2-Spiegeln, Minikarte und Vollbildkarte.\n"
+                "- 3 neue StVO-Regeln (insgesamt 15): StVO § 17 (Abblendlichtpflicht bei Nebel, Regen, Schnee oder Dunkelheit), StVO § 3 / RSA 21 (Baustellen-Tempolimit 30 & Leitbaken) sowie StVO § 20 Abs. 3 & 4 (Vorbeifahrt am haltenden Bus mit Warnblinker nur in Schrittgeschwindigkeit!).",
+            [DS_LANG_RU] =
+                "- Динамическая погода и физика сцепления: плавное переключение между Ясно, Густой туман, Дождь, Снег/гололёд и Реальной погодой (Open-Meteo WMO) в настройках, кликом по виджету погоды в HUD или клавишей G. Мокрый асфальт и снег реально увеличивают тормозной путь и снижают сцепление, добавлены 3D-дождь и снег на WebGL2, мокрый блеск дороги, иней на крышах/деревьях и работающие дворники в салоне.\n"
+                "- Немецкие дорожные работы (Baustellen по стандарту RSA 21): жёлтая временная разметка (Gelbmarkierung), красно-белые вехи Leitbaken (знак 605) с мигающими жёлтыми фонарями, ограждения, конусы, мини-экскаватор, автоматический лимит 30 км/ч и метки на карте.\n"
+                "- Общественный транспорт (городские автобусы NVV и трамвай KVG Линия 5): 3D-автобусы и трамваи, остановки на Haltestelle с включённой аварийкой (Warnblinker) и отображение в зеркалах F2, на мини-карте и на большой карте.\n"
+                "- 3 новых официальных правила StVO (всего 15): StVO § 17 (обязательный ближний свет в туман/дождь/снег/ночью), StVO § 3 / RSA 21 (скорость 30 км/ч и ограждения в Baustelle) и StVO § 20 Abs. 3–4 (объезд стоящего автобуса с аварийкой строго со скоростью шага!).",
+            [DS_LANG_ES] =
+                "- Clima dinámico y física de agarre: alterna entre Despejado, Niebla densa, Lluvia, Nieve/Hielo o Clima en vivo (Open-Meteo WMO) desde Ajustes, el HUD o la tecla G, con lluvia/nieve 3D en WebGL2, asfalto mojado reflectante, nieve en tejados/árboles y limpiaparabrisas en cabina.\n"
+                "- Obras viales alemanas (RSA 21 Baustellen): marcas viales amarillas temporales, balizas Leitbaken con luces ámbar parpadeantes, vallas, conos, maquinaria y límite automático de 30 km/h.\n"
+                "- Transporte público (Autobús NVV y Tranvía KVG Línea 5): autobuses urbanos y tranvías 3D con paradas, luces de emergencia (Warnblinker) y visibilidad en espejos F2 y mapas.\n"
+                "- 3 nuevas reglas oficiales StVO (15 en total): StVO § 17 (luces obligatorias), StVO § 3 / RSA 21 (velocidad en obra) y StVO § 20 Abs. 3–4 (paso a velocidad de peatón junto a bus con intermitentes de emergencia).",
+            [DS_LANG_FR] =
+                "- Météo dynamique et physique d'adhérence : basculez entre Dégagé, Brouillard dense, Pluie, Neige/Verglas ou Météo en direct (Open-Meteo WMO) via les Paramètres, le HUD ou la touche G, avec pluie/neige 3D WebGL2, chaussée mouillée réfléchissante, neige sur les toits/arbres et essuie-glaces en vue cockpit.\n"
+                "- Chantiers allemands (RSA 21 Baustellen) : marquage jaune temporaire, balises Leitbaken à feux ambre clignotants, barrières, cônes, engin de chantier et limitation automatique à 30 km/h.\n"
+                "- Transports publics (Bus NVV et Tram KVG Ligne 5) : bus urbains et tramways 3D avec arrêts sous feux de détresse (Warnblinker), visibles dans les rétroviseurs F2 et sur les cartes.\n"
+                "- 3 nouvelles règles officielles StVO (15 au total) : StVO § 17 (feux obligatoires), StVO § 3 / RSA 21 (vitesse en chantier) et StVO § 20 Abs. 3–4 (dépassement au pas d'un bus arrêté avec feux de détresse).",
+        },
+    },
+    {
         .version = "0.3.0",
         .date = "2026-12",
         .title = {
