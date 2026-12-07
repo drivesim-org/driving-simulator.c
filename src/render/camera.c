@@ -52,6 +52,8 @@ static void finalize_matrices(ds_camera_t *cam, float fov_deg, float aspect, flo
 void ds_camera_reset(ds_camera_t *cam, const ds_vehicle_state_t *veh) {
     if (cam == nullptr || veh == nullptr) return;
     cam->smooth_yaw = veh->yaw_rad;
+    cam->smooth_y = veh->pos.y;
+    cam->smooth_pitch = veh->pitch_rad;
     cam->smart_yaw = 0.0f;
     cam->shoulder_yaw = 0.0f;
     cam->free_yaw = 0.0f;
@@ -147,6 +149,19 @@ void ds_camera_update_v2(
         else if (settings->gfx_quality == DS_GFX_HIGH) far_p = 1150.0f;
     }
 
+    /* Smooth vertical & pitch suspension filtering for calm, bump-free horizon tracking */
+    if (!cam->initialized || fabsf(veh->pos.y - cam->smooth_y) > 2.5f) {
+        cam->smooth_y = veh->pos.y;
+        cam->smooth_pitch = veh->pitch_rad;
+    } else {
+        float yt = 1.0f - expf(-dt * 11.0f);
+        float pt = 1.0f - expf(-dt * 7.5f);
+        cam->smooth_y = ds_lerpf(cam->smooth_y, veh->pos.y, yt);
+        cam->smooth_y = ds_clampf(cam->smooth_y, veh->pos.y - 0.14f, veh->pos.y + 0.14f);
+        cam->smooth_pitch = ds_lerpf(cam->smooth_pitch, veh->pitch_rad, pt);
+    }
+    ds_vec3_t cam_anchor = {veh->pos.x, cam->smooth_y, veh->pos.z};
+
     /* Smooth Schulterblick (+/-122 deg) and smart cockpit look into steering/blinker. */
     float target_shoulder = (cam->shoulder_dir < 0) ? 2.12f : ((cam->shoulder_dir > 0) ? -2.12f : 0.0f);
     cam->shoulder_yaw = ds_lerpf(cam->shoulder_yaw, target_shoulder, ds_clampf(dt * 11.0f, 0.0f, 1.0f));
@@ -181,13 +196,13 @@ void ds_camera_update_v2(
             dist * cosf(pitch_off * 0.5f),
         };
         ds_vec3_t look = {def->cam_chase_target.x, 0.25f, -2.4f};
-        cam->eye = transform_local(veh->pos, orbit_yaw, veh->pitch_rad * 0.35f, offset);
-        cam->target = transform_local(veh->pos, orbit_yaw, veh->pitch_rad * 0.35f, look);
+        cam->eye = transform_local(cam_anchor, orbit_yaw, cam->smooth_pitch * 0.32f, offset);
+        cam->target = transform_local(cam_anchor, orbit_yaw, cam->smooth_pitch * 0.32f, look);
         fov_deg = 56.0f;
     } else if (mode == DS_CAM_HOOD) {
         float look_yaw = ds_wrap_angle(veh->yaw_rad + cam->free_yaw + cam->shoulder_yaw);
-        cam->eye = transform_local(veh->pos, veh->yaw_rad, veh->pitch_rad, def->cam_hood_pos);
-        float look_pitch = veh->pitch_rad + cam->free_pitch - 0.01f;
+        cam->eye = transform_local(cam_anchor, veh->yaw_rad, cam->smooth_pitch, def->cam_hood_pos);
+        float look_pitch = cam->smooth_pitch + cam->free_pitch - 0.01f;
         ds_vec3_t dir = {
             -sinf(look_yaw) * cosf(look_pitch),
             sinf(look_pitch),
@@ -205,9 +220,9 @@ void ds_camera_update_v2(
             seat_pos.y += settings->seat_y;
             seat_pos.z += settings->seat_z;
         }
-        cam->eye = transform_local(veh->pos, veh->yaw_rad, veh->pitch_rad, seat_pos);
+        cam->eye = transform_local(cam_anchor, veh->yaw_rad, cam->smooth_pitch, seat_pos);
         float total_yaw = ds_wrap_angle(veh->yaw_rad + cam->smart_yaw + cam->free_yaw + cam->shoulder_yaw);
-        float total_pitch = ds_clampf(veh->pitch_rad + cam->free_pitch - 0.03f, -0.75f, 0.65f);
+        float total_pitch = ds_clampf(cam->smooth_pitch + cam->free_pitch - 0.03f, -0.75f, 0.65f);
         ds_vec3_t dir = {
             -sinf(total_yaw) * cosf(total_pitch),
             sinf(total_pitch),

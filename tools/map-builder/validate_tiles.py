@@ -53,15 +53,15 @@ ROAD_LAYER_Y = {
 }
 
 ROAD_LAYER_Y_HVBG = {
-    1: 0.025,
-    2: 0.022,
-    3: 0.020,
-    4: 0.017,
-    5: 0.014,
-    6: 0.011,
-    7: 0.007,
-    8: 0.009,
-    9: 0.004,
+    1: 0.014,
+    2: 0.013,
+    3: 0.011,
+    4: 0.010,
+    5: 0.008,
+    6: 0.006,
+    7: 0.004,
+    8: 0.005,
+    9: 0.002,
     10: 0.000,
 }
 
@@ -213,9 +213,10 @@ def parse_dsmt_file(path: Path) -> ParsedTile:
             ))
 
     pt_routes: list[ParsedPTRoute] = []
+    pt_stop_count = 0
     if "PTST" in chunks and len(chunks["PTST"]) >= 12:
         pc = chunks["PTST"]
-        rcnt, pcnt, _scnt = struct.unpack_from("<III", pc, 0)
+        rcnt, pcnt, pt_stop_count = struct.unpack_from("<III", pc, 0)
         pts_base = 12 + rcnt * 24
         all_pts = [
             struct.unpack_from("<fff", pc, pts_base + i * 12)
@@ -231,6 +232,21 @@ def parse_dsmt_file(path: Path) -> ParsedTile:
                 flags=rflags,
                 pts=all_pts[first_pt : first_pt + pt_cnt],
             ))
+
+    if "PTSH" in chunks:
+        sh = chunks["PTSH"]
+        if len(sh) < 8:
+            raise ValueError(f"{path}: truncated PTSH chunk ({len(sh)} bytes)")
+        sh_cnt, dep_cnt = struct.unpack_from("<II", sh, 0)
+        if 8 + sh_cnt * 16 + dep_cnt * 24 > len(sh):
+            raise ValueError(f"{path}: PTSH payload size mismatch")
+        if sh_cnt > 0 and sh_cnt != len(pt_routes):
+            raise ValueError(f"{path}: PTSH sched count {sh_cnt} != PTST route count {len(pt_routes)}")
+        dep_base = 8 + sh_cnt * 16
+        for i in range(dep_cnt):
+            sidx = struct.unpack_from("<I", sh, dep_base + i * 24)[0]
+            if sidx >= pt_stop_count:
+                raise ValueError(f"{path}: PTSH PTDEP stop_idx={sidx} >= pt_stop_count={pt_stop_count}")
 
     m_lat, m_lon = geo_origin_scales(origin_lat)
     return ParsedTile(

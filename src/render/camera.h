@@ -13,6 +13,8 @@ typedef struct {
     ds_vec3_t eye;
     ds_vec3_t target;
     float smooth_yaw;
+    float smooth_y;
+    float smooth_pitch;
     float smart_yaw; /* Smooth automatic glance into steering/blinker */
     float shoulder_yaw; /* Smooth +/-122 deg Schulterblick glance */
     float free_yaw; /* User free-look yaw offset */

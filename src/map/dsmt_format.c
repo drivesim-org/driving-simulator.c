@@ -95,6 +95,8 @@ void ds_tile_free(ds_tile_data_t *tile) {
     free(tile->pt_routes);
     free(tile->pt_pts);
     free(tile->pt_stops);
+    free(tile->pt_scheds);
+    free(tile->pt_stop_deps);
     *tile = (ds_tile_data_t){};
 }
 
@@ -627,6 +629,59 @@ ds_result_t ds_tile_parse(const uint8_t *buf, size_t len, ds_tile_data_t *out) {
             out->pt_route_count = rcnt;
             out->pt_pt_count = pcnt;
             out->pt_stop_count = scnt;
+        } else if (fourcc_eq(ent, "PTSH")) {
+            if (chunk_len < 8U) {
+                ds_tile_free(out);
+                return DS_ERR_FORMAT;
+            }
+            uint32_t sh_cnt = rd_u32(cp + 0);
+            uint32_t dep_cnt = rd_u32(cp + 4);
+            size_t needed = 8U + (size_t)sh_cnt * 16U + (size_t)dep_cnt * 24U;
+            if (needed > chunk_len) {
+                ds_tile_free(out);
+                return DS_ERR_FORMAT;
+            }
+            if (sh_cnt > 0U) {
+                out->pt_scheds = calloc(sh_cnt, sizeof(ds_dsmt_pt_sched_t));
+                if (out->pt_scheds == nullptr) {
+                    ds_tile_free(out);
+                    return DS_ERR_OUT_OF_MEMORY;
+                }
+            }
+            if (dep_cnt > 0U) {
+                out->pt_stop_deps = calloc(dep_cnt, sizeof(ds_dsmt_pt_stop_dep_t));
+                if (out->pt_stop_deps == nullptr) {
+                    ds_tile_free(out);
+                    return DS_ERR_OUT_OF_MEMORY;
+                }
+            }
+            const uint8_t *p = cp + 8;
+            for (uint32_t i = 0; i < sh_cnt; ++i) {
+                ds_dsmt_pt_sched_t *sc = &out->pt_scheds[i];
+                sc->route_uid = rd_u32(p + 0);
+                sc->first_dep_s = rd_u16(p + 4);
+                sc->night_headway_s = rd_u16(p + 6);
+                sc->start_time_s = rd_u16(p + 8);
+                sc->end_time_s = rd_u16(p + 10);
+                sc->total_time_s = rd_u16(p + 12);
+                sc->reserved = rd_u16(p + 14);
+                p += 16;
+            }
+            for (uint32_t i = 0; i < dep_cnt; ++i) {
+                ds_dsmt_pt_stop_dep_t *dp = &out->pt_stop_deps[i];
+                dp->stop_idx = rd_u32(p + 0);
+                dp->route_uid = rd_u32(p + 4);
+                dp->ref_off = rd_u32(p + 8);
+                dp->dest_off = rd_u32(p + 12);
+                dp->headway_s = rd_u16(p + 16);
+                dp->night_headway_s = rd_u16(p + 18);
+                dp->arrival_phase_s = rd_u16(p + 20);
+                dp->kind = (ds_pt_kind_t)p[22];
+                dp->flags = p[23];
+                p += 24;
+            }
+            out->pt_sched_count = sh_cnt;
+            out->pt_stop_dep_count = dep_cnt;
         }
     }
 
@@ -644,12 +699,14 @@ ds_result_t ds_tile_serialize(const ds_tile_data_t *tile, uint8_t **out_buf, siz
     bool has_pois = (tile->poi_count > 0U && tile->pois != nullptr);
     bool has_ptst = ((tile->pt_route_count > 0U && tile->pt_routes != nullptr) ||
                      (tile->pt_stop_count > 0U && tile->pt_stops != nullptr));
+    bool has_ptsh = ((tile->pt_sched_count > 0U && tile->pt_scheds != nullptr) ||
+                     (tile->pt_stop_dep_count > 0U && tile->pt_stop_deps != nullptr));
 
     struct {
         const char *code;
         size_t off;
         size_t len;
-    } dirs[11];
+    } dirs[12];
     uint32_t chunk_count = 0;
 
     dirs[chunk_count++] = (typeof(dirs[0])){"STRT", 0, 4U + (size_t)tile->strings_len};
@@ -674,6 +731,12 @@ ds_result_t ds_tile_serialize(const ds_tile_data_t *tile, uint8_t **out_buf, siz
         dirs[chunk_count++] = (typeof(dirs[0])){
             "PTST", 0,
             12U + (size_t)tile->pt_route_count * 24U + (size_t)tile->pt_pt_count * 12U + (size_t)tile->pt_stop_count * 24U
+        };
+    }
+    if (has_ptsh) {
+        dirs[chunk_count++] = (typeof(dirs[0])){
+            "PTSH", 0,
+            8U + (size_t)tile->pt_sched_count * 16U + (size_t)tile->pt_stop_dep_count * 24U
         };
     }
 
@@ -921,6 +984,38 @@ ds_result_t ds_tile_serialize(const ds_tile_data_t *tile, uint8_t **out_buf, siz
         }
     }
 
+    /* PTSH */
+    if (has_ptsh) {
+        uint8_t *p = buf + dirs[ci++].off;
+        wr_u32(p + 0, tile->pt_sched_count);
+        wr_u32(p + 4, tile->pt_stop_dep_count);
+        p += 8;
+        for (uint32_t i = 0; i < tile->pt_sched_count; ++i) {
+            const ds_dsmt_pt_sched_t *sc = &tile->pt_scheds[i];
+            wr_u32(p + 0, sc->route_uid);
+            wr_u16(p + 4, sc->first_dep_s);
+            wr_u16(p + 6, sc->night_headway_s);
+            wr_u16(p + 8, sc->start_time_s);
+            wr_u16(p + 10, sc->end_time_s);
+            wr_u16(p + 12, sc->total_time_s);
+            wr_u16(p + 14, sc->reserved);
+            p += 16;
+        }
+        for (uint32_t i = 0; i < tile->pt_stop_dep_count; ++i) {
+            const ds_dsmt_pt_stop_dep_t *dp = &tile->pt_stop_deps[i];
+            wr_u32(p + 0, dp->stop_idx);
+            wr_u32(p + 4, dp->route_uid);
+            wr_u32(p + 8, dp->ref_off);
+            wr_u32(p + 12, dp->dest_off);
+            wr_u16(p + 16, dp->headway_s);
+            wr_u16(p + 18, dp->night_headway_s);
+            wr_u16(p + 20, dp->arrival_phase_s);
+            p[22] = (uint8_t)dp->kind;
+            p[23] = dp->flags;
+            p += 24;
+        }
+    }
+
     uint32_t crc = ds_crc32(buf + DSMT_HEADER_SIZE, total_len - DSMT_HEADER_SIZE);
     buf[0] = DSMT_MAGIC_0;
     buf[1] = DSMT_MAGIC_1;
@@ -931,7 +1026,8 @@ ds_result_t ds_tile_serialize(const ds_tile_data_t *tile, uint8_t **out_buf, siz
         buf + 6,
         (uint16_t)(tile->header.flags |
                    (has_dem ? (uint16_t)DSMT_FLAG_HAS_DEMH : 0U) |
-                   (has_ptst ? (uint16_t)DSMT_FLAG_HAS_PTST : 0U))
+                   (has_ptst ? (uint16_t)DSMT_FLAG_HAS_PTST : 0U) |
+                   (has_ptsh ? (uint16_t)DSMT_FLAG_HAS_PTSH : 0U))
     );
     buf[8] = tile->header.zoom;
     buf[9] = (uint8_t)tile->header.country_iso[0];

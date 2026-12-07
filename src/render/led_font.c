@@ -277,3 +277,188 @@ void ds_led_rasterize_rear(
 
     draw_led_text(out_rgba, w, h, x0, y0, w - 3, sx, sy, gap, ref, is_tram);
 }
+
+static void put_led_dot_rgb(
+    uint8_t *rgba,
+    int w,
+    int h,
+    int px,
+    int py,
+    int sx,
+    int sy,
+    uint8_t core_r, uint8_t core_g, uint8_t core_b,
+    uint8_t halo_r, uint8_t halo_g, uint8_t halo_b
+) {
+    for (int dy = 0; dy < sy; ++dy) {
+        int yy = py + dy;
+        if (yy < 1 || yy >= h - 1) continue;
+        for (int dx = 0; dx < sx; ++dx) {
+            int xx = px + dx;
+            if (xx < 1 || xx >= w - 1) continue;
+            bool is_core = (sx <= 2 && sy <= 2) ||
+                (dx > 0 && dx < sx - 1 && dy > 0 && dy < sy - 1) ||
+                (dx == sx / 2 && dy == sy / 2);
+            size_t off = ((size_t)yy * (size_t)w + (size_t)xx) * 4U;
+            rgba[off + 0] = is_core ? core_r : halo_r;
+            rgba[off + 1] = is_core ? core_g : halo_g;
+            rgba[off + 2] = is_core ? core_b : halo_b;
+            rgba[off + 3] = 255U;
+        }
+    }
+}
+
+static void draw_led_text_rgb(
+    uint8_t *rgba,
+    int w,
+    int h,
+    int start_x,
+    int start_y,
+    int max_x,
+    int sx,
+    int sy,
+    int gap_px,
+    const char *text,
+    uint8_t cr, uint8_t cg, uint8_t cb,
+    uint8_t hr, uint8_t hg, uint8_t hb
+) {
+    if (text == nullptr) return;
+    int cx = start_x;
+    int adv = 5 * sx + gap_px;
+    const char *p = text;
+    while (*p != '\0' && cx + 5 * sx <= max_x) {
+        uint32_t cp = next_utf8_upper(&p);
+        const uint8_t *rows = find_glyph(cp);
+        for (int r = 0; r < 7; ++r) {
+            uint8_t bits = rows[r];
+            for (int c = 0; c < 5; ++c) {
+                if ((bits & (1U << (4 - c))) != 0U) {
+                    put_led_dot_rgb(rgba, w, h, cx + c * sx, start_y + r * sy, sx, sy, cr, cg, cb, hr, hg, hb);
+                }
+            }
+        }
+        cx += adv;
+    }
+}
+
+void ds_led_rasterize_dfi(
+    const char *stop_name,
+    uint8_t hour,
+    uint8_t min,
+    const ds_led_dfi_row_t *rows,
+    int row_count,
+    uint8_t *out_rgba,
+    int w,
+    int h
+) {
+    if (out_rgba == nullptr || w < 128 || h < 48) return;
+    fill_led_backdrop(out_rgba, w, h);
+
+    /* Authentic NVV/KVG DFI blue-slate top header bar (stop name + HH:MM live clock) */
+    int hdr_h = (h >= 88) ? 22 : (h / 4);
+    for (int y = 1; y < hdr_h; ++y) {
+        for (int x = 1; x < w - 1; ++x) {
+            size_t off = ((size_t)y * (size_t)w + (size_t)x) * 4U;
+            out_rgba[off + 0] = 12U;
+            out_rgba[off + 1] = 48U;
+            out_rgba[off + 2] = 92U;
+            out_rgba[off + 3] = 255U;
+        }
+    }
+    /* Thin warm amber divider line below header */
+    for (int x = 2; x < w - 2; ++x) {
+        size_t off = ((size_t)hdr_h * (size_t)w + (size_t)x) * 4U;
+        out_rgba[off + 0] = 210U;
+        out_rgba[off + 1] = 140U;
+        out_rgba[off + 2] = 28U;
+        out_rgba[off + 3] = 255U;
+    }
+
+    const char *sname = (stop_name != nullptr && stop_name[0] != '\0') ? stop_name : "HALTESTELLE";
+    int hdr_y = (hdr_h - 14) / 2;
+    if (hdr_y < 2) hdr_y = 2;
+    draw_led_text_rgb(
+        out_rgba, w, h, 8, hdr_y, w - 82, 2, 2, 2, sname,
+        245U, 250U, 255U, 180U, 224U, 255U
+    );
+
+    char clk[8];
+    clk[0] = (char)('0' + ((hour / 10U) % 10U));
+    clk[1] = (char)('0' + (hour % 10U));
+    clk[2] = ':';
+    clk[3] = (char)('0' + ((min / 10U) % 10U));
+    clk[4] = (char)('0' + (min % 10U));
+    clk[5] = '\0';
+    draw_led_text_rgb(
+        out_rgba, w, h, w - 68, hdr_y, w - 6, 2, 2, 2, clk,
+        255U, 238U, 150U, 255U, 195U, 64U
+    );
+
+    int body_y0 = hdr_h + 4;
+    int row_h = (h - body_y0 - 2) / 3;
+    if (row_h < 14) row_h = 14;
+
+    if (rows == nullptr || row_count <= 0) {
+        draw_led_text(out_rgba, w, h, 10, body_y0 + 3, w - 10, 2, 2, 2, "KEINE ABFAHRTEN", false);
+        return;
+    }
+
+    int max_rows = (row_count > 3) ? 3 : row_count;
+    for (int i = 0; i < max_rows; ++i) {
+        const ds_led_dfi_row_t *rw = &rows[i];
+        int ry = body_y0 + i * row_h + (row_h - 14) / 2;
+        if (ry < hdr_h + 2) ry = hdr_h + 2;
+
+        /* Subtle horizontal LED scanline separator between rows */
+        if (i > 0) {
+            int sep_y = body_y0 + i * row_h - 1;
+            for (int x = 4; x < w - 4; ++x) {
+                size_t off = ((size_t)sep_y * (size_t)w + (size_t)x) * 4U;
+                out_rgba[off + 0] = 28U;
+                out_rgba[off + 1] = 24U;
+                out_rgba[off + 2] = 20U;
+                out_rgba[off + 3] = 255U;
+            }
+        }
+
+        const char *ref = (rw->line_ref != nullptr && rw->line_ref[0] != '\0') ? rw->line_ref : "-";
+        const char *dst = (rw->destination != nullptr && rw->destination[0] != '\0') ? rw->destination : "BAUNATAL";
+
+        /* Line number column (gold for KVG Tram, bright amber for NVV Bus) */
+        draw_led_text(out_rgba, w, h, 8, ry, 68, 2, 2, 2, ref, rw->is_tram);
+
+        /* Destination headsign column */
+        int dst_len = count_utf8_chars(dst);
+        int dst_sx = (dst_len > 15) ? 1 : 2;
+        int dst_gap = (dst_sx == 2) ? 2 : 2;
+        draw_led_text(out_rgba, w, h, 72, ry, w - 92, dst_sx, 2, dst_gap, dst, rw->is_tram);
+
+        /* Right-aligned ETA countdown: "SOFORT" or "<N> MIN" */
+        char eta_buf[12];
+        if (rw->eta_min == 0U) {
+            memcpy(eta_buf, "SOFORT", 7U);
+        } else {
+            uint16_t m = rw->eta_min > 99U ? 99U : rw->eta_min;
+            int pos = 0;
+            if (m >= 10U) eta_buf[pos++] = (char)('0' + (m / 10U));
+            eta_buf[pos++] = (char)('0' + (m % 10U));
+            eta_buf[pos++] = ' ';
+            eta_buf[pos++] = 'M';
+            eta_buf[pos++] = 'I';
+            eta_buf[pos++] = 'N';
+            eta_buf[pos] = '\0';
+        }
+        int eta_chars = count_utf8_chars(eta_buf);
+        int eta_px = eta_chars * 12 - 2;
+        int eta_x = w - 10 - eta_px;
+        if (eta_x < w - 88) eta_x = w - 88;
+        if (rw->eta_min == 0U) {
+            /* Bright luminous green-amber glow when bus/tram is arriving right now ("SOFORT") */
+            draw_led_text_rgb(
+                out_rgba, w, h, eta_x, ry, w - 4, 2, 2, 2, eta_buf,
+                255U, 250U, 155U, 255U, 210U, 45U
+            );
+        } else {
+            draw_led_text(out_rgba, w, h, eta_x, ry, w - 4, 2, 2, 2, eta_buf, rw->is_tram);
+        }
+    }
+}

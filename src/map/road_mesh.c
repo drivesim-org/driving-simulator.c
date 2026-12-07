@@ -383,16 +383,50 @@ static void emit_terrain_gpu(
 }
 
 static ds_vec4_t road_surface_color(ds_road_class_t rc, ds_surface_t surf) {
-    if (surf == DS_SURF_COBBLESTONE || surf == DS_SURF_PAVING || rc == DS_ROAD_LIVING_STREET) {
-        return (ds_vec4_t){0.46f, 0.45f, 0.43f, 1.0f};
+    /* Encode paving/cobblestone via subtle alpha tag (0.96 -> procedural Pflastersteine in shaders.c) */
+    if (surf == DS_SURF_COBBLESTONE || surf == DS_SURF_PAVING ||
+        rc == DS_ROAD_LIVING_STREET || rc == DS_ROAD_PEDESTRIAN) {
+        return (ds_vec4_t){0.50f, 0.49f, 0.46f, 0.96f};
     }
     if (surf == DS_SURF_GRAVEL) {
-        return (ds_vec4_t){0.55f, 0.52f, 0.46f, 1.0f};
+        return (ds_vec4_t){0.56f, 0.53f, 0.47f, 1.0f};
     }
     if (rc <= DS_ROAD_SECONDARY) {
-        return (ds_vec4_t){0.21f, 0.22f, 0.24f, 1.0f};
+        return (ds_vec4_t){0.20f, 0.21f, 0.23f, 1.0f};
     }
-    return (ds_vec4_t){0.26f, 0.27f, 0.29f, 1.0f};
+    if (rc == DS_ROAD_SERVICE) {
+        return (ds_vec4_t){0.31f, 0.32f, 0.34f, 1.0f};
+    }
+    return (ds_vec4_t){0.25f, 0.26f, 0.28f, 1.0f};
+}
+
+/* Smooth circular asphalt bend/intersection disc eliminating angular miter notches on curved roads. */
+static void emit_road_bend_cap(
+    ds_vbuf_t *vb,
+    const ds_tile_data_t *tile,
+    const ds_dsmt_road_t *road,
+    ds_dsmt_pt3_t pt,
+    float radius,
+    ds_vec4_t col
+) {
+    if (radius < 0.8f) return;
+    float cy = ds_road_surface_eval(tile, road, pt, pt, 0.0f, pt.x, pt.z) - 0.0015f;
+    ds_vec3_t ctr = {pt.x, cy, pt.z};
+    ds_vec2_t uvc = {0.5f, 0.5f};
+    const int segs = 10;
+    for (int i = 0; i < segs; ++i) {
+        float a0 = (2.0f * DS_PI_F * (float)i) / (float)segs;
+        float a1 = (2.0f * DS_PI_F * (float)(i + 1)) / (float)segs;
+        float x0 = pt.x + cosf(a0) * radius;
+        float z0 = pt.z + sinf(a0) * radius;
+        float x1 = pt.x + cosf(a1) * radius;
+        float z1 = pt.z + sinf(a1) * radius;
+        ds_vec3_t p0 = {x0, cy, z0};
+        ds_vec3_t p1 = {x1, cy, z1};
+        ds_vec2_t uv0 = {0.5f + 0.5f * cosf(a0), 0.5f + 0.5f * sinf(a0)};
+        ds_vec2_t uv1 = {0.5f + 0.5f * cosf(a1), 0.5f + 0.5f * sinf(a1)};
+        vb_tri(vb, ctr, p1, p0, uvc, uv1, uv0, col);
+    }
 }
 
 /* Unified road/bridge ribbon emitter using the EXACT same ds_road_surface_eval() formula as physics. */
@@ -544,15 +578,17 @@ static void emit_curb_and_sidewalk(
     float edge_off,
     float side_sign,
     bool has_curb,
-    bool has_sidewalk
+    bool has_sidewalk,
+    float dist_v0,
+    float dist_v1
 ) {
-    float curb_extra = 0.13f;
+    float curb_extra = 0.12f;
     float curb_w = 0.18f;
-    float walk_w = 1.50f;
-    ds_vec4_t curb_col = {0.68f, 0.68f, 0.66f, 1.0f};
-    ds_vec4_t curb_face = {0.53f, 0.53f, 0.51f, 1.0f};
-    ds_vec4_t walk_col = {0.77f, 0.76f, 0.73f, 1.0f};
-    ds_vec2_t z = {0.0f, 0.0f};
+    float walk_w = 1.60f;
+    /* Alpha encodes material tag for u_asphalt_mode == 8: 0.96 = granite kerb, 1.00 = concrete Gehwegplatten */
+    ds_vec4_t curb_col = {0.67f, 0.67f, 0.65f, 0.96f};
+    ds_vec4_t curb_face = {0.52f, 0.52f, 0.50f, 0.96f};
+    ds_vec4_t walk_col = {0.75f, 0.74f, 0.71f, 1.00f};
 
     if (has_curb) {
         float c0 = edge_off;
@@ -565,23 +601,24 @@ static void emit_curb_and_sidewalk(
         ds_vec3_t f1 = {bx, yb, bz};
         ds_vec3_t f2 = {bx, yb + curb_extra, bz};
         ds_vec3_t f3 = {ax, ya + curb_extra, az};
+        ds_vec2_t k0 = {0.0f, dist_v0}, k1 = {0.0f, dist_v1}, k2 = {1.0f, dist_v1}, k3 = {1.0f, dist_v0};
         if (side_sign > 0.0f) {
-            vb_quad(vb, f1, f0, f3, f2, z, z, z, z, curb_face);
-            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, c0, c1, curb_extra, 0, 1, curb_col);
+            vb_quad(vb, f1, f0, f3, f2, k1, k0, k3, k2, curb_face);
+            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, c0, c1, curb_extra, dist_v0, dist_v1, curb_col);
         } else {
-            vb_quad(vb, f0, f1, f2, f3, z, z, z, z, curb_face);
-            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, c1, c0, curb_extra, 0, 1, curb_col);
+            vb_quad(vb, f0, f1, f2, f3, k0, k1, k2, k3, curb_face);
+            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, c1, c0, curb_extra, dist_v0, dist_v1, curb_col);
         }
     }
 
     if (has_sidewalk) {
         float s0 = edge_off + side_sign * (has_curb ? curb_w : 0.0f);
         float s1 = s0 + side_sign * walk_w;
-        float sy = has_curb ? curb_extra - 0.005f : 0.02f;
+        float sy = has_curb ? curb_extra - 0.004f : 0.02f;
         if (side_sign > 0.0f) {
-            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, s0, s1, sy, 0, 1, walk_col);
+            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, s0, s1, sy, dist_v0, dist_v1, walk_col);
         } else {
-            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, s1, s0, sy, 0, 1, walk_col);
+            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, s1, s0, sy, dist_v0, dist_v1, walk_col);
         }
         /* Subtle outer sidewalk skirt down into terrain so depressed roadbeds never show a crack. */
         float ax_o = a.x + rx * s1, az_o = a.z + rz * s1;
@@ -594,12 +631,13 @@ static void emit_curb_and_sidewalk(
         ds_vec3_t t_b = {bx_o, yb_top, bz_o};
         ds_vec3_t b_a = {ax_o, ya_bot, az_o};
         ds_vec3_t b_b = {bx_o, yb_bot, bz_o};
+        ds_vec2_t z = {0.0f, dist_v0};
         if (side_sign > 0.0f) vb_quad(vb, t_a, b_a, b_b, t_b, z, z, z, z, curb_face);
         else vb_quad(vb, t_b, b_b, b_a, t_a, z, z, z, z, curb_face);
     }
 }
 
-/* Rounded curb quarter-cap at curb interruption corners (junctions) for ETS2 smoothness. */
+/* Smooth rounded granite curb quarter-cap at junction corners (r = 0.65m, 6 segments). */
 static void emit_curb_round_cap(
     ds_vbuf_t *vb,
     const ds_tile_data_t *tile,
@@ -611,16 +649,16 @@ static void emit_curb_round_cap(
     float rx, float rz,
     float side_sign
 ) {
-    float r_out = 0.42f;
-    float base_y = ds_road_surface_eval(tile, road, pa, pb, t, edge_pt.x, edge_pt.z) + 0.13f;
-    ds_vec4_t curb_col = {0.68f, 0.68f, 0.66f, 1.0f};
-    ds_vec2_t z = {0, 0};
+    float r_out = 0.65f;
+    float base_y = ds_road_surface_eval(tile, road, pa, pb, t, edge_pt.x, edge_pt.z) + 0.12f;
+    ds_vec4_t curb_col = {0.67f, 0.67f, 0.65f, 0.96f};
+    ds_vec2_t z = {0.5f, 0.5f};
 
     float ox = rx * side_sign;
     float oz = rz * side_sign;
     ds_vec3_t center = {edge_pt.x + ox * r_out, base_y, edge_pt.z + oz * r_out};
 
-    const int segs = 4;
+    const int segs = 6;
     for (int i = 0; i < segs; ++i) {
         float a0 = (float)i / (float)segs * (DS_PI_F * 0.5f);
         float a1 = (float)(i + 1) / (float)segs * (DS_PI_F * 0.5f);
@@ -860,7 +898,19 @@ static bool pt_in_tri(ds_dsmt_pt2_t p, ds_dsmt_pt2_t a, ds_dsmt_pt2_t b, ds_dsmt
     return (c1 >= 0.0f && c2 >= 0.0f && c3 >= 0.0f);
 }
 
-/* Emit German architecture: textured facade walls with foundation skirts + Satteldach / Walmdach pitched tiled roofs. */
+/* Expand a 4-vertex roof corner outward from centroid (cx, cz) by overhang_m for realistic eaves. */
+static ds_vec3_t roof_eave_pt(ds_dsmt_pt2_t p, float cx, float cz, float eave_y, float overhang_m) {
+    float dx = p.x - cx;
+    float dz = p.z - cz;
+    float l = hypotf(dx, dz);
+    if (l < 0.1f) return (ds_vec3_t){p.x, eave_y, p.z};
+    float s = overhang_m / l;
+    return (ds_vec3_t){p.x + dx * s, eave_y - 0.08f, p.z + dz * s};
+}
+
+/* Emit German architecture: ground-aligned facade walls with stone Kellersockel plinths,
+ * shopfront/residential tags, 0.30m roof eaves overhangs & oriented HVBG LoD2 pitched roofs.
+ */
 static void emit_building(
     ds_vbuf_t *walls,
     ds_vbuf_t *roofs,
@@ -873,11 +923,15 @@ static void emit_building(
     float cr = (float)((b->color_rgb >> 16) & 0xFFU) / 255.0f;
     float cg = (float)((b->color_rgb >> 8) & 0xFFU) / 255.0f;
     float cb = (float)(b->color_rgb & 0xFFU) / 255.0f;
+    /* Alpha encodes architectural category for u_asphalt_mode == 6 (opaque pass, blend disabled):
+     * 1.00 = residential (doors + Kippfenster), 0.97 = commercial/civic (ground shopfronts), 0.94 = industrial.
+     */
+    float cat_tag = (b->bldg_type == 1U) ? 0.97f : ((b->bldg_type == 2U) ? 0.94f : 1.00f);
     ds_vec4_t wall_col = {
-        ds_clampf(cr * 1.06f, 0.55f, 1.0f),
-        ds_clampf(cg * 1.06f, 0.55f, 1.0f),
-        ds_clampf(cb * 1.06f, 0.55f, 1.0f),
-        1.0f,
+        ds_clampf(cr * 1.04f, 0.56f, 0.98f),
+        ds_clampf(cg * 1.04f, 0.56f, 0.98f),
+        ds_clampf(cb * 1.04f, 0.56f, 0.98f),
+        cat_tag,
     };
 
     float cx = 0.0f, cz = 0.0f;
@@ -894,25 +948,34 @@ static void emit_building(
 
     float y0 = min_ground - 2.0f;
     float base_ground = 0.5f * (min_ground + max_ground);
-    float eave_y = base_ground + b->height_m;
-    float wall_h = eave_y - y0;
+    float bldg_h = fmaxf(b->height_m, 2.8f);
+    float eave_y = base_ground + bldg_h;
     float lod2_ridge = (b->flags > 0U) ? ((float)b->flags * 0.1f) : 0.0f;
+
+    /* Map v = 0.0 at base_ground upward to v = +levels at eave_y, and v < 0 below base_ground ->
+     * guarantees solid stone Kellersockel plinth on sloped hills with ZERO half-buried windows!
+     */
+    float levels = (b->levels > 0U)
+        ? (float)b->levels
+        : ds_clampf(roundf(bldg_h / 3.05f), 1.0f, 14.0f);
+    float floor_h = fmaxf(2.4f, bldg_h / levels);
+    float v_bot = -(base_ground - y0) / floor_h;
 
     for (uint32_t i = 0; i < b->pt_count; ++i) {
         uint32_t j = (i + 1U) % b->pt_count;
         float elen = hypotf(pts[j].x - pts[i].x, pts[j].z - pts[i].z);
-        float u_rep = fmaxf(0.5f, roundf(elen / 3.8f));
-        float v_rep = fmaxf(1.0f, roundf(wall_h / 3.05f));
+        float bay_w = (b->bldg_type == 1U) ? 3.4f : ((b->bldg_type == 2U) ? 4.4f : 3.2f);
+        float u_rep = fmaxf(0.5f, roundf(elen / bay_w));
         ds_vec3_t a0 = {pts[i].x, y0, pts[i].z};
         ds_vec3_t b0 = {pts[j].x, y0, pts[j].z};
         ds_vec3_t b1 = {pts[j].x, eave_y, pts[j].z};
         ds_vec3_t a1 = {pts[i].x, eave_y, pts[i].z};
         vb_quad(
             walls, b0, a0, a1, b1,
-            (ds_vec2_t){0.0f, v_rep},
-            (ds_vec2_t){u_rep, v_rep},
-            (ds_vec2_t){u_rep, 0.0f},
-            (ds_vec2_t){0.0f, 0.0f},
+            (ds_vec2_t){0.0f, v_bot},
+            (ds_vec2_t){u_rep, v_bot},
+            (ds_vec2_t){u_rep, levels},
+            (ds_vec2_t){0.0f, levels},
             wall_col
         );
     }
@@ -920,14 +983,16 @@ static void emit_building(
     uint32_t h_hash = (uint32_t)(fabsf(cx * 31.7f + cz * 17.3f));
     ds_vec4_t roof_col;
     if (b->roof_shape == DS_ROOF_FLAT) {
-        roof_col = (ds_vec4_t){0.46f, 0.48f, 0.51f, 1.0f};
+        roof_col = (ds_vec4_t){0.45f, 0.47f, 0.50f, 1.0f};
     } else if ((h_hash % 5U) == 0U || b->bldg_type == 2U) {
-        roof_col = (ds_vec4_t){0.27f, 0.29f, 0.33f, 1.0f}; /* Anthracite Hessian slate / Ziegel */
+        roof_col = (ds_vec4_t){0.25f, 0.27f, 0.31f, 1.0f}; /* Anthracite Hessian slate / Ziegel */
     } else if ((h_hash % 3U) == 0U) {
-        roof_col = (ds_vec4_t){0.58f, 0.30f, 0.22f, 1.0f}; /* Deep terracotta Ziegel */
+        roof_col = (ds_vec4_t){0.56f, 0.28f, 0.20f, 1.0f}; /* Deep terracotta Ziegel */
     } else {
-        roof_col = (ds_vec4_t){0.71f, 0.37f, 0.24f, 1.0f}; /* Classic German clay tile */
+        roof_col = (ds_vec4_t){0.69f, 0.36f, 0.23f, 1.0f}; /* Classic German clay tile */
     }
+
+    const float overhang_m = 0.30f;
 
     if ((b->roof_shape == DS_ROOF_GABLED || b->roof_shape == DS_ROOF_HIPPED || b->roof_shape == DS_ROOF_SHED) &&
         b->pt_count == 4U) {
@@ -949,32 +1014,44 @@ static void emit_building(
         ds_vec3_t r_a = {0.5f * (p3.x + p0.x), ry, 0.5f * (p3.z + p0.z)};
         ds_vec3_t r_b = {0.5f * (p1.x + p2.x), ry, 0.5f * (p1.z + p2.z)};
 
-        ds_vec3_t v0 = {p0.x, eave_y, p0.z};
-        ds_vec3_t v1 = {p1.x, eave_y, p1.z};
-        ds_vec3_t v2 = {p2.x, eave_y, p2.z};
-        ds_vec3_t v3 = {p3.x, eave_y, p3.z};
+        /* Wall-flush corners for gable triangles + overhanging eave corners for pitched roof slabs */
+        ds_vec3_t w0 = {p0.x, eave_y, p0.z};
+        ds_vec3_t w1 = {p1.x, eave_y, p1.z};
+        ds_vec3_t w2 = {p2.x, eave_y, p2.z};
+        ds_vec3_t w3 = {p3.x, eave_y, p3.z};
+
+        ds_vec3_t v0 = roof_eave_pt(p0, cx, cz, eave_y, overhang_m);
+        ds_vec3_t v1 = roof_eave_pt(p1, cx, cz, eave_y, overhang_m);
+        ds_vec3_t v2 = roof_eave_pt(p2, cx, cz, eave_y, overhang_m);
+        ds_vec3_t v3 = roof_eave_pt(p3, cx, cz, eave_y, overhang_m);
 
         float u_tile = fmaxf(1.0f, long_span / 3.0f);
-        float v_tile = fmaxf(1.0f, hypotf(short_span * 0.5f, ridge_h) / 2.6f);
+        float v_tile = fmaxf(1.0f, hypotf(short_span * 0.5f + overhang_m, ridge_h) / 2.6f);
 
         if (b->roof_shape == DS_ROOF_SHED) {
             /* Monopitch Pultdach: single sloped plane rising from edge (p0-p1) up to (p3-p2). */
             ds_vec3_t t2 = {p2.x, ry, p2.z};
             ds_vec3_t t3 = {p3.x, ry, p3.z};
-            float vs = fmaxf(1.0f, hypotf(short_span, ridge_h) / 2.6f);
-            vb_quad(roofs, v1, v0, t3, t2,
+            ds_vec3_t e2 = roof_eave_pt(p2, cx, cz, ry + 0.08f, overhang_m);
+            ds_vec3_t e3 = roof_eave_pt(p3, cx, cz, ry + 0.08f, overhang_m);
+            float vs = fmaxf(1.0f, hypotf(short_span + overhang_m, ridge_h) / 2.6f);
+            vb_quad(roofs, v1, v0, e3, e2,
                 (ds_vec2_t){0, vs}, (ds_vec2_t){u_tile, vs}, (ds_vec2_t){u_tile, 0}, (ds_vec2_t){0, 0}, roof_col);
-            /* High back wall + 2 side triangular gable walls (v=-1 -> clean plaster) */
-            vb_quad(walls, v3, v2, t2, t3, (ds_vec2_t){0, -1}, (ds_vec2_t){u_tile, -1}, (ds_vec2_t){u_tile, -1}, (ds_vec2_t){0, -1}, wall_col);
-            vb_tri(walls, v2, v1, t2, (ds_vec2_t){0, -1}, (ds_vec2_t){1, -1}, (ds_vec2_t){0, -1}, wall_col);
-            vb_tri(walls, v0, v3, t3, (ds_vec2_t){0, -1}, (ds_vec2_t){1, -1}, (ds_vec2_t){1, -1}, wall_col);
+            /* High back wall + 2 side triangular gable walls (v = -10.0 sentinel -> clean plaster) */
+            vb_quad(walls, w3, w2, t2, t3, (ds_vec2_t){0, -10.0f}, (ds_vec2_t){u_tile, -10.0f}, (ds_vec2_t){u_tile, -10.0f}, (ds_vec2_t){0, -10.0f}, wall_col);
+            vb_tri(walls, w2, w1, t2, (ds_vec2_t){0, -10.0f}, (ds_vec2_t){1, -10.0f}, (ds_vec2_t){0, -10.0f}, wall_col);
+            vb_tri(walls, w0, w3, t3, (ds_vec2_t){0, -10.0f}, (ds_vec2_t){1, -10.0f}, (ds_vec2_t){1, -10.0f}, wall_col);
         } else if (b->roof_shape == DS_ROOF_GABLED) {
-            vb_quad(roofs, v1, v0, r_a, r_b,
+            /* Extend ridge ends slightly along long axis so Satteldach gable eaves overhang cleanly */
+            ds_vec3_t rdir = ds_vec3_norm(ds_vec3_sub(r_b, r_a));
+            ds_vec3_t ra_ov = ds_vec3_sub(r_a, ds_vec3_scale(rdir, overhang_m * 0.75f));
+            ds_vec3_t rb_ov = ds_vec3_add(r_b, ds_vec3_scale(rdir, overhang_m * 0.75f));
+            vb_quad(roofs, v1, v0, ra_ov, rb_ov,
                 (ds_vec2_t){0, v_tile}, (ds_vec2_t){u_tile, v_tile}, (ds_vec2_t){u_tile, 0}, (ds_vec2_t){0, 0}, roof_col);
-            vb_quad(roofs, v3, v2, r_b, r_a,
+            vb_quad(roofs, v3, v2, rb_ov, ra_ov,
                 (ds_vec2_t){0, v_tile}, (ds_vec2_t){u_tile, v_tile}, (ds_vec2_t){u_tile, 0}, (ds_vec2_t){0, 0}, roof_col);
-            vb_tri(walls, v2, v1, r_b, (ds_vec2_t){0, -1}, (ds_vec2_t){1, -1}, (ds_vec2_t){0.5f, -1}, wall_col);
-            vb_tri(walls, v0, v3, r_a, (ds_vec2_t){0, -1}, (ds_vec2_t){1, -1}, (ds_vec2_t){0.5f, -1}, wall_col);
+            vb_tri(walls, w2, w1, r_b, (ds_vec2_t){0, -10.0f}, (ds_vec2_t){1, -10.0f}, (ds_vec2_t){0.5f, -10.0f}, wall_col);
+            vb_tri(walls, w0, w3, r_a, (ds_vec2_t){0, -10.0f}, (ds_vec2_t){1, -10.0f}, (ds_vec2_t){0.5f, -10.0f}, wall_col);
         } else {
             ds_vec3_t h_a = ds_vec3_lerp(r_a, r_b, 0.22f);
             ds_vec3_t h_b = ds_vec3_lerp(r_b, r_a, 0.22f);
@@ -1001,21 +1078,65 @@ static void emit_building(
             }
         }
         if (convex) {
+            /* Compute principal elongation axis so 5..12-vertex LoD2 footprints get natural ridged Walmdach roofs! */
+            float ax = 1.0f, az = 0.0f, max_el = 0.0f;
             float avg_r = 0.0f;
-            for (uint32_t i = 0; i < b->pt_count; ++i) avg_r += hypotf(pts[i].x - cx, pts[i].z - cz);
+            for (uint32_t i = 0; i < b->pt_count; ++i) {
+                uint32_t j = (i + 1U) % b->pt_count;
+                float ex = pts[j].x - pts[i].x, ez = pts[j].z - pts[i].z;
+                float el = hypotf(ex, ez);
+                if (el > max_el) {
+                    max_el = el;
+                    ax = ex / el;
+                    az = ez / el;
+                }
+                avg_r += hypotf(pts[i].x - cx, pts[i].z - cz);
+            }
             avg_r /= (float)b->pt_count;
+            float min_u = 1e9f, max_u = -1e9f, min_v = 1e9f, max_v = -1e9f;
+            for (uint32_t i = 0; i < b->pt_count; ++i) {
+                float dx = pts[i].x - cx, dz = pts[i].z - cz;
+                float pu = dx * ax + dz * az;
+                float pv = -dx * az + dz * ax;
+                if (pu < min_u) min_u = pu;
+                if (pu > max_u) max_u = pu;
+                if (pv < min_v) min_v = pv;
+                if (pv > max_v) max_v = pv;
+            }
+            float span_u = max_u - min_u;
+            float span_v = max_v - min_v;
             float apex_h = (lod2_ridge > 0.3f)
                 ? ds_clampf(lod2_ridge, 0.8f, 12.0f)
-                : ds_clampf(avg_r * 0.35f, 1.5f, 4.2f);
-            ds_vec3_t apex = {cx, eave_y + apex_h, cz};
+                : ds_clampf(fminf(span_v, avg_r) * 0.38f, 1.5f, 4.4f);
+
+            float ridge_half = fmaxf(0.0f, (span_u - span_v) * 0.32f);
+            if (b->roof_shape == DS_ROOF_PYRAMIDAL || span_u < span_v * 1.25f) ridge_half = 0.0f;
+
+            ds_vec3_t r_neg = {cx - ax * ridge_half, eave_y + apex_h, cz - az * ridge_half};
+            ds_vec3_t r_pos = {cx + ax * ridge_half, eave_y + apex_h, cz + az * ridge_half};
+
             for (uint32_t i = 0; i < b->pt_count; ++i) {
                 uint32_t j = (i + 1U) % b->pt_count;
                 float elen = hypotf(pts[j].x - pts[i].x, pts[j].z - pts[i].z);
                 float ut = fmaxf(1.0f, elen / 3.0f);
                 float vt = fmaxf(1.0f, avg_r / 2.6f);
-                ds_vec3_t va = {pts[i].x, eave_y, pts[i].z};
-                ds_vec3_t vb_pt = {pts[j].x, eave_y, pts[j].z};
-                vb_tri(roofs, vb_pt, va, apex, (ds_vec2_t){0, vt}, (ds_vec2_t){ut, vt}, (ds_vec2_t){ut * 0.5f, 0}, roof_col);
+                ds_vec3_t va = roof_eave_pt(pts[i], cx, cz, eave_y, overhang_m * 0.75f);
+                ds_vec3_t vb_pt = roof_eave_pt(pts[j], cx, cz, eave_y, overhang_m * 0.75f);
+                if (ridge_half < 0.25f) {
+                    ds_vec3_t apex = {cx, eave_y + apex_h, cz};
+                    vb_tri(roofs, vb_pt, va, apex, (ds_vec2_t){0, vt}, (ds_vec2_t){ut, vt}, (ds_vec2_t){ut * 0.5f, 0}, roof_col);
+                } else {
+                    float ui = (pts[i].x - cx) * ax + (pts[i].z - cz) * az;
+                    float uj = (pts[j].x - cx) * ax + (pts[j].z - cz) * az;
+                    ds_vec3_t ri_pt = (ui >= 0.0f) ? r_pos : r_neg;
+                    ds_vec3_t rj_pt = (uj >= 0.0f) ? r_pos : r_neg;
+                    if ((ui >= 0.0f) == (uj >= 0.0f)) {
+                        vb_tri(roofs, vb_pt, va, ri_pt, (ds_vec2_t){0, vt}, (ds_vec2_t){ut, vt}, (ds_vec2_t){ut * 0.5f, 0}, roof_col);
+                    } else {
+                        vb_quad(roofs, vb_pt, va, ri_pt, rj_pt,
+                            (ds_vec2_t){0, vt}, (ds_vec2_t){ut, vt}, (ds_vec2_t){ut * 0.8f, 0}, (ds_vec2_t){ut * 0.2f, 0}, roof_col);
+                    }
+                }
             }
             return;
         }
@@ -1290,7 +1411,7 @@ static void emit_tram_track(ds_vbuf_t *solid, const ds_tile_data_t *tile, const 
     }
 }
 
-/* Real German Haltestelle (green/yellow "H" bus/tram stop sign + modern waiting shelter). */
+/* Real German Haltestelle (green/yellow "H" bus/tram stop sign, waiting shelter & NVV/KVG DFI departure pillar). */
 static void emit_pt_stop(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsmt_pt_stop_t *st) {
     float gy = elev_or_dem(tile, st->x, st->y, st->z);
     float box_yaw = -st->yaw_rad;
@@ -1300,12 +1421,18 @@ static void emit_pt_stop(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_
     float rz = sinf(st->yaw_rad);
 
     ds_vec4_t pole_col = {0.26f, 0.29f, 0.34f, 1.0f};
+    ds_vec4_t silver_col = {0.62f, 0.65f, 0.70f, 1.0f};
     ds_vec4_t h_green = {0.06f, 0.56f, 0.24f, 1.0f};
     ds_vec4_t h_yel = {0.98f, 0.82f, 0.10f, 1.0f};
     ds_vec4_t roof_col = {0.18f, 0.22f, 0.28f, 1.0f};
+    ds_vec4_t dfi_case = {0.11f, 0.13f, 0.17f, 1.0f};
+    ds_vec4_t dfi_accent = (st->kind == DS_PT_TRAM)
+        ? (ds_vec4_t){0.92f, 0.74f, 0.08f, 1.0f}   /* KVG tram yellow cap */
+        : (ds_vec4_t){0.06f, 0.48f, 0.80f, 1.0f};  /* NVV bus blue cap */
     ds_vec4_t glass_col = {0.62f, 0.78f, 0.88f, 1.0f};
     ds_vec4_t bench_col = {0.58f, 0.38f, 0.22f, 1.0f};
 
+    /* 1. Classic German green/yellow "H" stop mast & paper timetable frame */
     vb_box(solid, (ds_vec3_t){st->x, gy + 1.45f, st->z}, 0.0f, 0.045f, 1.45f, 0.045f, pole_col);
     vb_box(solid, (ds_vec3_t){st->x, gy + 2.68f, st->z}, box_yaw, 0.27f, 0.27f, 0.04f, h_green);
     vb_box(solid, (ds_vec3_t){st->x, gy + 2.68f, st->z}, box_yaw, 0.21f, 0.21f, 0.05f, h_yel);
@@ -1314,6 +1441,16 @@ static void emit_pt_stop(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_
     vb_box(solid, (ds_vec3_t){st->x, gy + 2.68f, st->z}, box_yaw, 0.08f, 0.025f, 0.058f, h_green);
     vb_box(solid, (ds_vec3_t){st->x, gy + 1.48f, st->z}, box_yaw, 0.18f, 0.28f, 0.06f, (ds_vec4_t){0.93f, 0.94f, 0.96f, 1.0f});
 
+    /* 2. Authentic NVV/KVG Electronic DFI Departure Pillar & Cabinet (emissive LED panels overlaid by renderer.c) */
+    float dx = st->x - fx * 1.15f + rx * 0.85f;
+    float dz = st->z - fz * 1.15f + rz * 0.85f;
+    vb_box(solid, (ds_vec3_t){dx - rx * 0.54f, gy + 1.18f, dz - rz * 0.54f}, box_yaw, 0.055f, 1.18f, 0.055f, silver_col);
+    vb_box(solid, (ds_vec3_t){dx + rx * 0.54f, gy + 1.18f, dz + rz * 0.54f}, box_yaw, 0.055f, 1.18f, 0.055f, silver_col);
+    vb_box(solid, (ds_vec3_t){dx, gy + 2.66f, dz}, box_yaw, 0.82f, 0.28f, 0.08f, dfi_case);
+    vb_box(solid, (ds_vec3_t){dx, gy + 2.97f, dz}, box_yaw, 0.84f, 0.04f, 0.09f, dfi_accent);
+    vb_box(solid, (ds_vec3_t){dx, gy + 2.35f, dz}, box_yaw, 0.84f, 0.03f, 0.085f, silver_col);
+
+    /* 3. Modern glazed passenger shelter (Wartehäuschen) */
     if ((st->flags & 1U) != 0U || st->kind == DS_PT_TRAM) {
         float sx = st->x + fx * 2.2f + rx * 0.9f;
         float sz = st->z + fz * 2.2f + rz * 0.9f;
@@ -1334,6 +1471,7 @@ void ds_tile_gpu_build(
     ds_tile_gpu_destroy(out);
 
     ds_vbuf_t asphalt = {};
+    ds_vbuf_t sidewalks = {};
     ds_vbuf_t solid = {};
     ds_vbuf_t bldg_walls = {};
     ds_vbuf_t bldg_roofs = {};
@@ -1371,7 +1509,7 @@ void ds_tile_gpu_build(
         : (ds_vec4_t){0.95f, 0.95f, 0.95f, 1.0f};
     ds_vec4_t verge_col = {0.36f, 0.37f, 0.35f, 1.0f};
 
-    /* 1. Roads, elevated bridges, ramps, curbs, sidewalks, lane arrows & StVO markings. */
+    /* 1. Roads, elevated bridges, ramps, granite curbs, paver sidewalks, lane arrows & StVO markings. */
     for (uint32_t ri = 0; ri < tile->road_count; ++ri) {
         const ds_dsmt_road_t *r = &tile->roads[ri];
         if (r->pt_count < 2U) continue;
@@ -1384,9 +1522,12 @@ void ds_tile_gpu_build(
         bool sw_r = !is_bridge_road && (r->flags & DS_ROAD_FLAG_SIDEWALK_R) != 0U;
         bool oneway = (r->flags & DS_ROAD_FLAG_ONEWAY) != 0U;
         bool draw_center = (r->road_class <= DS_ROAD_TERTIARY) && !oneway && (r->width_m >= 5.2f);
+        bool double_center = draw_center && (r->lanes_fwd >= 2U && r->lanes_bwd >= 2U);
         bool draw_edges = (r->road_class <= DS_ROAD_SECONDARY);
 
         float dist_acc = 0.0f;
+        float prev_ux = 0.0f, prev_uz = 0.0f;
+        bool has_prev_dir = false;
         for (uint32_t pi = 0; pi + 1U < r->pt_count; ++pi) {
             ds_dsmt_pt3_t pa = tile->road_pts[r->first_pt + pi];
             ds_dsmt_pt3_t pb = tile->road_pts[r->first_pt + pi + 1U];
@@ -1406,9 +1547,6 @@ void ds_tile_gpu_build(
             bool emit_ramp = !emit_bridge && seg_elev && seg_clear > 0.22f;
             bool conformed_tile = (tile->header.flags & (DSMT_FLAG_CONFORMED_DEM | DSMT_FLAG_HVBG_TERRAIN)) != 0U;
 
-            /* Conformed v0.6.1+ and HVBG v0.6.2+ ground road segments are already finely tessellated
-             * (5-8m) exact planar quads; keep 8m subdivision on bridges/ramps for piers & stanchions.
-             */
             int road_steps = 1;
             if (emit_bridge || emit_ramp || !conformed_tile) {
                 float step_m = (emit_bridge || emit_ramp) ? 8.0f : 10.0f;
@@ -1416,7 +1554,7 @@ void ds_tile_gpu_build(
                 if (road_steps < 1) road_steps = 1;
                 if (road_steps > 48) road_steps = 48;
             }
-            float cap_std = emit_bridge ? fminf(hw * 0.12f, 0.35f) : fminf(hw * 0.35f, 1.4f);
+            float cap_std = emit_bridge ? fminf(hw * 0.12f, 0.35f) : fminf(hw * 0.22f, 0.75f);
             bool pa_on_border = (pi == 0U) && (
                 fabsf(pa.x - tile->header.min_x) < 0.20f || fabsf(pa.x - tile->header.max_x) < 0.20f ||
                 fabsf(pa.z - tile->header.min_z) < 0.20f || fabsf(pa.z - tile->header.max_z) < 0.20f
@@ -1427,6 +1565,19 @@ void ds_tile_gpu_build(
             );
             float cap_a = pa_on_border ? 0.05f : cap_std;
             float cap_b = pb_on_border ? 0.05f : cap_std;
+
+            /* Smooth rounded asphalt bend disc at curve bends (>10 deg) and interior T-junction endpoints */
+            if (!emit_bridge && !pa_on_border) {
+                if (pi == 0U || (has_prev_dir && (prev_ux * ux + prev_uz * uz) < 0.985f)) {
+                    emit_road_bend_cap(&asphalt, tile, r, pa, hw, surf_col);
+                }
+            }
+            if (!emit_bridge && !pb_on_border && pi + 2U == r->pt_count) {
+                emit_road_bend_cap(&asphalt, tile, r, pb, hw, surf_col);
+            }
+            prev_ux = ux;
+            prev_uz = uz;
+            has_prev_dir = true;
 
             for (int si = 0; si < road_steps; ++si) {
                 float t0 = (float)si / (float)road_steps;
@@ -1457,7 +1608,7 @@ void ds_tile_gpu_build(
                 }
             }
 
-            /* Curbs & sidewalks on ground roads: 2.8m junction clearance with merged <=11.2m slope runs (~3.7x fewer tris). */
+            /* Granite curbs & concrete paver sidewalks routed to dedicated sidewalks GPU mesh! */
             if (!emit_bridge && !emit_ramp && (has_curb || sw_r || sw_l)) {
                 int chunks = (int)ceilf(seg_len / 2.8f);
                 if (chunks < 1) chunks = 1;
@@ -1489,7 +1640,7 @@ void ds_tile_gpu_build(
                                 run_start = ci;
                                 if (!prev_ok && ci > 0 && has_curb) {
                                     emit_curb_round_cap(
-                                        &solid, tile, r, pa, pb, t0,
+                                        &sidewalks, tile, r, pa, pb, t0,
                                         (ds_vec3_t){ca.x + rx * edge_off, 0, ca.z + rz * edge_off},
                                         -ux, -uz, rx, rz, sgn
                                     );
@@ -1500,7 +1651,11 @@ void ds_tile_gpu_build(
                                 float rt1 = (float)(ci + 1) / (float)chunks;
                                 ds_vec3_t ra = {pa.x + dx * rt0, 0.0f, pa.z + dz * rt0};
                                 ds_vec3_t rb = {pa.x + dx * rt1, 0.0f, pa.z + dz * rt1};
-                                emit_curb_and_sidewalk(&solid, tile, r, pa, pb, rt0, rt1, ra, rb, rx, rz, edge_off, sgn, has_curb, has_sw);
+                                emit_curb_and_sidewalk(
+                                    &sidewalks, tile, r, pa, pb, rt0, rt1, ra, rb, rx, rz,
+                                    edge_off, sgn, has_curb, has_sw,
+                                    dist_acc + seg_len * rt0, dist_acc + seg_len * rt1
+                                );
                                 run_start = -1;
                             }
                         } else {
@@ -1509,12 +1664,16 @@ void ds_tile_gpu_build(
                                 float rt1 = (float)ci / (float)chunks;
                                 ds_vec3_t ra = {pa.x + dx * rt0, 0.0f, pa.z + dz * rt0};
                                 ds_vec3_t rb = {pa.x + dx * rt1, 0.0f, pa.z + dz * rt1};
-                                emit_curb_and_sidewalk(&solid, tile, r, pa, pb, rt0, rt1, ra, rb, rx, rz, edge_off, sgn, has_curb, has_sw);
+                                emit_curb_and_sidewalk(
+                                    &sidewalks, tile, r, pa, pb, rt0, rt1, ra, rb, rx, rz,
+                                    edge_off, sgn, has_curb, has_sw,
+                                    dist_acc + seg_len * rt0, dist_acc + seg_len * rt1
+                                );
                                 run_start = -1;
                             }
                             if (prev_ok && ci < chunks && has_curb) {
                                 emit_curb_round_cap(
-                                    &solid, tile, r, pa, pb, t0,
+                                    &sidewalks, tile, r, pa, pb, t0,
                                     (ds_vec3_t){ca.x + rx * edge_off, 0, ca.z + rz * edge_off},
                                     ux, uz, rx, rz, sgn
                                 );
@@ -1525,8 +1684,8 @@ void ds_tile_gpu_build(
                 }
             }
 
-            /* Crisp German StVO edge lines (Zeichen 295) & dashed center line (Zeichen 340). */
-            const float mark_extra = 0.024f;
+            /* Crisp German StVO edge lines (Zeichen 295) & single/double centerlines (Zeichen 340/295). */
+            const float mark_extra = 0.022f;
             if (draw_edges) {
                 for (int si = 0; si < road_steps; ++si) {
                     float t0 = (float)si / (float)road_steps;
@@ -1538,7 +1697,17 @@ void ds_tile_gpu_build(
                 }
             }
 
-            if (draw_center) {
+            if (double_center) {
+                /* Solid double centerline separating opposing 4-lane arterial carriageways (StVO Z. 295) */
+                for (int si = 0; si < road_steps; ++si) {
+                    float t0 = (float)si / (float)road_steps;
+                    float t1 = (float)(si + 1) / (float)road_steps;
+                    ds_vec3_t sa = {pa.x + dx * t0, 0, pa.z + dz * t0};
+                    ds_vec3_t sb = {pa.x + dx * t1, 0, pa.z + dz * t1};
+                    emit_road_ribbon(&solid, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, -0.17f, -0.05f, mark_extra, 0, 1, mark_col);
+                    emit_road_ribbon(&solid, tile, r, pa, pb, t0, t1, sa, sb, rx, rz,  0.05f,  0.17f, mark_extra, 0, 1, mark_col);
+                }
+            } else if (draw_center) {
                 float pos = 0.0f;
                 while (pos < seg_len) {
                     float phase = fmodf(dist_acc + pos, 6.0f);
@@ -1605,7 +1774,7 @@ void ds_tile_gpu_build(
         emit_prop(&solid, tile, &tile->props[i]);
     }
 
-    /* 6b. Real OSM/GTFS Public Transit steel tram tracks & German Haltestellen (PTST chunk). */
+    /* 6b. Real OSM/GTFS Public Transit steel tram tracks & German Haltestellen + DFI pillars (PTST chunk). */
     for (uint32_t i = 0; i < tile->pt_route_count; ++i) {
         const ds_dsmt_pt_route_t *rt = &tile->pt_routes[i];
         if (rt->kind == DS_PT_TRAM || (rt->flags & DS_PT_FLAG_DEDICATED_TRACK) != 0U) {
@@ -1682,6 +1851,7 @@ void ds_tile_gpu_build(
     }
 
     upload_mesh(&asphalt, &out->asphalt);
+    upload_mesh(&sidewalks, &out->sidewalks);
     upload_mesh(&solid, &out->solid);
     upload_mesh(&bldg_walls, &out->bldg_walls);
     upload_mesh(&bldg_roofs, &out->bldg_roofs);
@@ -1689,6 +1859,7 @@ void ds_tile_gpu_build(
 
     free(road_aabbs);
     free(asphalt.data);
+    free(sidewalks.data);
     free(solid.data);
     free(bldg_walls.data);
     free(bldg_roofs.data);
@@ -1697,11 +1868,11 @@ void ds_tile_gpu_build(
 
 void ds_tile_gpu_destroy(ds_tile_gpu_t *gpu) {
     if (gpu == nullptr) return;
-    ds_gpu_mesh_t *meshes[6] = {
-        &gpu->terrain, &gpu->asphalt, &gpu->solid,
+    ds_gpu_mesh_t *meshes[7] = {
+        &gpu->terrain, &gpu->asphalt, &gpu->sidewalks, &gpu->solid,
         &gpu->bldg_walls, &gpu->bldg_roofs, &gpu->signs,
     };
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
         if (meshes[i]->vao) glDeleteVertexArrays(1, &meshes[i]->vao);
         if (meshes[i]->vbo) glDeleteBuffers(1, &meshes[i]->vbo);
         if (meshes[i]->ebo) glDeleteBuffers(1, &meshes[i]->ebo);

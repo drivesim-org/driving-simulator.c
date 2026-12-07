@@ -600,6 +600,16 @@ static void init_led_atlas(ds_renderer_t *r) {
     uint8_t *blank = calloc((size_t)DS_LED_ATLAS_W * (size_t)DS_LED_ATLAS_H * 4U, 1U);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, DS_LED_ATLAS_W, DS_LED_ATLAS_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, blank);
     free(blank);
+
+    glGenTextures(1, &r->dfi_atlas_tex);
+    glBindTexture(GL_TEXTURE_2D, r->dfi_atlas_tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    uint8_t *dfi_blank = calloc((size_t)DS_DFI_SLOT_W * (size_t)DS_DFI_ATLAS_H * 4U, 1U);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, DS_DFI_SLOT_W, DS_DFI_ATLAS_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, dfi_blank);
+    free(dfi_blank);
     glBindTexture(GL_TEXTURE_2D, 0);
 
     glGenVertexArrays(1, &r->led_quad_vao);
@@ -1308,6 +1318,7 @@ static void draw_ai_traffic(
         ds_mat4_t car_w = ds_mat4_translate(c->pos);
         car_w = ds_mat4_mul(car_w, ds_mat4_rotate_y(c->yaw_rad));
         car_w = ds_mat4_mul(car_w, ds_mat4_rotate_x(c->pitch_rad));
+        car_w = ds_mat4_mul(car_w, ds_mat4_rotate_z(c->roll_rad));
 
         /* 1. Soft AO ground contact shadow beneath AI vehicle */
         if (!is_mirror_pass && r->contact_vao != 0 && d2 < 140.0f * 140.0f) {
@@ -1706,6 +1717,7 @@ static void draw_transit(
         ds_mat4_t vm = ds_mat4_translate(v->pos);
         vm = ds_mat4_mul(vm, ds_mat4_rotate_y(v->yaw_rad));
         vm = ds_mat4_mul(vm, ds_mat4_rotate_x(v->pitch_rad));
+        vm = ds_mat4_mul(vm, ds_mat4_rotate_z(v->roll_rad));
 
         /* 1. Ground contact shadow */
         if (!is_mirror_pass && r->contact_vao != 0 && d2 < 160.0f * 160.0f) {
@@ -1862,6 +1874,201 @@ static void draw_transit(
     glUniform1i(sh->u_asphalt_mode, 0);
     glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
     glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+/* Renders self-illuminating NVV/KVG electronic departure displays (DFI) on both faces of
+ * the nearest 12 visible Haltestelle DFI pillars within 135m, dynamically synced to timetables
+ * and approaching buses/trams.
+ */
+static void draw_stop_dfi_displays(
+    ds_renderer_t *r,
+    const ds_camera_t *cam,
+    const ds_tile_manager_t *tiles,
+    const ds_transit_t *transit
+) {
+    if (r == nullptr || tiles == nullptr || transit == nullptr ||
+        r->dfi_atlas_tex == 0 || r->led_quad_vao == 0) {
+        return;
+    }
+
+    /* Build world view over ready tiles for live vehicle-to-stop synchronization */
+    ds_world_tile_ref_t wrefs[DS_TILE_CACHE_SLOTS];
+    size_t wcnt = 0U;
+    for (int si = 0; si < DS_TILE_CACHE_SLOTS; ++si) {
+        const ds_tile_slot_t *slot = &tiles->slots[si];
+        if (slot->state != DS_TILE_READY) continue;
+        wrefs[wcnt++] = (ds_world_tile_ref_t){
+            .tile = &slot->data,
+            .offset = ds_tile_mgr_slot_offset(tiles, slot),
+            .scale = ds_tile_mgr_slot_scale(tiles, slot),
+            .tile_x = slot->data.header.tile_x,
+            .tile_y = slot->data.header.tile_y,
+        };
+    }
+    if (wcnt == 0U) return;
+    ds_world_view_t world = {.tiles = wrefs, .tile_count = wcnt};
+
+    typedef struct {
+        const ds_world_tile_ref_t *tref;
+        uint32_t stop_idx;
+        float dist_sq;
+        ds_vec3_t world_pos;
+        float yaw;
+    } dfi_vis_t;
+
+    dfi_vis_t vis[DS_DFI_MAX_SLOTS];
+    int vis_n = 0;
+    const float max_d2 = 135.0f * 135.0f;
+
+    for (size_t wi = 0; wi < wcnt; ++wi) {
+        const ds_world_tile_ref_t *tref = &wrefs[wi];
+        const ds_tile_data_t *tile = tref->tile;
+        if (tile == nullptr || tile->pt_stop_count == 0U) continue;
+        bool conformed = (tile->header.flags & (DSMT_FLAG_CONFORMED_DEM | DSMT_FLAG_HVBG_TERRAIN)) != 0U;
+
+        for (uint32_t si = 0; si < tile->pt_stop_count; ++si) {
+            const ds_dsmt_pt_stop_t *st = &tile->pt_stops[si];
+            float fx = sinf(st->yaw_rad);
+            float fz = -cosf(st->yaw_rad);
+            float rx = cosf(st->yaw_rad);
+            float rz = sinf(st->yaw_rad);
+
+            float lx = st->x - fx * 1.15f + rx * 0.85f;
+            float lz = st->z - fz * 1.15f + rz * 0.85f;
+            float wx = lx * tref->scale.x + tref->offset.x;
+            float wz = lz * tref->scale.z + tref->offset.z;
+            float dx = wx - cam->eye.x;
+            float dz = wz - cam->eye.z;
+            float d2 = dx * dx + dz * dz;
+            if (d2 > max_d2) continue;
+
+            float gy = conformed ? st->y : ds_tile_sample_elev(tile, st->x, st->z, nullptr, nullptr);
+            if (!conformed && st->y > gy + 0.35f) gy = st->y;
+            float wy = gy + 2.66f + tref->offset.y;
+
+            /* Maintain top DS_DFI_MAX_SLOTS nearest Haltestellen */
+            int insert_at = vis_n;
+            if (vis_n == DS_DFI_MAX_SLOTS) {
+                int worst = 0;
+                for (int k = 1; k < DS_DFI_MAX_SLOTS; ++k) {
+                    if (vis[k].dist_sq > vis[worst].dist_sq) worst = k;
+                }
+                if (d2 >= vis[worst].dist_sq) continue;
+                insert_at = worst;
+            } else {
+                vis_n++;
+            }
+            vis[insert_at] = (dfi_vis_t){
+                .tref = tref,
+                .stop_idx = si,
+                .dist_sq = d2,
+                .world_pos = {wx, wy, wz},
+                .yaw = -st->yaw_rad,
+            };
+        }
+    }
+    if (vis_n == 0) return;
+
+    /* 1. Lazily rasterize & upload changed DFI stop departure boards into atlas */
+    static uint8_t dfi_buf[DS_DFI_SLOT_W * DS_DFI_SLOT_H * 4];
+    bool tex_bound = false;
+
+    for (int k = 0; k < vis_n; ++k) {
+        ds_dfi_board_t board = {};
+        ds_transit_query_stop_dfi(transit, &world, vis[k].tref->tile, vis[k].stop_idx, &board);
+
+        char key[160];
+        int pos = snprintf(
+            key, sizeof(key), "%s|%02u:%02u|%u",
+            board.stop_name, (unsigned)board.clock_hour, (unsigned)board.clock_min, (unsigned)board.row_count
+        );
+        for (uint8_t ri = 0; ri < board.row_count && pos > 0 && (size_t)pos + 4U < sizeof(key); ++ri) {
+            pos += snprintf(
+                key + pos, sizeof(key) - (size_t)pos, "|%s:%s:%u:%u",
+                board.rows[ri].line_ref, board.rows[ri].destination,
+                (unsigned)board.rows[ri].eta_min, (unsigned)board.rows[ri].kind
+            );
+        }
+
+        if (strcmp(r->dfi_cache_key[k], key) != 0) {
+            memcpy(r->dfi_cache_key[k], key, sizeof(r->dfi_cache_key[k]));
+            ds_led_dfi_row_t lrows[DS_DFI_MAX_ROWS];
+            for (uint8_t ri = 0; ri < board.row_count; ++ri) {
+                lrows[ri] = (ds_led_dfi_row_t){
+                    .line_ref = board.rows[ri].line_ref,
+                    .destination = board.rows[ri].destination,
+                    .eta_min = board.rows[ri].eta_min,
+                    .is_tram = (board.rows[ri].kind == DS_PT_TRAM),
+                    .live_tracked = board.rows[ri].live_tracked,
+                };
+            }
+            ds_led_rasterize_dfi(
+                board.stop_name, board.clock_hour, board.clock_min,
+                lrows, (int)board.row_count,
+                dfi_buf, DS_DFI_SLOT_W, DS_DFI_SLOT_H
+            );
+            if (!tex_bound) {
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, r->dfi_atlas_tex);
+                tex_bound = true;
+            }
+            glTexSubImage2D(
+                GL_TEXTURE_2D, 0, 0, k * DS_DFI_SLOT_H,
+                DS_DFI_SLOT_W, DS_DFI_SLOT_H, GL_RGBA, GL_UNSIGNED_BYTE, dfi_buf
+            );
+        }
+    }
+
+    /* 2. Draw double-sided emissive DFI LED quads on each visible cabinet */
+    const ds_shaders_t *sh = &r->shaders;
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, r->dfi_atlas_tex);
+    glUniform1i(sh->u_tex, 0);
+    glUniform1i(sh->u_use_tex, 1);
+    glUniform1i(sh->u_alpha_cutout, 0);
+    glUniform1i(sh->u_asphalt_mode, 5);
+    glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+    glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+    glBindVertexArray(r->led_quad_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, r->led_quad_vbo);
+
+    const float hw = 0.77f;
+    const float hh = 0.23f;
+    const float z_off = 0.088f;
+
+    for (int k = 0; k < vis_n; ++k) {
+        float v0 = ((float)(k * DS_DFI_SLOT_H) + 0.5f) / (float)DS_DFI_ATLAS_H;
+        float v1 = ((float)((k + 1) * DS_DFI_SLOT_H) - 0.5f) / (float)DS_DFI_ATLAS_H;
+
+        ds_rvtx_t q[12] = {
+            /* Front face (-Z) */
+            { hw, -hh, -z_off, 0, 0, -1, 0.0f, v1, 1, 1, 1, 1},
+            {-hw, -hh, -z_off, 0, 0, -1, 1.0f, v1, 1, 1, 1, 1},
+            {-hw,  hh, -z_off, 0, 0, -1, 1.0f, v0, 1, 1, 1, 1},
+            { hw, -hh, -z_off, 0, 0, -1, 0.0f, v1, 1, 1, 1, 1},
+            {-hw,  hh, -z_off, 0, 0, -1, 1.0f, v0, 1, 1, 1, 1},
+            { hw,  hh, -z_off, 0, 0, -1, 0.0f, v0, 1, 1, 1, 1},
+            /* Back face (+Z) */
+            {-hw, -hh,  z_off, 0, 0,  1, 0.0f, v1, 1, 1, 1, 1},
+            { hw, -hh,  z_off, 0, 0,  1, 1.0f, v1, 1, 1, 1, 1},
+            { hw,  hh,  z_off, 0, 0,  1, 1.0f, v0, 1, 1, 1, 1},
+            {-hw, -hh,  z_off, 0, 0,  1, 0.0f, v1, 1, 1, 1, 1},
+            { hw,  hh,  z_off, 0, 0,  1, 1.0f, v0, 1, 1, 1, 1},
+            {-hw,  hh,  z_off, 0, 0,  1, 0.0f, v0, 1, 1, 1, 1},
+        };
+
+        ds_mat4_t dm = ds_mat4_mul(ds_mat4_translate(vis[k].world_pos), ds_mat4_rotate_y(vis[k].yaw));
+        ds_mat4_t mvp = ds_mat4_mul(cam->vp, dm);
+        glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, dm.m);
+        glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(q), q, GL_DYNAMIC_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, 12);
+    }
+
+    glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glUniform1i(sh->u_use_tex, 0);
+    glUniform1i(sh->u_asphalt_mode, 0);
 }
 
 static void draw_precipitation(
@@ -2170,7 +2377,7 @@ static void draw_maneuver_bay(
 }
 
 static void render_scene_pass(
-    const ds_renderer_t *r,
+    ds_renderer_t *r,
     const ds_camera_t *cam,
     const ds_sun_state_t *sun,
     const ds_tile_manager_t *tiles,
@@ -2304,7 +2511,7 @@ static void render_scene_pass(
                 glDisable(GL_POLYGON_OFFSET_FILL);
             }
 
-            /* 2. PBR-style asphalt roads & elevated bridge decks */
+            /* 2. PBR-style asphalt & interlocking paving roads + elevated bridge decks */
             if (slot->gpu.asphalt.vert_count > 0) {
                 glUniform1i(sh->u_asphalt_mode, 1);
                 glUniform1i(sh->u_use_tex, 0);
@@ -2313,7 +2520,16 @@ static void render_scene_pass(
                 glDrawArrays(GL_TRIANGLES, 0, slot->gpu.asphalt.vert_count);
             }
 
-            /* 3. Curbs, sidewalks, bridge parapets/piers, lane arrows, StVO markings, lamps, Leitpfosten, guardrails */
+            /* 2b. Procedural German concrete paver sidewalks (Gehwegplatten) & granite kerbstones */
+            if (slot->gpu.sidewalks.vert_count > 0) {
+                glUniform1i(sh->u_asphalt_mode, 8);
+                glUniform1i(sh->u_use_tex, 0);
+                glUniform1i(sh->u_alpha_cutout, 0);
+                glBindVertexArray(slot->gpu.sidewalks.vao);
+                glDrawArrays(GL_TRIANGLES, 0, slot->gpu.sidewalks.vert_count);
+            }
+
+            /* 3. Bridge parapets/piers, lane arrows, StVO markings, lamps, Leitpfosten, guardrails, DFI pillars */
             if (slot->gpu.solid.vert_count > 0) {
                 glUniform1i(sh->u_asphalt_mode, 0);
                 glUniform1i(sh->u_use_tex, 0);
@@ -2322,7 +2538,7 @@ static void render_scene_pass(
                 glDrawArrays(GL_TRIANGLES, 0, slot->gpu.solid.vert_count);
             }
 
-            /* 4. German architectural walls (HVBG LoD2 / OSM procedural plaster, windows, sills & dusk glow) */
+            /* 4. German architectural walls (Kellersockel plinth, shopfronts, Kippfenster & dusk glow) */
             if (slot->gpu.bldg_walls.vert_count > 0) {
                 glUniform1i(sh->u_asphalt_mode, 6);
                 glUniform1i(sh->u_alpha_cutout, 0);
@@ -2361,6 +2577,11 @@ static void render_scene_pass(
             }
         }
         glBindVertexArray(0);
+
+        /* 8b. Live synchronized NVV/KVG Haltestelle electronic departure displays (DFI) */
+        if (!is_mirror_pass && transit != nullptr) {
+            draw_stop_dfi_displays(r, cam, tiles, transit);
+        }
     }
 
     /* 9. Active 3D Route Advisor guidance ribbon */
@@ -2536,6 +2757,7 @@ void ds_renderer_destroy(ds_renderer_t *r) {
     if (r->facade_tex) glDeleteTextures(1, &r->facade_tex);
     if (r->roof_tex) glDeleteTextures(1, &r->roof_tex);
     if (r->led_atlas_tex) glDeleteTextures(1, &r->led_atlas_tex);
+    if (r->dfi_atlas_tex) glDeleteTextures(1, &r->dfi_atlas_tex);
     if (r->led_quad_vao) glDeleteVertexArrays(1, &r->led_quad_vao);
     if (r->led_quad_vbo) glDeleteBuffers(1, &r->led_quad_vbo);
     if (r->shadow_tex) glDeleteTextures(1, &r->shadow_tex);

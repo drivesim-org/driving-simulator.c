@@ -192,7 +192,7 @@ void test_dsmt_run(void) {
     DS_CHECK(hvbg_parsed.bldg_count == 1U && hvbg_parsed.bldgs[0].roof_shape == DS_ROOF_SHED && hvbg_parsed.bldgs[0].flags == 34U);
     /* At (0,0) -> tx=0.5, tz=0.5 -> triangle (0,0)-(0,1)-(1,1) gives 0.5*h11 = 2.0m (whereas bilinear gives 1.0m)! */
     DS_CHECK_NEAR(ds_tile_sample_elev(&hvbg_parsed, 0.0f, 0.0f, nullptr, nullptr), 2.0f, 1e-4f);
-    DS_CHECK_NEAR(ds_road_layer_y_tile(&hvbg_parsed, DS_ROAD_SECONDARY), 0.017f, 1e-5f);
+    DS_CHECK_NEAR(ds_road_layer_y_tile(&hvbg_parsed, DS_ROAD_SECONDARY), 0.010f, 1e-5f);
     DS_CHECK_NEAR(ds_tram_rail_offset_y(&hvbg_parsed), 0.095f, 1e-5f);
     ds_tile_free(&hvbg_parsed);
     free(hvbg_bin);

@@ -267,8 +267,8 @@ void test_stvo_run(void) {
             size_t hcnt = ds_pedestrians_collect_ai_hints(&peds, hints, DS_ARRAY_LEN(hints));
             ds_ai_traffic_step(&tr, &world, &de, &player, hints, hcnt, 2U, false, k * 0.05, 0.05f);
         }
-        DS_CHECK(tr.active_count > 0U);
-        DS_CHECK(peds.active_count > 0U);
+        DS_CHECK(tr.active_count > 0U && tr.active_count <= 5U);
+        DS_CHECK(peds.active_count > 0U && peds.active_count <= 5U);
 
         /* Place player directly on top of first active AI car -> collision must trigger and separate! */
         for (int i = 0; i < DS_AI_MAX_VEHICLES; ++i) {

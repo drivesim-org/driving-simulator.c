@@ -5,6 +5,44 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.6.3",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.6.3 — Realistic German City Overhaul, Zero-Bounce Smooth Vehicles, Calm Town Traffic & Electronic Stop Departure Boards (DFI)",
+            [DS_LANG_DE] = "v0.6.3 — Realistisches deutsches Stadtbild, ruhiges Fahrwerk ohne Hüpfen, realistischer Verkehr & elektronische DFI-Abfahrtstafeln",
+            [DS_LANG_RU] = "v0.6.3 — Реалистичный облик города, плавный транспорт без «прыжков», естественный трафик и электронные табло расписаний (DFI) на остановках",
+            [DS_LANG_ES] = "v0.6.3 — Ciudad alemana realista, vehículos suaves sin rebotes, tráfico tranquilo y paneles electrónicos DFI en paradas",
+            [DS_LANG_FR] = "v0.6.3 — Ville allemande réaliste, véhicules fluides sans rebonds, trafic apaisé et panneaux DFI électroniques aux arrêts",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Realistic German City Overhaul: calibrated RASt 06 road widths with smooth rounded bend/intersection caps and 4-lane double centerlines, dedicated concrete sidewalk pavers (Gehwegplatten) & granite kerbs, interlocking paving stones on living streets, ground-aligned buildings with dark stone plinths (Kellersockel, zero half-buried ground windows), commercial shopfronts, house doors, roof eaves overhangs, oriented LoD2 pitched roofs, and soft daytime sky clouds.\n"
+                "- Eliminated Vehicle Bouncing & Hopping: player suspension, camera, AI cars, NVV buses, and KVG trams now sample multi-segment front/rear axle wheelbases (2.8–10.4 m) with critically damped vertical, pitch, roll, and yaw transitions across curves, junctions, and tile borders.\n"
+                "- Realistic Calm German Town Traffic & Pedestrians (~3.5× Lighter): AI cars reduced from 8/16/24 to 3/5/9 with arterial-weighted spawning (main roads primary/secondary/tertiary, quiet residential side streets, wide >=38 m spacing); pedestrians reduced from 10/18/28 to 3/5/9 and naturally clustered near transit stops, POIs, crosswalks, and urban blocks; public transit capped to 1–2 vehicles per line (<=6 total visible, zero bus parades).\n"
+                "- Timetable-Driven Public Transit (PTSH) & Electronic Haltestelle DFI Departure Boards: buses and trams follow real NVV/KVG schedules (daytime 10–15 min / evening 20–30 min intervals) synchronized with live or in-game time of day offline from .dsmt tiles; every transit stop now features a double-sided emissive NVV/KVG electronic DFI display showing stop name, live clock, line number, destination, and real-time countdown (MIN / SOFORT) synchronized directly with approaching vehicles.",
+            [DS_LANG_DE] =
+                "- Realistisches deutsches Stadtbild: RASt-06-Fahrbahnbreiten mit abgerundeten Kurven-/Kreuzungskappen und doppelter Mittellinie auf 4-spurigen Straßen, Gehwegplatten und Granitbordsteine, Verbundpflaster in Spielstraßen, bodenausgerichtete Fassaden mit Kellersockel (keine halb versunkenen Erdgeschossfenster), Schaufenstern, Haustüren, Dachüberständen, ausgerichteten LoD2-Walmdächern und weichen Tageswolken.\n"
+                "- Kein Hüpfen mehr bei Pkw, Bus & Tram: Spielerfahrwerk, Kamera, KI-Autos, NVV-Busse und KVG-Straßenbahnen tasten mehrsegmentige Radstände (2,8–10,4 m) ab und dämpfen Höhe, Nick-, Wank- und Gierwinkel kritisch über Kurven, Kreuzungen und Kachelgrenzen hinweg.\n"
+                "- Ruhige, realistische Verkehrs- & Fußgängerdichte (~3,5× leichter): KI-Pkw auf 3/5/9 reduziert mit Hauptstraßen-Gewichtung und >=38 m Abstand; Fußgänger auf 3/5/9 reduziert und natürlich an Haltestellen, POIs und Innenstadtblöcken verteilt; ÖPNV strikt auf 1–2 Fahrzeuge je Linie (<=6 sichtbar, keine Buskolonnen).\n"
+                "- Fahrplan-ÖPNV (PTSH) & elektronische DFI-Abfahrtstafeln an Haltestellen: Busse und Bahnen fahren streng nach hinterlegten NVV/KVG-Taktfahrplänen (Tag 10–15 Min., Abend 20–30 Min., 100 % offline) passend zur Tageszeit; jede Haltestelle besitzt eine leuchtende beidseitige DFI-Anzeige mit Haltestellenname, Uhrzeit, Linie, Ziel und Live-Countdown (MIN / SOFORT), synchron zum ankommenden Fahrzeug.",
+            [DS_LANG_RU] =
+                "- Полная переработка 3D-города (Баунаталь / Кассель): немецкие ширины дорог по RASt 06, скруглённые стыки поворотов и перекрёстков, двойная сплошная на 4-полосных магистралях, тротуарная плитка (Gehwegplatten) и гранитные бордюры, брусчатка в жилых зонах, здания с каменным цоколем (Kellersockel — никаких «утопленных» окон первого этажа), витринами магазинов, входными дверями, свесами крыш и ориентированными скатными крышами LoD2.\n"
+                "- Исправление «прыгающего» транспорта: автомобиль игрока, камера, ИИ-машины, автобусы NVV и трамваи KVG теперь сглаживают высоту по многосегментной колёсной базе (2,8–10,4 м) с критическим демпфированием высоты, тангажа, крена и поворота — без рывков на стыках и перекрёстках.\n"
+                "- Реалистичная спокойная плотность трафика и пешеходов (в ~3,5 раза ниже): ИИ-трафик снижен до 3/5/9 машин с приоритетом главных дорог и широкой дистанцией (>=38 м); пешеходы снижены до 3/5/9 и группируются у остановок, магазинов и переходов; общественный транспорт ограничен до 1–2 машин на маршрут (<=6 в кадре, без «паровозиков»).\n"
+                "- Общественный транспорт строго по расписанию (PTSH) и электронные табло DFI на остановках: автобусы и трамваи ходят по расписанию NVV/KVG (интервал 10–15 мин днём, 20–30 мин вечером, полностью офлайн из .dsmt) с привязкой ко времени суток; на каждой остановке установлена двусторонняя светящаяся стойка DFI с номером линии, направлением и живым обратным отсчётом (MIN / SOFORT), синхронизированным с реальным приближением автобуса или трамвая.",
+            [DS_LANG_ES] =
+                "- Ciudad alemana realista: anchos RASt 06 con curvas redondeadas y doble línea central, aceras con losetas (Gehwegplatten) y bordillos de granito, adoquines en calles residenciales, edificios con zócalo de piedra (sin ventanas enterradas), escaparates, puertas, aleros y tejados LoD2 orientados.\n"
+                "- Vehículos suaves sin rebotes: suspensión y cámara del jugador, tráfico IA, autobuses NVV y tranvías KVG con muestreo multisegmento de ejes y amortiguación crítica en curvas y bordes de teselas.\n"
+                "- Densidad realista de ciudad alemana (~3,5× menor): 3/5/9 coches IA concentrados en arterias (>=38 m), 3/5/9 peatones cerca de paradas y comercios, y máximo 1–2 vehículos por línea de transporte (<=6 visibles).\n"
+                "- Transporte según horarios (PTSH) y paneles electrónicos DFI en paradas: recorridos sincronizados con la hora del día 100 % offline y paneles LED luminosos en cada parada con línea, destino y cuenta atrás en tiempo real (MIN / SOFORT).",
+            [DS_LANG_FR] =
+                "- Refonte réaliste de la ville allemande : largeurs RASt 06 avec courbes arrondies et double ligne centrale, dalles de trottoir (Gehwegplatten) et bordures en granit, pavés en zone résidentielle, façades à soubassement pierre (zéro fenêtre enterrée), vitrines, portes, débords de toit et toitures LoD2 orientées.\n"
+                "- Suppression des rebonds : suspension du joueur, caméra, trafic IA, bus NVV et trams KVG avec échantillonnage d'essieux multi-segments et amortissement critique aux jonctions et limites de tuiles.\n"
+                "- Densité urbaine apaisée (~3,5× plus légère) : 3/5/9 voitures IA privilégiant les grands axes (>=38 m), 3/5/9 piétons autour des arrêts et commerces, et 1–2 véhicules par ligne (<=6 visibles).\n"
+                "- Transports sur horaires (PTSH) et panneaux électroniques DFI aux arrêts : horaires NVV/KVG synchronisés à l'heure du jour 100 % hors ligne et bornes LED lumineuses affichant ligne, destination et compte à rebours synchronisé (MIN / SOFORT).",
+        },
+    },
+    {
         .version = "0.6.2",
         .date = "2026-12",
         .title = {

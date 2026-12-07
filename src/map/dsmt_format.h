@@ -28,6 +28,7 @@ typedef enum : uint16_t {
     DSMT_FLAG_HAS_PTST = 1U << 1,
     DSMT_FLAG_CONFORMED_DEM = 1U << 2, /* Road-corridor conformed DEMH + globally smoothed road Y */
     DSMT_FLAG_HVBG_TERRAIN = 1U << 3,  /* v0.6.2+ HVBG DGM1 terrain with +0.08m ground road binding */
+    DSMT_FLAG_HAS_PTSH = 1U << 4,      /* v0.6.3+ GTFS/NVV timetable & stop DFI departure chunk */
 } ds_dsmt_header_flags_t;
 
 typedef enum : uint8_t {
@@ -262,6 +263,32 @@ typedef struct {
     uint8_t flags;        /* bit 0: has passenger shelter */
 } ds_dsmt_pt_stop_t;
 
+/* v0.6.3 Optional Public Transit Schedule (PTSH) chunk:
+ * Parallel 1:1 schedule metadata for each tile->pt_routes[i] plus per-stop scheduled departures
+ * powering schedule-driven bus/tram motion and electronic DFI stop departure displays.
+ */
+typedef struct {
+    uint32_t route_uid;       /* Stable global route-direction hash (kind|ref|dest|dir) */
+    uint16_t first_dep_s;     /* Scheduled phase offset in [0 .. headway_s) from midnight */
+    uint16_t night_headway_s; /* Evening/night interval (20:00..06:00), e.g. 1800s */
+    uint16_t start_time_s;    /* Scheduled travel time (s) from route origin to pt_route start */
+    uint16_t end_time_s;      /* Scheduled travel time (s) from route origin to pt_route end */
+    uint16_t total_time_s;    /* Total end-to-end trip duration (s) along full route */
+    uint16_t reserved;
+} ds_dsmt_pt_sched_t;
+
+typedef struct {
+    uint32_t stop_idx;        /* Index into tile->pt_stops[] */
+    uint32_t route_uid;       /* Matches ds_dsmt_pt_sched_t.route_uid */
+    uint32_t ref_off;         /* Route number string offset ("5", "51", "61") */
+    uint32_t dest_off;        /* Destination headsign string offset ("Baunatal", "Großenritte") */
+    uint16_t headway_s;       /* Daytime scheduled interval (s), e.g. 900 (15 min) */
+    uint16_t night_headway_s; /* Evening/night scheduled interval (s), e.g. 1800 (30 min) */
+    uint16_t arrival_phase_s; /* Scheduled arrival time-of-day modulo headway_s (s) */
+    ds_pt_kind_t kind;        /* Bus or Tram */
+    uint8_t flags;            /* Reserved / direction flags */
+} ds_dsmt_pt_stop_dep_t;
+
 typedef struct {
     float x;
     float y;
@@ -317,6 +344,12 @@ typedef struct {
     uint32_t pt_pt_count;
     ds_dsmt_pt_stop_t *pt_stops;
     uint32_t pt_stop_count;
+
+    /* Optional v0.6.3 Public Transit Schedule (PTSH) timetable & DFI stop departure tables. */
+    ds_dsmt_pt_sched_t *pt_scheds;
+    uint32_t pt_sched_count;
+    ds_dsmt_pt_stop_dep_t *pt_stop_deps;
+    uint32_t pt_stop_dep_count;
 } ds_tile_data_t;
 
 uint32_t ds_crc32(const uint8_t *data, size_t len);

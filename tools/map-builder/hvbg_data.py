@@ -103,7 +103,7 @@ HVBG_LOD2_OAF_URL = "https://www.geoportal.hessen.de/spatial-objects/831/collect
 HVBG_DOP20_LIKA_WMS_URL = "https://www.gds-srv.hessen.de/cgi-bin/lika-services/ogc-free-images.ows"
 HVBG_DOP20_INSPIRE_WMS_URL = "https://inspire-hessen.de/raster/wms/dop20/ows"
 
-USER_AGENT = "DriveSim2-MapBuilder/0.6.2 (https://c.drivesim.org; AGPL-3.0)"
+USER_AGENT = "DriveSim2-MapBuilder/0.6.3 (https://c.drivesim.org; AGPL-3.0)"
 
 # Hesse bounding box (WGS84)
 HESSE_MIN_LAT = 49.30

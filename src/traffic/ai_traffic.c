@@ -65,7 +65,83 @@ static const ds_world_tile_ref_t *find_tile_ref(
     return nullptr;
 }
 
-/* Evaluates world position, heading, and elevation grade along road segment. */
+/* Walks along a road polyline by signed distance delta_m (across adjacent segments!)
+ * and evaluates road surface elevation at the shifted axle position so pitch never spikes
+ * at short curve vertices.
+ */
+static float sample_road_axle_y(
+    const ds_world_tile_ref_t *tref,
+    const ds_dsmt_road_t *r,
+    uint32_t seg_idx,
+    float seg_t,
+    int8_t dir,
+    float delta_m,
+    float lane_off,
+    float *out_travel_m
+) {
+    float sx = tref->scale.x > 0.01f ? tref->scale.x : 1.0f;
+    float sz = tref->scale.z > 0.01f ? tref->scale.z : 1.0f;
+
+    uint32_t cur_seg = seg_idx;
+    float cur_t = ds_clampf(seg_t, 0.0f, 1.0f);
+    float rem = fabsf(delta_m);
+    int8_t walk_dir = (delta_m >= 0.0f) ? dir : (int8_t)(-dir);
+    float walked = 0.0f;
+
+    for (int iter = 0; iter < 6 && rem > 1e-3f; ++iter) {
+        ds_dsmt_pt3_t p0 = tref->tile->road_pts[r->first_pt + cur_seg];
+        ds_dsmt_pt3_t p1 = tref->tile->road_pts[r->first_pt + cur_seg + 1U];
+        float len = hypotf((p1.x - p0.x) * sx, (p1.z - p0.z) * sz);
+        if (len < 0.05f) break;
+
+        /* Convert cur_t (in travel dir) into raw polyline parameter u in [0, 1] */
+        float u = (dir > 0) ? cur_t : (1.0f - cur_t);
+        float avail = (walk_dir > 0) ? ((1.0f - u) * len) : (u * len);
+        if (rem <= avail || avail < 1e-3f) {
+            float step = fminf(rem, avail);
+            float du = step / len;
+            u = ds_clampf(u + (walk_dir > 0 ? du : -du), 0.0f, 1.0f);
+            cur_t = (dir > 0) ? u : (1.0f - u);
+            walked += step;
+            rem -= step;
+            break;
+        }
+        walked += avail;
+        rem -= avail;
+        if (walk_dir > 0) {
+            if (cur_seg + 2U < r->pt_count) {
+                cur_seg++;
+                cur_t = (dir > 0) ? 0.0f : 1.0f;
+            } else {
+                cur_t = (dir > 0) ? 1.0f : 0.0f;
+                break;
+            }
+        } else {
+            if (cur_seg > 0U) {
+                cur_seg--;
+                cur_t = (dir > 0) ? 1.0f : 0.0f;
+            } else {
+                cur_t = (dir > 0) ? 0.0f : 1.0f;
+                break;
+            }
+        }
+    }
+
+    ds_dsmt_pt3_t p0 = tref->tile->road_pts[r->first_pt + cur_seg];
+    ds_dsmt_pt3_t p1 = tref->tile->road_pts[r->first_pt + cur_seg + 1U];
+    float dx = (dir > 0) ? ((p1.x - p0.x) * sx) : ((p0.x - p1.x) * sx);
+    float dz = (dir > 0) ? ((p1.z - p0.z) * sz) : ((p0.z - p1.z) * sz);
+    float len = hypotf(dx, dz);
+    float rx = (len > 0.05f) ? (-dz / len) : 1.0f;
+    float rz = (len > 0.05f) ? (dx / len) : 0.0f;
+    float u = (dir > 0) ? ds_clampf(cur_t, 0.0f, 1.0f) : (1.0f - ds_clampf(cur_t, 0.0f, 1.0f));
+    float lx = p0.x + (p1.x - p0.x) * u + (rx * lane_off) / sx;
+    float lz = p0.z + (p1.z - p0.z) * u + (rz * lane_off) / sz;
+    if (out_travel_m) *out_travel_m = walked;
+    return ds_road_surface_eval(tref->tile, r, p0, p1, u, lx, lz) + tref->offset.y;
+}
+
+/* Evaluates world position, heading, smooth multi-segment wheelbase pitch, and lateral cross-slope roll. */
 static bool eval_ai_pose(
     const ds_world_tile_ref_t *tref,
     uint32_t road_idx,
@@ -76,19 +152,23 @@ static bool eval_ai_pose(
     ds_vec3_t *out_pos,
     float *out_yaw,
     float *out_pitch,
+    float *out_roll,
     float *out_seg_len
 ) {
     if (tref == nullptr || tref->tile == nullptr || road_idx >= tref->tile->road_count) return false;
     const ds_dsmt_road_t *r = &tref->tile->roads[road_idx];
     if (r->pt_count < 2U || seg_idx + 1U >= r->pt_count) return false;
 
+    float sx = tref->scale.x > 0.01f ? tref->scale.x : 1.0f;
+    float sz = tref->scale.z > 0.01f ? tref->scale.z : 1.0f;
+
     ds_dsmt_pt3_t p0 = tref->tile->road_pts[r->first_pt + seg_idx];
     ds_dsmt_pt3_t p1 = tref->tile->road_pts[r->first_pt + seg_idx + 1U];
 
-    float ax = p0.x * tref->scale.x + tref->offset.x;
-    float az = p0.z * tref->scale.z + tref->offset.z;
-    float bx = p1.x * tref->scale.x + tref->offset.x;
-    float bz = p1.z * tref->scale.z + tref->offset.z;
+    float ax = p0.x * sx + tref->offset.x;
+    float az = p0.z * sz + tref->offset.z;
+    float bx = p1.x * sx + tref->offset.x;
+    float bz = p1.z * sz + tref->offset.z;
 
     float dx = (dir > 0) ? (bx - ax) : (ax - bx);
     float dz = (dir > 0) ? (bz - az) : (az - bz);
@@ -114,26 +194,31 @@ static bool eval_ai_pose(
     float wx = cx + rx * lane_off;
     float wz = cz + rz * lane_off;
 
-    float lx = (wx - tref->offset.x) / (tref->scale.x > 0.01f ? tref->scale.x : 1.0f);
-    float lz = (wz - tref->offset.z) / (tref->scale.z > 0.01f ? tref->scale.z : 1.0f);
+    float lx = (wx - tref->offset.x) / sx;
+    float lz = (wz - tref->offset.z) / sz;
     float wy_c = ds_road_surface_eval(tref->tile, r, p0, p1, u, lx, lz) + tref->offset.y;
 
-    float du = fminf(0.45f, 1.35f / fmaxf(len, 0.5f));
-    float u_front = ds_clampf(u + ((dir > 0) ? du : -du), 0.0f, 1.0f);
-    float u_rear = ds_clampf(u - ((dir > 0) ? du : -du), 0.0f, 1.0f);
-    float fx_l = p0.x + (p1.x - p0.x) * u_front + rx * lane_off;
-    float fz_l = p0.z + (p1.z - p0.z) * u_front + rz * lane_off;
-    float rx_l = p0.x + (p1.x - p0.x) * u_rear + rx * lane_off;
-    float rz_l = p0.z + (p1.z - p0.z) * u_rear + rz * lane_off;
-    float wy_f = ds_road_surface_eval(tref->tile, r, p0, p1, u_front, fx_l, fz_l) + tref->offset.y;
-    float wy_r = ds_road_surface_eval(tref->tile, r, p0, p1, u_rear, rx_l, rz_l) + tref->offset.y;
-    float step_d = fabsf(u_front - u_rear) * len;
-    float pitch = (step_d > 0.1f) ? atanf(ds_clampf((wy_f - wy_r) / step_d, -0.26f, 0.26f)) : 0.0f;
-    float wy = fmaxf(wy_c, 0.5f * (wy_f + wy_r)) + DS_TIRE_SURFACE_BIAS_M;
+    /* Multi-segment front/rear axle sampling across ~2.8 m wheelbase eliminates vertex pitch jitter. */
+    float dist_f = 0.0f;
+    float dist_r = 0.0f;
+    float wy_f = sample_road_axle_y(tref, r, seg_idx, seg_t, dir, 1.40f, lane_off, &dist_f);
+    float wy_r = sample_road_axle_y(tref, r, seg_idx, seg_t, dir, -1.40f, lane_off, &dist_r);
+    float span = dist_f + dist_r;
+    float pitch = (span > 0.40f) ? atanf(ds_clampf((wy_f - wy_r) / span, -0.22f, 0.22f)) : 0.0f;
+
+    /* Subtle cross-slope roll across 1.6 m track width */
+    float wy_l = ds_road_surface_eval(tref->tile, r, p0, p1, u, lx - (rx * 0.80f) / sx, lz - (rz * 0.80f) / sz) + tref->offset.y;
+    float wy_rt = ds_road_surface_eval(tref->tile, r, p0, p1, u, lx + (rx * 0.80f) / sx, lz + (rz * 0.80f) / sz) + tref->offset.y;
+    float roll = atanf(ds_clampf((wy_rt - wy_l) / 1.60f, -0.14f, 0.14f));
+
+    /* Smooth wheel-averaged chassis contact height (never bounces on sharp crests) */
+    float wy = 0.5f * (wy_c + 0.5f * (wy_f + wy_r)) + DS_TIRE_SURFACE_BIAS_M;
+    if (wy < wy_c + DS_TIRE_SURFACE_BIAS_M - 0.025f) wy = wy_c + DS_TIRE_SURFACE_BIAS_M - 0.025f;
 
     if (out_pos) *out_pos = (ds_vec3_t){wx, wy, wz};
     if (out_yaw) *out_yaw = atan2f(-ux, -uz);
     if (out_pitch) *out_pitch = pitch;
+    if (out_roll) *out_roll = roll;
     if (out_seg_len) *out_seg_len = len;
     return true;
 }
@@ -168,6 +253,7 @@ static bool pick_next_road(
         int8_t dir;
         float dot;
         float cross;
+        float score;
     } cand_t;
 
     cand_t cands[16];
@@ -179,10 +265,10 @@ static bool pick_next_road(
         if (tile == nullptr) continue;
 
         /* Coarse tile bounds check */
-        float min_x = tref->offset.x + tile->header.min_x * tref->scale.x - 12.0f;
-        float max_x = tref->offset.x + tile->header.max_x * tref->scale.x + 12.0f;
-        float min_z = tref->offset.z + tile->header.min_z * tref->scale.z - 12.0f;
-        float max_z = tref->offset.z + tile->header.max_z * tref->scale.z + 12.0f;
+        float min_x = tref->offset.x + tile->header.min_x * tref->scale.x - 10.0f;
+        float max_x = tref->offset.x + tile->header.max_x * tref->scale.x + 10.0f;
+        float min_z = tref->offset.z + tile->header.min_z * tref->scale.z - 10.0f;
+        float max_z = tref->offset.z + tile->header.max_z * tref->scale.z + 10.0f;
         if (end_pt.x < min_x || end_pt.x > max_x || end_pt.z < min_z || end_pt.z > max_z) continue;
 
         for (uint32_t ri = 0; ri < tile->road_count; ++ri) {
@@ -190,11 +276,16 @@ static bool pick_next_road(
             if (!road_is_ai_drivable(r)) continue;
             if (tref->tile_x == car->tile_x && tref->tile_y == car->tile_y && ri == car->road_idx) continue;
 
+            float cls_bonus = (r->road_class <= DS_ROAD_SECONDARY) ? 0.65f
+                            : (r->road_class == DS_ROAD_TERTIARY ? 0.35f : 0.0f);
+
             ds_dsmt_pt3_t p_first = tile->road_pts[r->first_pt];
             ds_dsmt_pt3_t p_second = tile->road_pts[r->first_pt + 1U];
             float fx0 = p_first.x * tref->scale.x + tref->offset.x;
             float fz0 = p_first.z * tref->scale.z + tref->offset.z;
-            if (hypotf(fx0 - end_pt.x, fz0 - end_pt.z) < 7.5f) {
+            float fy0 = p_first.y + tref->offset.y;
+            float d0 = hypotf(fx0 - end_pt.x, fz0 - end_pt.z);
+            if (d0 < 3.6f && fabsf(fy0 - end_pt.y) < 1.25f) {
                 float dx = (p_second.x * tref->scale.x + tref->offset.x) - fx0;
                 float dz = (p_second.z * tref->scale.z + tref->offset.z) - fz0;
                 float l = hypotf(dx, dz);
@@ -202,8 +293,9 @@ static bool pick_next_road(
                     float ux = dx / l, uz = dz / l;
                     float dot = cur_ux * ux + cur_uz * uz;
                     float cross = cur_ux * uz - cur_uz * ux;
-                    if (dot > -0.60f && count < DS_ARRAY_LEN(cands)) {
-                        cands[count++] = (cand_t){tref->tile_x, tref->tile_y, ri, 0U, 1, dot, cross};
+                    if (dot > -0.55f && count < DS_ARRAY_LEN(cands)) {
+                        float sc = dot * 2.0f + cls_bonus - d0 * 0.45f;
+                        cands[count++] = (cand_t){tref->tile_x, tref->tile_y, ri, 0U, 1, dot, cross, sc};
                     }
                 }
             }
@@ -213,7 +305,9 @@ static bool pick_next_road(
                 ds_dsmt_pt3_t p_prev = tile->road_pts[r->first_pt + r->pt_count - 2U];
                 float lx0 = p_last.x * tref->scale.x + tref->offset.x;
                 float lz0 = p_last.z * tref->scale.z + tref->offset.z;
-                if (hypotf(lx0 - end_pt.x, lz0 - end_pt.z) < 7.5f) {
+                float ly0 = p_last.y + tref->offset.y;
+                float d1 = hypotf(lx0 - end_pt.x, lz0 - end_pt.z);
+                if (d1 < 3.6f && fabsf(ly0 - end_pt.y) < 1.25f) {
                     float dx = (p_prev.x * tref->scale.x + tref->offset.x) - lx0;
                     float dz = (p_prev.z * tref->scale.z + tref->offset.z) - lz0;
                     float l = hypotf(dx, dz);
@@ -221,8 +315,9 @@ static bool pick_next_road(
                         float ux = dx / l, uz = dz / l;
                         float dot = cur_ux * ux + cur_uz * uz;
                         float cross = cur_ux * uz - cur_uz * ux;
-                        if (dot > -0.60f && count < DS_ARRAY_LEN(cands)) {
-                            cands[count++] = (cand_t){tref->tile_x, tref->tile_y, ri, r->pt_count - 2U, -1, dot, cross};
+                        if (dot > -0.55f && count < DS_ARRAY_LEN(cands)) {
+                            float sc = dot * 2.0f + cls_bonus - d1 * 0.45f;
+                            cands[count++] = (cand_t){tref->tile_x, tref->tile_y, ri, r->pt_count - 2U, -1, dot, cross, sc};
                         }
                     }
                 }
@@ -232,11 +327,11 @@ static bool pick_next_road(
 
     if (count == 0U) return false;
 
-    /* Prefer continuing straight 65% of the time, otherwise random turn. */
+    /* Strongly prefer continuing straight along arterials (75%), otherwise natural turn. */
     size_t best = 0U;
-    if (rng_f01(&tr->rng_state) < 0.65f) {
+    if (rng_f01(&tr->rng_state) < 0.75f) {
         for (size_t i = 1; i < count; ++i) {
-            if (cands[i].dot > cands[best].dot) best = i;
+            if (cands[i].score > cands[best].score) best = i;
         }
     } else {
         best = rng_next(&tr->rng_state) % count;
@@ -254,17 +349,33 @@ static bool pick_next_road(
     return true;
 }
 
+static uint32_t count_active_residential_cars(const ds_ai_traffic_t *tr, const ds_world_view_t *world) {
+    uint32_t n = 0U;
+    for (int i = 0; i < DS_AI_MAX_VEHICLES; ++i) {
+        if (!tr->cars[i].active) continue;
+        const ds_world_tile_ref_t *tref = find_tile_ref(world, tr->cars[i].tile_x, tr->cars[i].tile_y);
+        if (tref == nullptr || tref->tile == nullptr || tr->cars[i].road_idx >= tref->tile->road_count) continue;
+        ds_road_class_t rc = tref->tile->roads[tr->cars[i].road_idx].road_class;
+        if (rc >= DS_ROAD_RESIDENTIAL) n++;
+    }
+    return n;
+}
+
 static bool try_spawn_ai_car(
     ds_ai_traffic_t *tr,
     const ds_world_view_t *world,
     const ds_country_profile_t *country,
     const ds_vehicle_state_t *player,
+    uint8_t density,
     int slot_idx
 ) {
     if (world == nullptr || world->tile_count == 0U || player == nullptr) return false;
     float drive_sign = (country && country->drive_side == DS_DRIVE_LEFT) ? -1.0f : 1.0f;
+    float min_spacing = (density >= 3U) ? 26.0f : 38.0f;
+    uint32_t res_cap = (density >= 3U) ? 2U : 1U;
+    uint32_t cur_res = count_active_residential_cars(tr, world);
 
-    for (int attempt = 0; attempt < 28; ++attempt) {
+    for (int attempt = 0; attempt < 36; ++attempt) {
         const ds_world_tile_ref_t *tref = &world->tiles[rng_next(&tr->rng_state) % world->tile_count];
         const ds_tile_data_t *tile = tref->tile;
         if (tile == nullptr || tile->road_count == 0U) continue;
@@ -273,23 +384,35 @@ static bool try_spawn_ai_car(
         const ds_dsmt_road_t *r = &tile->roads[ri];
         if (!road_is_ai_drivable(r)) continue;
 
+        /* Realistic calm German town road-class distribution:
+         * main arterials (motorway/trunk/primary/secondary) carry most traffic;
+         * residential side streets stay quiet (max 1 car on Normal/Low).
+         */
+        if (r->road_class >= DS_ROAD_RESIDENTIAL) {
+            if (cur_res >= res_cap) continue;
+            if (rng_f01(&tr->rng_state) > 0.14f) continue;
+        } else if (r->road_class == DS_ROAD_TERTIARY) {
+            if (rng_f01(&tr->rng_state) > 0.65f) continue;
+        }
+
         uint32_t seg = rng_next(&tr->rng_state) % (r->pt_count - 1U);
         int8_t dir = ((r->flags & DS_ROAD_FLAG_ONEWAY) == 0U && (rng_next(&tr->rng_state) & 1U)) ? -1 : 1;
         float t = 0.15f + rng_f01(&tr->rng_state) * 0.70f;
 
         ds_vec3_t pos = {};
-        float yaw = 0.0f, pitch = 0.0f, slen = 0.0f;
-        if (!eval_ai_pose(tref, ri, seg, t, dir, drive_sign, &pos, &yaw, &pitch, &slen)) continue;
+        float yaw = 0.0f, pitch = 0.0f, roll = 0.0f, slen = 0.0f;
+        if (!eval_ai_pose(tref, ri, seg, t, dir, drive_sign, &pos, &yaw, &pitch, &roll, &slen)) continue;
         if (slen < 4.0f) continue;
 
         float dist_p = hypotf(pos.x - player->pos.x, pos.z - player->pos.z);
-        if (dist_p < 32.0f || dist_p > 220.0f) continue;
+        float min_dp = (attempt < 20) ? 38.0f : 28.0f;
+        if (dist_p < min_dp || dist_p > 235.0f) continue;
 
-        /* Ensure no overlap with any other active AI car. */
+        /* Maintain calm realistic spacing between vehicles */
         bool overlap = false;
         for (int j = 0; j < DS_AI_MAX_VEHICLES; ++j) {
             if (!tr->cars[j].active) continue;
-            if (hypotf(pos.x - tr->cars[j].pos.x, pos.z - tr->cars[j].pos.z) < 14.0f) {
+            if (hypotf(pos.x - tr->cars[j].pos.x, pos.z - tr->cars[j].pos.z) < min_spacing) {
                 overlap = true;
                 break;
             }
@@ -317,6 +440,7 @@ static bool try_spawn_ai_car(
         c->pos = pos;
         c->yaw_rad = yaw;
         c->pitch_rad = pitch;
+        c->roll_rad = roll;
         c->target_speed_mps = road_target_speed_mps(r, country);
         c->speed_mps = c->target_speed_mps * 0.65f;
         switch (c->style) {
@@ -361,10 +485,11 @@ void ds_ai_traffic_step(
     if (tr == nullptr || world == nullptr || player == nullptr) return;
     dt = ds_clampf(dt, 0.0f, 0.05f);
 
+    /* Calm German mid-size town traffic density (v0.6.3: ~3.5x lighter than arcade crowds). */
     uint32_t max_cars = 0U;
-    if (density == 1U) max_cars = 8U;
-    else if (density == 2U) max_cars = 16U;
-    else if (density >= 3U) max_cars = DS_AI_MAX_VEHICLES;
+    if (density == 1U) max_cars = 3U;
+    else if (density == 2U) max_cars = 5U;
+    else if (density >= 3U) max_cars = 9U;
 
     if (max_cars == 0U || world->tile_count == 0U) {
         for (int i = 0; i < DS_AI_MAX_VEHICLES; ++i) tr->cars[i].active = false;
@@ -385,14 +510,14 @@ void ds_ai_traffic_step(
         }
     }
 
-    /* Spawn new AI cars smoothly around player */
+    /* Spawn new AI cars calmly around player */
     tr->spawn_accum += dt;
-    if (active < max_cars && tr->spawn_accum >= 0.12f) {
+    if (active < max_cars && tr->spawn_accum >= 0.28f) {
         tr->spawn_accum = 0.0f;
-        int batch = (active < max_cars / 2U) ? 4 : 1;
+        int batch = (active == 0U) ? 2 : 1;
         for (int i = 0; i < DS_AI_MAX_VEHICLES && batch > 0 && active < max_cars; ++i) {
             if (!tr->cars[i].active) {
-                if (try_spawn_ai_car(tr, world, country, player, i)) {
+                if (try_spawn_ai_car(tr, world, country, player, density, i)) {
                     active++;
                 }
                 batch--;
@@ -578,8 +703,9 @@ void ds_ai_traffic_step(
         ds_vec3_t target_pos = car->pos;
         float target_yaw = car->yaw_rad;
         float target_pitch = car->pitch_rad;
+        float target_roll = car->roll_rad;
         float seg_len = 1.0f;
-        if (!eval_ai_pose(tref, car->road_idx, car->seg_idx, car->seg_t, car->dir, drive_sign, &target_pos, &target_yaw, &target_pitch, &seg_len)) {
+        if (!eval_ai_pose(tref, car->road_idx, car->seg_idx, car->seg_t, car->dir, drive_sign, &target_pos, &target_yaw, &target_pitch, &target_roll, &seg_len)) {
             car->active = false;
             continue;
         }
@@ -636,23 +762,40 @@ void ds_ai_traffic_step(
         }
         if (!car->active) continue;
 
-        if (!eval_ai_pose(tref, car->road_idx, car->seg_idx, car->seg_t, car->dir, drive_sign, &target_pos, &target_yaw, &target_pitch, &seg_len)) {
+        if (!eval_ai_pose(tref, car->road_idx, car->seg_idx, car->seg_t, car->dir, drive_sign, &target_pos, &target_yaw, &target_pitch, &target_roll, &seg_len)) {
             car->active = false;
             continue;
         }
 
-        /* Smooth visual pose transition across curved intersections */
-        float blend = ds_clampf(dt * 9.0f, 0.0f, 1.0f);
-        if (hypotf(target_pos.x - car->pos.x, target_pos.z - car->pos.z) > 12.0f) {
+        /* Critically damped exponential pose transition eliminates vertical hopping and corner snapping. */
+        float xz_alpha = 1.0f - expf(-dt * 10.5f);
+        float y_alpha = 1.0f - expf(-dt * 9.0f);
+        float yaw_alpha = 1.0f - expf(-dt * 7.5f);
+        float pitch_alpha = 1.0f - expf(-dt * 6.0f);
+        float roll_alpha = 1.0f - expf(-dt * 5.5f);
+
+        if (hypotf(target_pos.x - car->pos.x, target_pos.z - car->pos.z) > 10.0f) {
             car->pos = target_pos;
             car->yaw_rad = target_yaw;
+            car->pitch_rad = target_pitch;
+            car->roll_rad = target_roll;
         } else {
-            car->pos = ds_vec3_lerp(car->pos, target_pos, blend);
+            car->pos.x += (target_pos.x - car->pos.x) * xz_alpha;
+            car->pos.z += (target_pos.z - car->pos.z) * xz_alpha;
+            float dy = target_pos.y - car->pos.y;
+            if (fabsf(dy) > 2.5f) {
+                car->pos.y = target_pos.y;
+            } else {
+                float step_y = dy * y_alpha;
+                step_y = ds_clampf(step_y, -0.075f, 0.075f);
+                car->pos.y += step_y;
+            }
             float yd = angle_diff(target_yaw, car->yaw_rad);
-            car->yaw_rad += yd * ds_clampf(dt * 7.5f, 0.0f, 1.0f);
+            car->yaw_rad += yd * yaw_alpha;
             car->steer_rad = ds_clampf(yd * 1.4f, -0.45f, 0.45f);
+            car->pitch_rad += (target_pitch - car->pitch_rad) * pitch_alpha;
+            car->roll_rad += (target_roll - car->roll_rad) * roll_alpha;
         }
-        car->pitch_rad += (target_pitch - car->pitch_rad) * ds_clampf(dt * 7.0f, 0.0f, 1.0f);
 
         /* Record nearest AI vehicle directly ahead of the player (for StVO § 4 Abstand check) */
         float pdx = car->pos.x - player->pos.x;

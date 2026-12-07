@@ -393,8 +393,239 @@ static void test_real_route_transit_and_offline_fallback(void) {
     DS_CHECK(fallback_has_led);
 }
 
+static void test_v063_ptsh_timetable_and_dfi(void) {
+    char str_pool[512];
+    uint32_t str_len = 1U;
+    str_pool[0] = '\0';
+
+    uint32_t off_road = add_str_to_pool(str_pool, &str_len, "Marktplatz");
+    uint32_t off_r5 = add_str_to_pool(str_pool, &str_len, "5");
+    uint32_t off_d5 = add_str_to_pool(str_pool, &str_len, "Baunatal");
+    uint32_t off_r61 = add_str_to_pool(str_pool, &str_len, "61");
+    uint32_t off_d61 = add_str_to_pool(str_pool, &str_len, "Großenritte");
+    uint32_t off_stop = add_str_to_pool(str_pool, &str_len, "Baunatal Stadtmitte");
+
+    ds_dsmt_pt3_t road_pts[3] = {
+        {-12.0f, 0.0f, -130.0f},
+        {-12.0f, 1.5f, 0.0f},
+        {-12.0f, 3.0f, 130.0f},
+    };
+    ds_dsmt_road_t road = {
+        .osm_id = 3001ULL,
+        .name_off = off_road,
+        .first_pt = 0U,
+        .pt_count = 3U,
+        .road_class = DS_ROAD_SECONDARY,
+        .surface = DS_SURF_ASPHALT,
+        .lanes_fwd = 1U,
+        .lanes_bwd = 1U,
+        .speed_limit_kmh = 50U,
+        .width_m = 7.2f,
+    };
+
+    ds_dsmt_pt3_t pt_pts[6] = {
+        {18.0f, 0.0f, -130.0f},
+        {18.0f, 1.2f, 0.0f},
+        {18.0f, 2.4f, 130.0f},
+        {-12.0f, 0.0f, -130.0f},
+        {-12.0f, 1.5f, 0.0f},
+        {-12.0f, 3.0f, 130.0f},
+    };
+    ds_dsmt_pt_route_t pt_routes[2] = {
+        {
+            .ref_off = off_r5, .dest_off = off_d5,
+            .first_pt = 0U, .pt_count = 3U, .headway_s = 600U,
+            .kind = DS_PT_TRAM, .flags = DS_PT_FLAG_DEDICATED_TRACK | DS_PT_FLAG_ONEWAY,
+            .color_rgb = 0xE6B012U,
+        },
+        {
+            .ref_off = off_r61, .dest_off = off_d61,
+            .first_pt = 3U, .pt_count = 3U, .headway_s = 900U,
+            .kind = DS_PT_BUS, .flags = DS_PT_FLAG_ONEWAY,
+            .color_rgb = 0x0A7EC2U,
+        },
+    };
+    ds_dsmt_pt_stop_t pt_stops[1] = {
+        {
+            .x = -10.2f, .y = 2.0f, .z = 45.0f, .yaw_rad = 0.0f,
+            .name_off = off_stop, .kind = DS_PT_BUS, .flags = 1U,
+        },
+    };
+    ds_dsmt_pt_sched_t pt_scheds[2] = {
+        {
+            .route_uid = 0x11110005U,
+            .first_dep_s = 0U,
+            .night_headway_s = 1200U,
+            .start_time_s = 60U,
+            .end_time_s = 120U,
+            .total_time_s = 600U,
+        },
+        {
+            .route_uid = 0x22220061U,
+            .first_dep_s = 300U,
+            .night_headway_s = 1800U,
+            .start_time_s = 20U,
+            .end_time_s = 90U,
+            .total_time_s = 900U,
+        },
+    };
+    ds_dsmt_pt_stop_dep_t pt_deps[1] = {
+        {
+            .stop_idx = 0U,
+            .route_uid = 0x22220061U,
+            .ref_off = off_r61,
+            .dest_off = off_d61,
+            .headway_s = 900U,
+            .night_headway_s = 1800U,
+            .arrival_phase_s = 365U,
+            .kind = DS_PT_BUS,
+            .flags = 0U,
+        },
+    };
+
+    ds_tile_data_t src = {};
+    src.header.version = DSMT_FORMAT_VERSION;
+    src.header.flags = DSMT_FLAG_HVBG_TERRAIN;
+    src.header.zoom = 15U;
+    memcpy(src.header.country_iso, "DE", 3U);
+    src.header.tile_x = 17242U;
+    src.header.tile_y = 10870U;
+    src.header.origin_lat = 51.2558;
+    src.header.origin_lon = 9.4135;
+    src.header.min_x = -200.0f;
+    src.header.max_x = 200.0f;
+    src.header.min_z = -200.0f;
+    src.header.max_z = 200.0f;
+    src.strings = str_pool;
+    src.strings_len = str_len;
+    src.roads = &road;
+    src.road_count = 1U;
+    src.road_pts = road_pts;
+    src.road_pt_count = 3U;
+    src.pt_routes = pt_routes;
+    src.pt_route_count = 2U;
+    src.pt_pts = pt_pts;
+    src.pt_pt_count = 6U;
+    src.pt_stops = pt_stops;
+    src.pt_stop_count = 1U;
+    src.pt_scheds = pt_scheds;
+    src.pt_sched_count = 2U;
+    src.pt_stop_deps = pt_deps;
+    src.pt_stop_dep_count = 1U;
+
+    /* 1. PTSH binary serialize / parse round-trip */
+    uint8_t *blob = nullptr;
+    size_t blob_len = 0U;
+    DS_CHECK(ds_tile_serialize(&src, &blob, &blob_len) == DS_OK);
+    ds_tile_data_t parsed = {};
+    DS_CHECK(ds_tile_parse(blob, blob_len, &parsed) == DS_OK);
+    DS_CHECK((parsed.header.flags & DSMT_FLAG_HAS_PTSH) != 0U);
+    DS_CHECK(parsed.pt_sched_count == 2U);
+    DS_CHECK(parsed.pt_stop_dep_count == 1U);
+    DS_CHECK(parsed.pt_scheds[0].route_uid == 0x11110005U);
+    DS_CHECK(parsed.pt_scheds[1].night_headway_s == 1800U);
+    DS_CHECK(parsed.pt_stop_deps[0].stop_idx == 0U);
+    DS_CHECK(parsed.pt_stop_deps[0].arrival_phase_s == 365U);
+    DS_CHECK(strcmp(ds_tile_str(&parsed, parsed.pt_stop_deps[0].ref_off), "61") == 0);
+
+    /* 2. Strictly timetable-driven transit spawning & time-of-day resync */
+    ds_world_tile_ref_t tref = {
+        .tile = &parsed,
+        .offset = {0.0f, 0.0f, 0.0f},
+        .scale = {1.0f, 1.0f, 1.0f},
+        .tile_x = parsed.header.tile_x,
+        .tile_y = parsed.header.tile_y,
+    };
+    ds_world_view_t world = {.tiles = &tref, .tile_count = 1U};
+    ds_country_profile_t de = {};
+    ds_country_profile_init_de(&de);
+    ds_vehicle_state_t player = {};
+    ds_vehicle_state_init(&player, (ds_vec3_t){-60.0f, 1.5f, 0.0f}, 0.0f);
+
+    ds_transit_t tr = {};
+    ds_transit_init(&tr, 0xCAFEBABEU);
+    /* 09:01:25 -> Tram 5 trip t=85s in [60..120] spawns; Bus 61 trip t=685s outside [20..90] does NOT! */
+    ds_transit_set_time_of_day(&tr, 9.0 * 3600.0 + 85.0);
+    ds_transit_step(&tr, &world, &de, &player, true, false, 0.0, 0.05f);
+    DS_CHECK(tr.schedule_loaded);
+    DS_CHECK(tr.active_count == 1U);
+    bool tram5_only = false;
+    for (int i = 0; i < DS_MAX_TRANSIT; ++i) {
+        if (tr.vehs[i].active) {
+            DS_CHECK(tr.vehs[i].kind == DS_TRANSIT_TRAM);
+            DS_CHECK(strcmp(tr.vehs[i].line_ref, "5") == 0);
+            tram5_only = true;
+        }
+    }
+    DS_CHECK(tram5_only);
+
+    /* Jump time-of-day to 09:05:45 -> Bus 61 trip t=45s in [20..90] spawns & Tram 5 clears! */
+    ds_transit_set_time_of_day(&tr, 9.0 * 3600.0 + 345.0);
+    ds_transit_step(&tr, &world, &de, &player, true, false, 1.0, 0.05f);
+    DS_CHECK(tr.active_count == 1U);
+    int bidx = -1;
+    for (int i = 0; i < DS_MAX_TRANSIT; ++i) {
+        if (tr.vehs[i].active) {
+            DS_CHECK(tr.vehs[i].kind == DS_TRANSIT_BUS);
+            DS_CHECK(strcmp(tr.vehs[i].line_ref, "61") == 0);
+            bidx = i;
+        }
+    }
+    DS_CHECK(bidx >= 0);
+
+    /* 3. Smooth non-jumping motion check across sloped segments */
+    if (bidx >= 0) {
+        float prev_y = tr.vehs[bidx].pos.y;
+        float prev_pitch = tr.vehs[bidx].pitch_rad;
+        for (int f = 0; f < 25; ++f) {
+            ds_transit_set_time_of_day(&tr, 9.0 * 3600.0 + 345.0 + (double)f * 0.05);
+            ds_transit_step(&tr, &world, &de, &player, true, false, 1.0 + (double)f * 0.05, 0.05f);
+            float dy = fabsf(tr.vehs[bidx].pos.y - prev_y);
+            float dp = fabsf(tr.vehs[bidx].pitch_rad - prev_pitch);
+            DS_CHECK(dy <= 0.065f);
+            DS_CHECK(dp <= 0.06f);
+            prev_y = tr.vehs[bidx].pos.y;
+            prev_pitch = tr.vehs[bidx].pitch_rad;
+        }
+
+        /* 4. Live-synced Haltestelle electronic DFI departure board query */
+        ds_dfi_board_t board = {};
+        ds_transit_query_stop_dfi(&tr, &world, &parsed, 0U, &board);
+        DS_CHECK(strcmp(board.stop_name, "Baunatal Stadtmitte") == 0);
+        DS_CHECK(board.clock_hour == 9U && board.clock_min == 5U);
+        DS_CHECK(board.row_count >= 1U);
+        DS_CHECK(strcmp(board.rows[0].line_ref, "61") == 0);
+        DS_CHECK(strcmp(board.rows[0].destination, "Großenritte") == 0);
+        DS_CHECK(board.rows[0].live_tracked);
+        DS_CHECK(board.rows[0].eta_min <= 2U);
+
+        /* When Bus 61 is physically stopped at the Haltestelle, DFI shows 0 MIN (SOFORT)! */
+        tr.vehs[bidx].pos = (ds_vec3_t){-10.2f, 2.0f, 45.0f};
+        tr.vehs[bidx].at_stop = true;
+        ds_transit_query_stop_dfi(&tr, &world, &parsed, 0U, &board);
+        DS_CHECK(board.row_count >= 1U);
+        DS_CHECK(board.rows[0].eta_min == 0U);
+        DS_CHECK(board.rows[0].live_tracked);
+
+        /* 5. Electronic DFI LED matrix rasterizer produces crisp lit text */
+        uint8_t dfi_rgba[DS_DFI_SLOT_W * DS_DFI_SLOT_H * 4];
+        ds_led_dfi_row_t lrows[2] = {
+            {.line_ref = "61", .destination = "Großenritte", .eta_min = 0U, .is_tram = false, .live_tracked = true},
+            {.line_ref = "5", .destination = "Baunatal", .eta_min = 8U, .is_tram = true, .live_tracked = false},
+        };
+        ds_led_rasterize_dfi("Baunatal Stadtmitte", 9U, 5U, lrows, 2, dfi_rgba, DS_DFI_SLOT_W, DS_DFI_SLOT_H);
+        int lit_dfi = count_lit_led_pixels(dfi_rgba, DS_DFI_SLOT_W, DS_DFI_SLOT_H, 0, DS_DFI_SLOT_W);
+        DS_CHECK(lit_dfi > 600);
+        DS_CHECK(dfi_rgba[0] < 40U && dfi_rgba[3] == 255U);
+    }
+
+    ds_tile_free(&parsed);
+    free(blob);
+}
+
 void test_v060_run(void) {
     test_ptst_binary_roundtrip();
     test_led_matrix_rasterizer();
     test_real_route_transit_and_offline_fallback();
+    test_v063_ptsh_timetable_and_dfi();
 }

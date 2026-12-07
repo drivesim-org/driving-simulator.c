@@ -16,6 +16,7 @@
 #include "render/glb_loader.h"
 #include "render/gl_ctx.h"
 #include "render/hud_render.h"
+#include "render/led_font.h"
 #include "render/shaders.h"
 #include "rules/country_profile.h"
 #include "traffic/ai_traffic.h"
@@ -108,6 +109,10 @@ typedef struct {
     GLuint led_quad_vao;
     GLuint led_quad_vbo;
     char led_cache_key[DS_MAX_TRANSIT][64];
+
+    /* Dynamic C23 emissive NVV/KVG Haltestelle DFI electronic departure board atlas */
+    GLuint dfi_atlas_tex;
+    char dfi_cache_key[DS_DFI_MAX_SLOTS][160];
 
     ds_glb_model_t vehicle_model;
     uint32_t frame_idx;

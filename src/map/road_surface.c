@@ -22,20 +22,19 @@ float ds_road_layer_y(ds_road_class_t rc) {
 
 float ds_road_layer_y_tile(const ds_tile_data_t *tile, ds_road_class_t rc) {
     if (tile != nullptr && (tile->header.flags & DSMT_FLAG_HVBG_TERRAIN) != 0U) {
-        /* Stored road vertex Y is already strictly DEMH_tri + 0.080m; add only tiny class
-         * priority separation (0.000..0.025m) so intersections never Z-fight and asphalt
-         * stays tightly inside [+0.080m .. +0.105m] above bare-earth DGM1 terrain.
+        /* Stored road vertex Y is strictly DEMH_tri + 0.080m; tiny 0..14mm class priority
+         * prevents intersection Z-fighting without creating noticeable vertical steps.
          */
         switch (rc) {
-            case DS_ROAD_MOTORWAY: return 0.025f;
-            case DS_ROAD_TRUNK: return 0.022f;
-            case DS_ROAD_PRIMARY: return 0.020f;
-            case DS_ROAD_SECONDARY: return 0.017f;
-            case DS_ROAD_TERTIARY: return 0.014f;
-            case DS_ROAD_RESIDENTIAL: return 0.011f;
-            case DS_ROAD_UNCLASSIFIED: return 0.009f;
-            case DS_ROAD_LIVING_STREET: return 0.007f;
-            case DS_ROAD_SERVICE: return 0.004f;
+            case DS_ROAD_MOTORWAY: return 0.014f;
+            case DS_ROAD_TRUNK: return 0.013f;
+            case DS_ROAD_PRIMARY: return 0.011f;
+            case DS_ROAD_SECONDARY: return 0.010f;
+            case DS_ROAD_TERTIARY: return 0.008f;
+            case DS_ROAD_RESIDENTIAL: return 0.006f;
+            case DS_ROAD_UNCLASSIFIED: return 0.005f;
+            case DS_ROAD_LIVING_STREET: return 0.004f;
+            case DS_ROAD_SERVICE: return 0.002f;
             default: return 0.000f;
         }
     }
@@ -251,8 +250,8 @@ ds_chassis_sample_t ds_chassis_from_wheels(
     bool center_on_road,
     bool center_on_bridge
 ) {
-    /* Guard against a single wheel stepping off an elevated bridge deck onto canyon/underpass terrain below. */
-    float max_dev = center_on_bridge ? 0.90f : 1.35f;
+    /* Guard against a single wheel stepping off an elevated bridge deck or steep curb/shoulder. */
+    float max_dev = center_on_bridge ? 0.70f : 0.85f;
     if (fabsf(y_fl - y_center) > max_dev) y_fl = y_center;
     if (fabsf(y_fr - y_center) > max_dev) y_fr = y_center;
     if (fabsf(y_rl - y_center) > max_dev) y_rl = y_center;
@@ -266,8 +265,8 @@ ds_chassis_sample_t ds_chassis_from_wheels(
 
     float wb = fmaxf(wheelbase_m, 1.0f);
     float tr = fmaxf(track_m, 0.8f);
-    float slope_fwd = ds_clampf((y_front - y_rear) / wb, -0.32f, 0.32f);
-    float slope_right = ds_clampf((y_right - y_left) / tr, -0.25f, 0.25f);
+    float slope_fwd = ds_clampf((y_front - y_rear) / wb, -0.30f, 0.30f);
+    float slope_right = ds_clampf((y_right - y_left) / tr, -0.22f, 0.22f);
 
     /* Ensure the tilted chassis plane (ground_y, slope_fwd, slope_right) keeps ALL 4 wheel
      * contact bottoms >= their sampled road surface heights across hill crests & concave dips.
@@ -282,7 +281,7 @@ ds_chassis_sample_t ds_chassis_from_wheels(
 
     float base_y = fmaxf(y_avg, y_center);
     if (req_max > base_y) {
-        base_y = fminf(req_max, base_y + 0.08f);
+        base_y = fminf(req_max, base_y + 0.045f);
     }
 
     return (ds_chassis_sample_t){

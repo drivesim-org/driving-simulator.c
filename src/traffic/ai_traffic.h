@@ -52,6 +52,7 @@ typedef struct {
     ds_vec3_t pos;
     float yaw_rad;
     float pitch_rad;
+    float roll_rad;
     float speed_mps;
     float target_speed_mps;
     float wheel_roll_rad;
@@ -90,7 +91,7 @@ void ds_ai_traffic_clear(ds_ai_traffic_t *tr);
 
 /* Steps all AI vehicles along loaded .dsmt road/bridge networks with IDM spacing,
  * synchronized StVO traffic light stopping, zebra crossing yield, and smooth despawn/respawn.
- * density: 0 = Off, 1 = Low (8), 2 = Normal (16), 3 = Heavy (24).
+ * density: 0 = Off, 1 = Low (3), 2 = Normal (5), 3 = Heavy (9).
  */
 void ds_ai_traffic_step(
     ds_ai_traffic_t *tr,

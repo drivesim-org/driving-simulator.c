@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-"""DriveSim 2 v0.6.2 — Official HVBG Open Data (DGM1 + LoD2 + DOP20) + OSM -> .dsmt v1 & routing graph builder.
+"""DriveSim 2 v0.6.3 — Official HVBG Open Data (DGM1 + LoD2 + DOP20) + OSM + NVV/GTFS -> .dsmt v1 & routing graph builder.
 
 Covers Baunatal <-> Kassel & Hesse using official HVBG Open Data (dl-de/zero-2-0):
 - Official HVBG DGM1 1 m bare-earth LiDAR terrain downsampled to ~4 m (193x193) DEMH grids
   with light pre-smoothing BEFORE road generation and 0.000 m tile seams
-- Strict road-to-ground binding: 5-8 m road tessellation, every regular road vertex strictly
-  bound to rendered DEMH triangles + 0.08 m (bare OSM layer=* without bridge=*/tunnel=* ignored)
+- Strict road-to-ground binding & German RASt 06 road widths/surfaces: 5-8 m road tessellation,
+  every regular road vertex strictly bound to rendered DEMH triangles + 0.08 m (bare OSM layer=*
+  without bridge=*/tunnel=* ignored)
 - Real bridges (bridge=* only) with DGM1 embankment-aware decks & smooth 20-30 m approach ramps
 - Official HVBG LoD2 3D cadastral buildings (true eave/ridge heights & pitched roofs) merged with OSM
 - Official HVBG DOP20 20 cm aerial orthophotos compressed to compact WebP terrain textures
-- Emits .dsmt v1 tiles (DEMH, BLDG, ROAD, SIGN, TLGT, XING, VEGT, PROP, POIS, PTST),
+- Real NVV/KVG GTFS/OSM timetable chunk (PTSH) driving schedule-synced buses/trams & stop DFI displays
+- Emits .dsmt v1 tiles (DEMH, BLDG, ROAD, SIGN, TLGT, XING, VEGT, PROP, POIS, PTST, PTSH),
   routing_graph.dsrg, search_index.json & manifest.json
 """
 
@@ -31,6 +33,7 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -71,15 +74,15 @@ ROAD_CLASS = {
 
 # Exact match with ds_road_layer_y_tile() in src/map/road_surface.c for DSMT_FLAG_HVBG_TERRAIN tiles
 ROAD_LAYER_Y = {
-    1: 0.025,
-    2: 0.022,
-    3: 0.020,
-    4: 0.017,
-    5: 0.014,
-    6: 0.011,
-    7: 0.007,
-    8: 0.009,
-    9: 0.004,
+    1: 0.014,
+    2: 0.013,
+    3: 0.011,
+    4: 0.010,
+    5: 0.008,
+    6: 0.006,
+    7: 0.004,
+    8: 0.005,
+    9: 0.002,
     10: 0.000,
 }
 
@@ -145,7 +148,7 @@ POI_FOOD = 6
 POI_GOV = 7
 POI_LANDMARK = 8
 
-# Public Transit (PTST chunk) constants matching src/map/dsmt_format.h
+# Public Transit (PTST/PTSH chunk) constants matching src/map/dsmt_format.h
 PT_BUS = 0
 PT_TRAM = 1
 PT_FLAG_DEDICATED_TRACK = 1 << 0
@@ -153,9 +156,11 @@ PT_FLAG_ONEWAY = 1 << 1
 PT_DEFAULT_BUS_COLOR = 0x0A5699   # NVV blue
 PT_DEFAULT_TRAM_COLOR = 0xF2BA16  # KVG yellow
 
+# Authentic North-Hesse / Baunatal-Kassel architectural plaster & brick tones
 BLDG_PALETTE = [
-    0xECE6DC, 0xE5DDD0, 0xF0ECE4, 0xDFD5C4,
-    0xD9CFC1, 0xE7D7C8, 0xDDE2E5, 0xECE5D2,
+    0xEDE8DF, 0xE3DACB, 0xF1EEE8, 0xDECDB6,
+    0xD4C8B8, 0xE6D3BF, 0xD8DFE4, 0xEBDDBB,
+    0xD3B19B, 0xE2DFDA,
 ]
 
 
@@ -564,6 +569,95 @@ def clip_polyline_to_rect(
             else:
                 if abs(prev[0] - c1_lat) > 1e-12 or abs(prev[1] - c1_lon) > 1e-12:
                     cur.append((c1_lat, c1_lon, c1_y))
+
+        if t1 < 1.0 - 1e-9:
+            flush()
+
+    flush()
+    return sub_chains
+
+
+def clip_polyline_to_rect_4d(
+    pts_4d: list[tuple[float, float, float, float]],
+    min_lat: float,
+    max_lat: float,
+    min_lon: float,
+    max_lon: float,
+) -> list[list[tuple[float, float, float, float]]]:
+    """Exact Liang-Barsky 4D (lat, lon, y, sched_t_s) polyline clipping against tile bounds.
+
+    Linearly interpolates both elevation y and cumulative scheduled travel time sched_t_s at exact
+    Slippy tile boundary intersections so multi-tile transit schedules stay seamless across tiles.
+    """
+    sub_chains: list[list[tuple[float, float, float, float]]] = []
+    cur: list[tuple[float, float, float, float]] = []
+
+    def flush() -> None:
+        nonlocal cur
+        if len(cur) >= 2:
+            sub_chains.append(cur)
+        cur = []
+
+    for i in range(len(pts_4d) - 1):
+        lat0, lon0, y0, s0 = pts_4d[i]
+        lat1, lon1, y1, s1 = pts_4d[i + 1]
+        dlat = lat1 - lat0
+        dlon = lon1 - lon0
+        dy = y1 - y0
+        ds = s1 - s0
+
+        t0 = 0.0
+        t1 = 1.0
+        accept = True
+        for p, q in (
+            (-dlon, lon0 - min_lon),
+            (dlon, max_lon - lon0),
+            (-dlat, lat0 - min_lat),
+            (dlat, max_lat - lat0),
+        ):
+            if abs(p) < 1e-15:
+                if q < 0.0:
+                    accept = False
+                    break
+            else:
+                r = q / p
+                if p < 0.0:
+                    if r > t1:
+                        accept = False
+                        break
+                    if r > t0:
+                        t0 = r
+                else:
+                    if r < t0:
+                        accept = False
+                        break
+                    if r < t1:
+                        t1 = r
+
+        if not accept or t1 <= t0 + 1e-12:
+            flush()
+            continue
+
+        c0_lat = max(min_lat, min(max_lat, lat0 + dlat * t0))
+        c0_lon = max(min_lon, min(max_lon, lon0 + dlon * t0))
+        c0_y = y0 + dy * t0
+        c0_s = s0 + ds * t0
+        c1_lat = max(min_lat, min(max_lat, lat0 + dlat * t1))
+        c1_lon = max(min_lon, min(max_lon, lon0 + dlon * t1))
+        c1_y = y0 + dy * t1
+        c1_s = s0 + ds * t1
+
+        if t0 > 1e-9 or not cur:
+            flush()
+            cur = [(c0_lat, c0_lon, c0_y, c0_s), (c1_lat, c1_lon, c1_y, c1_s)]
+        else:
+            prev = cur[-1]
+            if abs(prev[0] - c0_lat) > 1e-10 or abs(prev[1] - c0_lon) > 1e-10:
+                flush()
+                cur = [(c0_lat, c0_lon, c0_y, c0_s), (c1_lat, c1_lon, c1_y, c1_s)]
+            else:
+                if abs(prev[0] - c1_lat) > 1e-12 or abs(prev[1] - c1_lon) > 1e-12:
+                    cur.append((c1_lat, c1_lon, c1_y, c1_s))
 
         if t1 < 1.0 - 1e-9:
             flush()
@@ -1332,7 +1426,52 @@ def parse_interval_seconds(val: str | None, default_s: int) -> int:
     else:
         mins = parse_int(s, 0)
         secs = mins * 60 if mins > 0 else default_s
-    return max(180, min(3600, secs if secs > 0 else default_s))
+    return max(300, min(3600, secs if secs > 0 else default_s))
+
+
+# Authentic NVV / KVG Baunatal-Kassel daytime/night intervals (seconds)
+_NVV_KVG_LINE_HEADWAYS: dict[str, tuple[int, int]] = {
+    "1": (900, 1800), "3": (900, 1800), "4": (900, 1800), "5": (900, 1800),
+    "6": (900, 1800), "7": (900, 1800), "8": (900, 1800),
+    "RT1": (1800, 3600), "RT4": (1800, 3600), "RT5": (1800, 3600),
+    "10": (900, 1800), "11": (1200, 1800), "12": (900, 1800), "17": (900, 1800),
+    "19": (1200, 1800), "25": (1200, 1800), "27": (1800, 3600),
+    "51": (900, 1800), "52": (1200, 1800), "53": (1200, 1800), "55": (1200, 1800),
+    "61": (1200, 1800), "62": (1200, 1800), "63": (1800, 3600), "64": (1800, 3600),
+    "65": (1800, 3600), "500": (1800, 3600),
+}
+
+
+def nvv_kvg_schedule_for_line(
+    kind: int,
+    ref: str,
+    dest: str,
+    rtags: dict[str, str],
+    gtfs_ent: dict | None,
+) -> tuple[int, int, int, int]:
+    """Return (route_uid, headway_s, night_headway_s, first_dep_s) matching real NVV/KVG schedules."""
+    ref_u = (ref or ("5" if kind == PT_TRAM else "51")).strip().upper()
+    dst_u = (dest or "Baunatal").strip()
+    uid = zlib.crc32(f"{kind}|{ref_u}|{dst_u}".encode("utf-8")) & 0xFFFFFFFF
+    if uid == 0:
+        uid = 1
+
+    def_hw, def_nhw = _NVV_KVG_LINE_HEADWAYS.get(
+        ref_u, (900, 1800) if kind == PT_TRAM else (1800, 3600)
+    )
+    if gtfs_ent and gtfs_ent.get("headway_s"):
+        def_hw = max(300, min(3600, int(gtfs_ent["headway_s"])))
+        def_nhw = max(def_hw, min(3600, def_hw * 2))
+
+    hw = parse_interval_seconds(rtags.get("interval"), def_hw)
+    nhw = parse_interval_seconds(rtags.get("interval:evening") or rtags.get("interval:night"), max(hw, def_nhw))
+    nhw = max(hw, min(3600, nhw))
+
+    # Whole-minute phase offset in [0 .. hw) so departures align cleanly to real clock minutes (:04, :19, :34, :49)
+    hw_min = max(5, hw // 60)
+    first_dep_min = (uid // 7) % hw_min
+    first_dep_s = first_dep_min * 60
+    return uid, hw, nhw, first_dep_s
 
 
 def extract_route_ref(tags: dict[str, str], is_tram: bool) -> str:
@@ -1580,6 +1719,8 @@ class TileBucket:
     pois: list[str] = field(default_factory=list)
     pt_routes: list[str] = field(default_factory=list)
     pt_stops: list[str] = field(default_factory=list)
+    pt_scheds: list[str] = field(default_factory=list)
+    pt_deps: list[str] = field(default_factory=list)
 
 
 def write_routing_graph(out_path: Path, g_nodes: list[tuple[float, float]], g_edges: list[tuple[int, int, float, int, int, int, str]]):
@@ -1860,7 +2001,8 @@ def build_tiles(
         tags = r["tags"]
         hw = tags["highway"]
         rclass = ROAD_CLASS[hw]
-        surf = SURFACE_MAP.get(tags.get("surface", "asphalt").lower(), 0)
+        default_surf_name = "paving_stones" if rclass in (7, 10) else "asphalt"
+        surf = SURFACE_MAP.get(tags.get("surface", default_surf_name).lower(), 2 if rclass in (7, 10) else 0)
         oneway = tags.get("oneway") in ("yes", "1", "true") or tags.get("junction") == "roundabout" or hw.startswith("motorway")
         roundabout = tags.get("junction") == "roundabout"
 
@@ -1880,10 +2022,31 @@ def build_tiles(
             lanes_fwd = max(1, lanes_fwd)
             lanes_bwd = max(1, lanes_bwd)
 
-        lane_w = 3.5 if rclass <= 3 else (3.1 if rclass <= 5 else 2.85)
+        # German RASt 06 / EFA carriageway standards (strictly preventing right-of-way width inflation)
+        if rclass == 1:
+            lane_w, min_w, max_w = 3.75, 7.0, 26.0
+        elif rclass in (2, 3, 4):
+            lane_w, min_w, max_w = 3.25, 3.5 if oneway else 6.2, 16.5
+        elif rclass == 5:
+            lane_w, min_w, max_w = 3.05, 3.3 if oneway else 5.8, 11.0
+        elif rclass in (6, 8):
+            lane_w, min_w, max_w = 2.75, 3.2 if oneway else 5.2, 8.2
+        elif rclass == 7:
+            lane_w, min_w, max_w = 2.25, 3.8, 5.6
+        elif rclass == 9:
+            lane_w, min_w, max_w = 2.00, 3.0, 4.8
+        else:
+            lane_w, min_w, max_w = 2.00, 3.2, 6.0
+
+        est_w = (lanes_fwd + lanes_bwd) * lane_w
         if rclass == 9:
-            lane_w = 2.4
-        width_m = max(3.2, min(28.0, parse_float(tags.get("width"), (lanes_fwd + lanes_bwd) * lane_w)))
+            est_w = 3.5
+        elif rclass == 7:
+            est_w = 4.6
+        elif rclass == 10:
+            est_w = 4.0
+        raw_w = parse_float(tags.get("width"), est_w)
+        width_m = max(min_w, min(max_w, raw_w if raw_w > 1.8 else est_w))
 
         speed = parse_int(tags.get("maxspeed"), 0)
         is_zone30 = tags.get("zone:maxspeed") == "DE:30" or tags.get("maxspeed:type") == "DE:zone30"
@@ -1904,7 +2067,7 @@ def build_tiles(
         tunnel_val = tags.get("tunnel", "").strip().lower()
         has_tunnel_tag = bool(tunnel_val) and tunnel_val not in ("no", "false", "0")
         layer = parse_signed_int(tags.get("layer"), 0)
-        # v0.6.2: Strictly ignore bare OSM layer=* without explicit bridge=* or tunnel=*
+        # v0.6.2+: Strictly ignore bare OSM layer=* without explicit bridge=* or tunnel=*
         # (prevents floating/stacked regular streets above ground!).
         is_tunnel = has_tunnel_tag
         is_elevated = is_bridge_tag and not is_tunnel
@@ -1916,7 +2079,7 @@ def build_tiles(
             m_lat_c, m_lon_c = geo_origin_scales(lat0)
             orig_seg_lens.append(math.hypot((lon1 - lon0) * m_lon_c, (lat1 - lat0) * m_lat_c))
 
-        # v0.6.2: Subdivide all roads into 5-8 m segments (max 6.5 m) to hug DGM1 terrain smoothly
+        # Subdivide all roads into 5-8 m segments (max 6.5 m) to hug DGM1 terrain smoothly
         max_seg = 6.5
         work_nds, work_seg_lens, total_len = subdivide_nds(orig_nds, max_seg)
 
@@ -1935,8 +2098,8 @@ def build_tiles(
             flags |= FLAG_PRIORITY
 
         sw = tags.get("sidewalk", "").lower()
-        has_urban_curb = rclass in (3, 4, 5, 6, 8) and not is_elevated
-        if not is_elevated:
+        has_urban_curb = rclass in (3, 4, 5, 6) and not is_elevated and speed <= 60
+        if not is_elevated and rclass not in (1, 2, 7, 9, 10):
             if sw in ("both", "yes") or (sw == "" and has_urban_curb):
                 flags |= FLAG_SIDEWALK_L | FLAG_SIDEWALK_R | FLAG_CURBS
             elif sw == "left":
@@ -3438,7 +3601,7 @@ def build_tiles(
         ly = global_dem.sample_bilinear(po["lat"], po["lon"])
         get_bucket(tx, ty).pois.append(f"POIS\t{lx:.2f}\t{ly:.2f}\t{lz:.2f}\t{po['cat']}\t{po['name']}")
 
-    # 6b. Real Public Transit (PTST chunk) using exact solved subdivided road/tram nodes & exact tile clipping
+    # 6b. Real Public Transit (PTST + v0.6.3 PTSH timetable & stop DFI departures)
     road_way_nds: dict[int, list[int]] = {pr["id"]: pr["work_nds"] for pr in parsed_roads}
     tram_way_nds: dict[int, list[int]] = {tw["id"]: tw["work_nds"] for tw in parsed_trams}
 
@@ -3448,129 +3611,10 @@ def build_tiles(
         lat_n, lon_n = nodes[nid]
         return global_dem.sample_bilinear(lat_n, lon_n)
 
-    def emit_pt_chain_to_tiles(
-        chain_nds: list[int],
-        kind: int,
-        flags: int,
-        headway_s: int,
-        color_rgb: int,
-        ref: str,
-        dest: str,
-        tile_route_dedup: dict[tuple[int, int], set],
-    ) -> int:
-        pts_geo: list[tuple[float, float, float]] = []
-        for nid in chain_nds:
-            if nid in nodes:
-                la, lo = nodes[nid]
-                pts_geo.append((la, lo, node_pt_elev(nid)))
-        if len(pts_geo) < 2:
-            return 0
-
-        r_min_lat = min(p[0] for p in pts_geo)
-        r_max_lat = max(p[0] for p in pts_geo)
-        r_min_lon = min(p[1] for p in pts_geo)
-        r_max_lon = max(p[1] for p in pts_geo)
-        r_tx0, r_ty1 = geo_to_tile(r_min_lat, r_min_lon, zoom)
-        r_tx1, r_ty0 = geo_to_tile(r_max_lat, r_max_lon, zoom)
-
-        emitted = 0
-        for tx in range(max(tx_min, r_tx0), min(tx_max, r_tx1) + 1):
-            for ty in range(max(ty_min, r_ty0), min(ty_max, r_ty1) + 1):
-                bucket = get_bucket(tx, ty)
-                if len(bucket.pt_routes) >= 48:
-                    continue
-                b_min_lat, b_max_lat, b_min_lon, b_max_lon = tile_geo_bounds[(tx, ty)]
-                sub_geo_chains = clip_polyline_to_rect(pts_geo, b_min_lat, b_max_lat, b_min_lon, b_max_lon)
-                if not sub_geo_chains:
-                    continue
-                olat, olon, m_lat, m_lon = tile_origins[(tx, ty)]
-                seen_set = tile_route_dedup.setdefault((tx, ty), set())
-
-                for sg in sub_geo_chains:
-                    raw_sc = [
-                        (to_local(la, lo, olat, olon, m_lat, m_lon)[0], yv, to_local(la, lo, olat, olon, m_lat, m_lon)[1])
-                        for (la, lo, yv) in sg
-                    ]
-                    sc = dedup_local_pts(raw_sc)
-                    if len(sc) < 2:
-                        continue
-                    clen = sum(math.hypot(sc[i + 1][0] - sc[i][0], sc[i + 1][2] - sc[i][2]) for i in range(len(sc) - 1))
-                    if clen < 8.0:
-                        continue
-                    dkey = (
-                        kind, ref, dest,
-                        int(round(sc[0][0] / 20.0)), int(round(sc[0][2] / 20.0)),
-                        int(round(sc[-1][0] / 20.0)), int(round(sc[-1][2] / 20.0)),
-                    )
-                    if dkey in seen_set:
-                        continue
-                    seen_set.add(dkey)
-                    pts_str = ";".join(f"{x:.3f},{y:.3f},{z:.3f}" for (x, y, z) in sc)
-                    bucket.pt_routes.append(
-                        f"PTROUTE\t{kind}\t{flags}\t{headway_s}\t{color_rgb:06x}\t{ref}\t{dest}\t{len(sc)}\t{pts_str}"
-                    )
-                    emitted += 1
-        return emitted
-
-    tile_route_dedup: dict[tuple[int, int], set] = {}
-    covered_tram_ways: set[int] = set()
-    total_pt_route_segs = 0
-    tram_ref_samples: list[tuple[float, float, str, str, int]] = []
-
-    for rel in pt_relations:
-        rtags = rel["tags"]
-        rtype = rtags.get("route", "")
-        is_tram = rtype in ("tram", "light_rail")
-        kind = PT_TRAM if is_tram else PT_BUS
-        ref = extract_route_ref(rtags, is_tram)
-        dest = extract_route_dest(rtags, rel["stop_refs"], node_tags)
-        g_ent = gtfs_info.get(ref)
-        if not dest and g_ent and g_ent["headsigns"]:
-            dest = g_ent["headsigns"][0]
-        headway_s = parse_interval_seconds(rtags.get("interval"), 600 if is_tram else 900)
-        default_col = PT_DEFAULT_TRAM_COLOR if is_tram else PT_DEFAULT_BUS_COLOR
-        if rtags.get("colour") or rtags.get("color"):
-            col_hex = parse_color_hex(rtags.get("colour") or rtags.get("color"), 0)
-        elif g_ent and g_ent["color"] is not None:
-            col_hex = g_ent["color"]
-        else:
-            col_hex = default_col
-
-        src_map = tram_way_nds if is_tram else road_way_nds
-        flags = PT_FLAG_ONEWAY | (PT_FLAG_DEDICATED_TRACK if is_tram else 0)
-        chains = chain_way_members(rel["way_refs"], src_map)
-        if not dest and chains:
-            end_nd = chains[-1][-1]
-            if end_nd in nodes:
-                dest = infer_city_plz(nodes[end_nd][0], nodes[end_nd][1])[0]
-        if is_tram:
-            for wid in rel["way_refs"]:
-                if wid in tram_way_nds:
-                    covered_tram_ways.add(wid)
-                    nd0 = tram_way_nds[wid][0]
-                    if nd0 in nodes:
-                        tram_ref_samples.append((nodes[nd0][0], nodes[nd0][1], ref, dest or "Baunatal", col_hex))
-        for ch in chains:
-            total_pt_route_segs += emit_pt_chain_to_tiles(
-                ch, kind, flags, headway_s, col_hex, ref, dest or "Baunatal", tile_route_dedup
-            )
-
-    for wid, nds in tram_way_nds.items():
-        if wid in covered_tram_ways:
-            continue
-        nd0 = nds[0]
-        if nd0 not in nodes:
-            continue
-        la0, lo0 = nodes[nd0]
-        ref, dest, col_hex = "5", "Baunatal", PT_DEFAULT_TRAM_COLOR
-        if tram_ref_samples:
-            best_s = min(tram_ref_samples, key=lambda s: (s[0] - la0) ** 2 + (s[1] - lo0) ** 2)
-            ref, dest, col_hex = best_s[2], best_s[3], best_s[4]
-        total_pt_route_segs += emit_pt_chain_to_tiles(
-            nds, PT_TRAM, PT_FLAG_DEDICATED_TRACK, 600, col_hex, ref, dest, tile_route_dedup
-        )
-
+    # Emit all real Haltestellen (PTSTOP) first so we know exact per-tile stop_idx for PTSH PTDEP records.
     tile_stop_pts: dict[tuple[int, int, int], list[tuple[float, float]]] = defaultdict(list)
+    emitted_stops: list[dict] = []
+    stop_spatial_grid: dict[tuple[int, int], list[int]] = defaultdict(list)
     total_pt_stops = 0
     for sn in pt_stop_nodes:
         lat, lon = sn["lat"], sn["lon"]
@@ -3586,14 +3630,249 @@ def build_tiles(
         ly = node_pt_elev(sn["nid"]) if sn["nid"] in nodes else global_dem.sample_bilinear(lat, lon)
         approaches = node_approaches.get(sn["nid"], [])
         yaw = heading_yaw_from_vec(approaches[0][0], approaches[0][1]) if approaches else 0.0
-        get_bucket(tx, ty).pt_stops.append(
+        bkt = get_bucket(tx, ty)
+        stop_idx = len(bkt.pt_stops)
+        bkt.pt_stops.append(
             f"PTSTOP\t{lx:.2f}\t{ly:.2f}\t{lz:.2f}\t{yaw:.3f}\t{sn['kind']}\t{sn['shelter']}\t{sn['name']}"
         )
+        sid = len(emitted_stops)
+        emitted_stops.append({
+            "sid": sid, "tx": tx, "ty": ty, "stop_idx": stop_idx,
+            "lat": lat, "lon": lon, "kind": sn["kind"], "name": sn["name"],
+            "deps": {},  # (ref, dest) -> (dist_m, route_uid, flags, headway_s, night_headway_s, arrival_phase_s)
+        })
+        gx_s = int(math.floor(lon * reg_m_lon / 40.0))
+        gz_s = int(math.floor(lat * reg_m_lat / 40.0))
+        stop_spatial_grid[(gx_s, gz_s)].append(sid)
         total_pt_stops += 1
 
+    def emit_pt_chain_to_tiles(
+        chain_nds: list[int],
+        kind: int,
+        flags: int,
+        route_uid: int,
+        headway_s: int,
+        night_headway_s: int,
+        first_dep_s: int,
+        color_rgb: int,
+        ref: str,
+        dest: str,
+        tile_route_dedup: dict[tuple[int, int], set],
+    ) -> int:
+        v_sched = 9.0 if kind == PT_TRAM else 7.6  # Realistic NVV/KVG cruise speed (m/s)
+        pts_4d: list[tuple[float, float, float, float]] = []
+        cum_t_s = 0.0
+        visited_sids: set[int] = set()
+        prev_la = prev_lo = None
+
+        for nid in chain_nds:
+            if nid not in nodes:
+                continue
+            la, lo = nodes[nid]
+            yv = node_pt_elev(nid)
+            if prev_la is not None:
+                seg_dx = (lo - prev_lo) * reg_m_lon
+                seg_dz = -(la - prev_la) * reg_m_lat
+                seg_m = math.hypot(seg_dx, seg_dz)
+                seg_dt = seg_m / v_sched
+
+                # Match real stops along this segment and accumulate realistic 8 s station dwells
+                mid_la = 0.5 * (prev_la + la)
+                mid_lo = 0.5 * (prev_lo + lo)
+                gx_m = int(math.floor(mid_lo * reg_m_lon / 40.0))
+                gz_m = int(math.floor(mid_la * reg_m_lat / 40.0))
+                seg_l2 = seg_dx * seg_dx + seg_dz * seg_dz
+                seg_dwell = 0.0
+                for dxg in (-1, 0, 1):
+                    for dzg in (-1, 0, 1):
+                        for sid in stop_spatial_grid.get((gx_m + dxg, gz_m + dzg), ()):
+                            st = emitted_stops[sid]
+                            if st["kind"] != kind:
+                                continue
+                            sx = (st["lon"] - prev_lo) * reg_m_lon
+                            sz = -(st["lat"] - prev_la) * reg_m_lat
+                            u = max(0.0, min(1.0, (sx * seg_dx + sz * seg_dz) / seg_l2)) if seg_l2 > 1e-4 else 0.0
+                            cx = seg_dx * u
+                            cz = seg_dz * u
+                            dist_m = math.hypot(sx - cx, sz - cz)
+                            if dist_m <= 30.0:
+                                arr_t = cum_t_s + seg_dt * u
+                                arr_phase = int(round(first_dep_s + arr_t)) % headway_s
+                                dkey = (ref, dest)
+                                prev_dep = st["deps"].get(dkey)
+                                if prev_dep is None or dist_m < prev_dep[0]:
+                                    st["deps"][dkey] = (
+                                        dist_m, route_uid, flags, headway_s, night_headway_s, arr_phase
+                                    )
+                                if dist_m <= 22.0 and sid not in visited_sids:
+                                    visited_sids.add(sid)
+                                    seg_dwell += 8.0
+                cum_t_s += seg_dt + seg_dwell
+            pts_4d.append((la, lo, yv, cum_t_s))
+            prev_la, prev_lo = la, lo
+
+        if len(pts_4d) < 2:
+            return 0
+        total_time_s = max(10, min(65000, int(round(cum_t_s))))
+
+        r_min_lat = min(p[0] for p in pts_4d)
+        r_max_lat = max(p[0] for p in pts_4d)
+        r_min_lon = min(p[1] for p in pts_4d)
+        r_max_lon = max(p[1] for p in pts_4d)
+        r_tx0, r_ty1 = geo_to_tile(r_min_lat, r_min_lon, zoom)
+        r_tx1, r_ty0 = geo_to_tile(r_max_lat, r_max_lon, zoom)
+
+        emitted = 0
+        for tx in range(max(tx_min, r_tx0), min(tx_max, r_tx1) + 1):
+            for ty in range(max(ty_min, r_ty0), min(ty_max, r_ty1) + 1):
+                bucket = get_bucket(tx, ty)
+                if len(bucket.pt_routes) >= 48:
+                    continue
+                b_min_lat, b_max_lat, b_min_lon, b_max_lon = tile_geo_bounds[(tx, ty)]
+                sub_geo_chains = clip_polyline_to_rect_4d(pts_4d, b_min_lat, b_max_lat, b_min_lon, b_max_lon)
+                if not sub_geo_chains:
+                    continue
+                olat, olon, m_lat, m_lon = tile_origins[(tx, ty)]
+                seen_set = tile_route_dedup.setdefault((tx, ty), set())
+
+                for sg in sub_geo_chains:
+                    raw_sc = [
+                        (to_local(la, lo, olat, olon, m_lat, m_lon)[0], yv, to_local(la, lo, olat, olon, m_lat, m_lon)[1])
+                        for (la, lo, yv, _st) in sg
+                    ]
+                    sc = dedup_local_pts(raw_sc)
+                    if len(sc) < 2:
+                        continue
+                    clen = sum(math.hypot(sc[i + 1][0] - sc[i][0], sc[i + 1][2] - sc[i][2]) for i in range(len(sc) - 1))
+                    if clen < 8.0:
+                        continue
+                    dkey = (
+                        kind, ref, dest,
+                        int(round(sc[0][0] / 20.0)), int(round(sc[0][2] / 20.0)),
+                        int(round(sc[-1][0] / 20.0)), int(round(sc[-1][2] / 20.0)),
+                    )
+                    if dkey in seen_set:
+                        continue
+                    seen_set.add(dkey)
+                    t_start = max(0, min(65000, int(round(sg[0][3]))))
+                    t_end = max(t_start + 1, min(65000, int(round(sg[-1][3]))))
+                    pts_str = ";".join(f"{x:.3f},{y:.3f},{z:.3f}" for (x, y, z) in sc)
+                    bucket.pt_routes.append(
+                        f"PTROUTE\t{kind}\t{flags}\t{headway_s}\t{color_rgb:06x}\t{ref}\t{dest}\t{len(sc)}\t{pts_str}"
+                    )
+                    bucket.pt_scheds.append(
+                        f"PTSCHED\t{route_uid:08x}\t{first_dep_s}\t{night_headway_s}\t{t_start}\t{t_end}\t{total_time_s}"
+                    )
+                    emitted += 1
+        return emitted
+
+    tile_route_dedup: dict[tuple[int, int], set] = {}
+    covered_tram_ways: set[int] = set()
+    total_pt_route_segs = 0
+    tram_ref_samples: list[tuple[float, float, str, str, int]] = []
+    route_fallback_samples: list[tuple[float, float, int, int, int, int, int, int, str, str]] = []
+
+    for rel in pt_relations:
+        rtags = rel["tags"]
+        rtype = rtags.get("route", "")
+        is_tram = rtype in ("tram", "light_rail")
+        kind = PT_TRAM if is_tram else PT_BUS
+        ref = extract_route_ref(rtags, is_tram)
+        dest = extract_route_dest(rtags, rel["stop_refs"], node_tags)
+        g_ent = gtfs_info.get(ref)
+        if not dest and g_ent and g_ent["headsigns"]:
+            dest = g_ent["headsigns"][0]
+        default_col = PT_DEFAULT_TRAM_COLOR if is_tram else PT_DEFAULT_BUS_COLOR
+        if rtags.get("colour") or rtags.get("color"):
+            col_hex = parse_color_hex(rtags.get("colour") or rtags.get("color"), 0)
+        elif g_ent and g_ent["color"] is not None:
+            col_hex = g_ent["color"]
+        else:
+            col_hex = default_col
+
+        src_map = tram_way_nds if is_tram else road_way_nds
+        flags = PT_FLAG_ONEWAY | (PT_FLAG_DEDICATED_TRACK if is_tram else 0)
+        chains = chain_way_members(rel["way_refs"], src_map)
+        if not dest and chains:
+            end_nd = chains[-1][-1]
+            if end_nd in nodes:
+                dest = infer_city_plz(nodes[end_nd][0], nodes[end_nd][1])[0]
+        final_dest = dest or "Baunatal"
+        route_uid, headway_s, night_headway_s, first_dep_s = nvv_kvg_schedule_for_line(
+            kind, ref, final_dest, rtags, g_ent
+        )
+        if is_tram:
+            for wid in rel["way_refs"]:
+                if wid in tram_way_nds:
+                    covered_tram_ways.add(wid)
+                    nd0 = tram_way_nds[wid][0]
+                    if nd0 in nodes:
+                        tram_ref_samples.append((nodes[nd0][0], nodes[nd0][1], ref, final_dest, col_hex))
+        for ch in chains:
+            if ch and ch[0] in nodes:
+                mid_nd = ch[len(ch) // 2]
+                if mid_nd in nodes:
+                    route_fallback_samples.append((
+                        nodes[mid_nd][0], nodes[mid_nd][1], kind, flags,
+                        route_uid, headway_s, night_headway_s, first_dep_s, ref, final_dest
+                    ))
+            total_pt_route_segs += emit_pt_chain_to_tiles(
+                ch, kind, flags, route_uid, headway_s, night_headway_s, first_dep_s,
+                col_hex, ref, final_dest, tile_route_dedup
+            )
+
+    for wid, nds in tram_way_nds.items():
+        if wid in covered_tram_ways:
+            continue
+        nd0 = nds[0]
+        if nd0 not in nodes:
+            continue
+        la0, lo0 = nodes[nd0]
+        ref, dest, col_hex = "5", "Baunatal", PT_DEFAULT_TRAM_COLOR
+        if tram_ref_samples:
+            best_s = min(tram_ref_samples, key=lambda s: (s[0] - la0) ** 2 + (s[1] - lo0) ** 2)
+            ref, dest, col_hex = best_s[2], best_s[3], best_s[4]
+        route_uid, headway_s, night_headway_s, first_dep_s = nvv_kvg_schedule_for_line(
+            PT_TRAM, ref, dest, {}, gtfs_info.get(ref)
+        )
+        total_pt_route_segs += emit_pt_chain_to_tiles(
+            nds, PT_TRAM, PT_FLAG_DEDICATED_TRACK, route_uid, headway_s, night_headway_s,
+            first_dep_s, col_hex, ref, dest, tile_route_dedup
+        )
+
+    # Finalize per-stop DFI scheduled departure lists (PTSH PTDEP records)
+    total_pt_stop_deps = 0
+    for st in emitted_stops:
+        bkt = get_bucket(st["tx"], st["ty"])
+        deps_map = st["deps"]
+        # Fallback: if an OSM stop node had no chain within 30 m, attach nearest same-kind regional line
+        if not deps_map and route_fallback_samples:
+            same_kind = [s for s in route_fallback_samples if s[2] == st["kind"]]
+            if same_kind:
+                best_fb = min(
+                    same_kind,
+                    key=lambda s: ((s[0] - st["lat"]) * reg_m_lat) ** 2 + ((s[1] - st["lon"]) * reg_m_lon) ** 2
+                )
+                dist_fb = math.hypot((best_fb[0] - st["lat"]) * reg_m_lat, (best_fb[1] - st["lon"]) * reg_m_lon)
+                if dist_fb < 450.0:
+                    deps_map[(best_fb[8], best_fb[9])] = (
+                        dist_fb, best_fb[4], best_fb[3], best_fb[5], best_fb[6], best_fb[7]
+                    )
+        ordered = sorted(
+            deps_map.items(),
+            key=lambda kv: (kv[1][3], kv[1][0], kv[0][0], kv[0][1])
+        )[:6]
+        for (ref_s, dest_s), (_dm, ruid, rflags, hw_s, nhw_s, arr_ph) in ordered:
+            bkt.pt_deps.append(
+                f"PTDEP\t{st['stop_idx']}\t{ruid:08x}\t{st['kind']}\t{rflags}\t"
+                f"{hw_s}\t{nhw_s}\t{arr_ph}\t{ref_s}\t{dest_s}"
+            )
+            total_pt_stop_deps += 1
+
     print(
-        f"[map-builder] Public Transit (PTST): {len(pt_relations)} OSM route relations, "
-        f"{total_pt_route_segs} tile route polylines, {total_pt_stops} real stops, {len(tram_way_nds)} tram tracks"
+        f"[map-builder] Public Transit (PTST+PTSH): {len(pt_relations)} OSM route relations, "
+        f"{total_pt_route_segs} tile route polylines, {total_pt_stops} real stops, "
+        f"{total_pt_stop_deps} stop DFI schedules, {len(tram_way_nds)} tram tracks"
     )
 
     # 7. Compile all non-empty tiles with seamless conformed DEMH grids via native C23 dsmt_writer
@@ -3642,6 +3921,10 @@ def build_tiles(
                     f.write(row + "\n")
                 for row in bucket.pt_stops:
                     f.write(row + "\n")
+                for row in bucket.pt_scheds:
+                    f.write(row + "\n")
+                for row in bucket.pt_deps:
+                    f.write(row + "\n")
 
             tile_dir = tiles_out / str(tx)
             tile_dir.mkdir(parents=True, exist_ok=True)
@@ -3656,6 +3939,7 @@ def build_tiles(
                 "roads": len(bucket.roads), "buildings": len(bucket.bldgs),
                 "trees": len(bucket.vegts), "pois": len(bucket.pois),
                 "pt_routes": len(bucket.pt_routes), "pt_stops": len(bucket.pt_stops),
+                "pt_deps": len(bucket.pt_deps),
             })
 
     # 8. Export official HVBG DOP20 aerial orthophotos compressed to compact WebP ground textures
@@ -3676,7 +3960,7 @@ def build_tiles(
     manifest = {
         "format": "dsmt",
         "format_version": 1,
-        "engine_version": "0.6.2",
+        "engine_version": "0.6.3",
         "zoom": zoom,
         "dem_grid": global_dem.dem_grid,
         "elev_ref_m": ELEV_REF_M,
@@ -3694,6 +3978,7 @@ def build_tiles(
             "osm_relations": len(pt_relations),
             "tile_routes": total_pt_route_segs,
             "stops": total_pt_stops,
+            "stop_dfi_schedules": total_pt_stop_deps,
             "tram_tracks": len(tram_way_nds),
         },
         "default_spawn": {
@@ -3767,7 +4052,7 @@ def build_tiles(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="DriveSim 2 v0.6.2 Map Builder (HVBG Open Data + OSM + GTFS -> .dsmt + .webp + DSRG)")
+    ap = argparse.ArgumentParser(description="DriveSim 2 v0.6.3 Map Builder (HVBG Open Data + OSM + NVV/GTFS -> .dsmt + .webp + DSRG)")
     ap.add_argument("--osm", required=True, type=Path)
     ap.add_argument("--writer", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)

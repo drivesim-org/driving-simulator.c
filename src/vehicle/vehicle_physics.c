@@ -205,25 +205,33 @@ void ds_vehicle_step_terrain(
     slope_right = ds_clampf(slope_right, -0.25f, 0.25f);
     st->slope_grade = slope_fwd;
 
-    /* Smooth 4-wheel terrain/road suspension alignment.
+    /* Smooth critically-damped 4-wheel suspension alignment (eliminates road-segment pitch/bounce jitter).
      * In right-handed ENU coords (+X right, +Y up, -Z forward) with M = T * Ry(yaw) * Rx(pitch) * Rz(roll):
      *   Rx(+pitch) lifts nose (-Z) up  -> target_pitch = +atanf(slope_fwd)
      *   Rz(+roll)  lifts right (+X) up -> target_roll  = +atanf(slope_right)
      */
     float target_pitch = atanf(slope_fwd);
     float target_roll = atanf(slope_right);
-    float align_t = ds_clampf(dt * 10.0f, 0.0f, 1.0f);
-    st->pitch_rad = ds_lerpf(st->pitch_rad, target_pitch, align_t);
-    st->roll_rad = ds_lerpf(st->roll_rad, target_roll, align_t);
+    float align_t = 1.0f - expf(-dt * 8.5f);
+    float dp = (target_pitch - st->pitch_rad) * align_t;
+    float dr = (target_roll - st->roll_rad) * align_t;
+    float max_ang_step = 0.55f * dt;
+    if (dt > 0.0f) {
+        dp = ds_clampf(dp, -max_ang_step, max_ang_step);
+        dr = ds_clampf(dr, -max_ang_step, max_ang_step);
+    }
+    st->pitch_rad += dp;
+    st->roll_rad += dr;
 
-    /* Anti-sink vertical tracking: never allow tires to penetrate below the road/bridge surface,
-     * while tracking downward crests smoothly without floating.
+    /* Anti-sink smooth vertical tracking: tires never penetrate below asphalt while downward
+     * transitions settle smoothly without bouncing.
      */
     if (ground_y >= st->pos.y) {
         st->pos.y = ground_y;
     } else {
-        float next_y = ds_lerpf(st->pos.y, ground_y, ds_clampf(dt * 22.0f, 0.0f, 1.0f));
-        if (next_y > ground_y + 0.14f) next_y = ground_y + 0.14f;
+        float drop_t = 1.0f - expf(-dt * 14.0f);
+        float next_y = ds_lerpf(st->pos.y, ground_y, drop_t);
+        if (next_y > ground_y + 0.06f) next_y = ground_y + 0.06f;
         st->pos.y = next_y;
     }
 

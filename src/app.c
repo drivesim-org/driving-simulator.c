@@ -235,11 +235,11 @@ void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
     ds_vehicle_reset_trailer(&app->vehicle, &app->vehicle_def);
 
     char cfg_url[160];
-    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.6.2-1", app->settings.selected_vehicle);
+    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.6.3-1", app->settings.selected_vehicle);
     fetch_asset(cfg_url, on_vehicle_json_fetched, app);
 
     char glb_url[192];
-    snprintf(glb_url, sizeof(glb_url), "%s?v=0.6.2-1", app->vehicle_def.model_path);
+    snprintf(glb_url, sizeof(glb_url), "%s?v=0.6.3-1", app->vehicle_def.model_path);
     fetch_asset(glb_url, on_vehicle_glb_fetched, app);
 }
 
@@ -404,13 +404,13 @@ ds_result_t ds_app_init(ds_app_t *app) {
     app->pending_snap = true;
 
     /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb). */
-    fetch_asset("assets/rules/DE/profile.json?v=0.6.2-1", on_profile_fetched, app);
-    fetch_asset("assets/signs/DE/atlas.png?v=0.6.2-1", on_signs_atlas_fetched, app);
-    fetch_asset("assets/textures/facade_de.png?v=0.6.2-1", on_facade_tex_fetched, app);
-    fetch_asset("assets/textures/roof_tiles_de.png?v=0.6.2-1", on_roof_tex_fetched, app);
+    fetch_asset("assets/rules/DE/profile.json?v=0.6.3-1", on_profile_fetched, app);
+    fetch_asset("assets/signs/DE/atlas.png?v=0.6.3-1", on_signs_atlas_fetched, app);
+    fetch_asset("assets/textures/facade_de.png?v=0.6.3-1", on_facade_tex_fetched, app);
+    fetch_asset("assets/textures/roof_tiles_de.png?v=0.6.3-1", on_roof_tex_fetched, app);
 
     char rg_url[256];
-    snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg?v=0.6.2", DS_TILES_BASE_URL);
+    snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg?v=0.6.3", DS_TILES_BASE_URL);
     fetch_asset(rg_url, on_routing_graph_fetched, app);
 
     ds_app_select_vehicle(app, app->settings.selected_vehicle);
@@ -527,6 +527,18 @@ void ds_app_frame(ds_app_t *app) {
     ds_weather_step(&app->weather, sun.elevation_deg, dt);
     ds_weather_modulate_sun(&app->weather, &sun);
 
+    /* Synchronize public transit timetables & electronic Haltestelle DFI clocks to local time of day. */
+    double tod_s = 9.0 * 3600.0;
+    if (app->settings.time_mode == DS_TIME_MANUAL_SLIDER) {
+        tod_s = (double)app->settings.manual_hour * 3600.0 + app->sim_time_s;
+    } else {
+        double tz_h = (cur_ll.lon >= 5.0 && cur_ll.lon <= 16.0)
+            ? ((app->utc_now.month >= 4 && app->utc_now.month <= 10) ? 2.0 : 1.0)
+            : round(cur_ll.lon / 15.0);
+        tod_s = (app->utc_now.hour_utc + tz_h) * 3600.0;
+    }
+    ds_transit_set_time_of_day(&app->transit, tod_s);
+
     float aspect = app->gl.height > 0 ? ((float)app->gl.width / (float)app->gl.height) : 1.77f;
 
     if (app->screen == DS_SCREEN_DRIVING) {
@@ -553,8 +565,8 @@ void ds_app_frame(ds_app_t *app) {
                 ds_vec3_t toff = ds_tile_mgr_slot_offset(&app->tiles, slot);
                 ds_vehicle_collide_tile_buildings(&app->vehicle, &app->vehicle_def, &slot->data, toff);
             }
-            /* Post-step 4-wheel re-sample at the exact NEW (x, z, yaw): eliminates 1-frame height/pitch lag
-             * and guarantees tires NEVER dip below the rendered asphalt/bridge plane at any speed!
+            /* Smooth critically-damped post-step 4-wheel alignment: guarantees tires never sink
+             * below asphalt while eliminating vertical micro-hopping across junctions and crests.
              */
             ds_chassis_sample_t cs_post = sample_vehicle_chassis(
                 &app->tiles, app->vehicle.pos, app->vehicle.yaw_rad, &app->vehicle_def, true
@@ -562,13 +574,14 @@ void ds_app_frame(ds_app_t *app) {
             if (cs_post.ground_y >= app->vehicle.pos.y) {
                 app->vehicle.pos.y = cs_post.ground_y;
             } else {
-                float ny = ds_lerpf(app->vehicle.pos.y, cs_post.ground_y, ds_clampf(dt * 24.0f, 0.0f, 1.0f));
-                if (ny > cs_post.ground_y + 0.08f) ny = cs_post.ground_y + 0.08f;
+                float y_alpha = 1.0f - expf(-dt * 14.0f);
+                float ny = ds_lerpf(app->vehicle.pos.y, cs_post.ground_y, y_alpha);
+                if (ny > cs_post.ground_y + 0.06f) ny = cs_post.ground_y + 0.06f;
                 app->vehicle.pos.y = ny;
             }
-            float post_align = ds_clampf(dt * 12.0f, 0.0f, 1.0f);
-            app->vehicle.pitch_rad = ds_lerpf(app->vehicle.pitch_rad, atanf(cs_post.slope_fwd), post_align);
-            app->vehicle.roll_rad = ds_lerpf(app->vehicle.roll_rad, atanf(cs_post.slope_right), post_align);
+            float att_alpha = 1.0f - expf(-dt * 9.0f);
+            app->vehicle.pitch_rad = ds_lerpf(app->vehicle.pitch_rad, atanf(cs_post.slope_fwd), att_alpha);
+            app->vehicle.roll_rad = ds_lerpf(app->vehicle.roll_rad, atanf(cs_post.slope_right), att_alpha);
             app->vehicle.slope_grade = cs_post.slope_fwd;
 
             if (app->vehicle.trailer_active) {

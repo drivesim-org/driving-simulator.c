@@ -103,6 +103,7 @@ int main(int argc, char **argv) {
     uint32_t sign_cap = 0, tlight_cap = 0, xing_cap = 0;
     uint32_t vegt_cap = 0, prop_cap = 0, poi_cap = 0;
     uint32_t pt_route_cap = 0, pt_pt_cap = 0, pt_stop_cap = 0;
+    uint32_t pt_sched_cap = 0, pt_dep_cap = 0;
 
     static char line[1048576];
     while (fgets(line, (int)sizeof(line), fp) != nullptr) {
@@ -297,6 +298,27 @@ int main(int argc, char **argv) {
             st.flags = (uint8_t)strtoul(next_field(&cur), nullptr, 10);
             st.name_off = str_pool_add(&pool, next_field(&cur));
             DS_VEC_PUSH(tile.pt_stops, tile.pt_stop_count, pt_stop_cap, st);
+        } else if (strcmp(tag, "PTSCHED") == 0) {
+            ds_dsmt_pt_sched_t sc = {};
+            sc.route_uid = (uint32_t)strtoul(next_field(&cur), nullptr, 16);
+            sc.first_dep_s = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
+            sc.night_headway_s = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
+            sc.start_time_s = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
+            sc.end_time_s = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
+            sc.total_time_s = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
+            DS_VEC_PUSH(tile.pt_scheds, tile.pt_sched_count, pt_sched_cap, sc);
+        } else if (strcmp(tag, "PTDEP") == 0) {
+            ds_dsmt_pt_stop_dep_t dp = {};
+            dp.stop_idx = (uint32_t)strtoul(next_field(&cur), nullptr, 10);
+            dp.route_uid = (uint32_t)strtoul(next_field(&cur), nullptr, 16);
+            dp.kind = (ds_pt_kind_t)strtoul(next_field(&cur), nullptr, 10);
+            dp.flags = (uint8_t)strtoul(next_field(&cur), nullptr, 10);
+            dp.headway_s = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
+            dp.night_headway_s = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
+            dp.arrival_phase_s = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
+            dp.ref_off = str_pool_add(&pool, next_field(&cur));
+            dp.dest_off = str_pool_add(&pool, next_field(&cur));
+            DS_VEC_PUSH(tile.pt_stop_deps, tile.pt_stop_dep_count, pt_dep_cap, dp);
         }
     }
     fclose(fp);
@@ -318,7 +340,8 @@ int main(int argc, char **argv) {
     if (res != DS_OK || verify.road_count != tile.road_count || verify.bldg_count != tile.bldg_count ||
         verify.vegt_count != tile.vegt_count || verify.prop_count != tile.prop_count ||
         verify.poi_count != tile.poi_count || verify.pt_route_count != tile.pt_route_count ||
-        verify.pt_stop_count != tile.pt_stop_count) {
+        verify.pt_stop_count != tile.pt_stop_count || verify.pt_sched_count != tile.pt_sched_count ||
+        verify.pt_stop_dep_count != tile.pt_stop_dep_count) {
         fprintf(stderr, "Round-trip verification failed (%d)\n", (int)res);
         free(bin);
         ds_tile_free(&verify);

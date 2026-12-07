@@ -96,6 +96,46 @@ static bool eval_ped_road_pos(
     return true;
 }
 
+/* Returns true if local tile coordinate (lx, lz) is inside an urban activity area
+ * (near a transit stop, shop/civic POI, or built-up block), avoiding empty outskirts crowds.
+ * Synthetic unit-test tiles with no stops/POIs/buildings bypass clustering cleanly.
+ */
+static bool ped_spot_is_urban(const ds_tile_data_t *tile, float lx, float lz) {
+    if (tile == nullptr) return false;
+    if (tile->pt_stop_count == 0U && tile->poi_count == 0U && tile->bldg_count == 0U) {
+        return true;
+    }
+    for (uint32_t i = 0; i < tile->pt_stop_count; ++i) {
+        float dx = tile->pt_stops[i].x - lx;
+        float dz = tile->pt_stops[i].z - lz;
+        if (dx * dx + dz * dz <= 42.0f * 42.0f) return true;
+    }
+    for (uint32_t i = 0; i < tile->poi_count; ++i) {
+        float dx = tile->pois[i].x - lx;
+        float dz = tile->pois[i].z - lz;
+        if (dx * dx + dz * dz <= 50.0f * 50.0f) return true;
+    }
+    for (uint32_t i = 0; i < tile->bldg_count; ++i) {
+        const ds_dsmt_bldg_t *b = &tile->bldgs[i];
+        if (b->pt_count == 0U || b->first_pt >= tile->bldg_pt_count) continue;
+        float dx = tile->bldg_pts[b->first_pt].x - lx;
+        float dz = tile->bldg_pts[b->first_pt].z - lz;
+        if (dx * dx + dz * dz <= 28.0f * 28.0f) return true;
+    }
+    return false;
+}
+
+static bool ped_too_close_to_others(const ds_pedestrians_t *p, float wx, float wz, float min_dist) {
+    float min_sq = min_dist * min_dist;
+    for (int j = 0; j < DS_PED_MAX_AGENTS; ++j) {
+        if (!p->agents[j].active) continue;
+        float dx = p->agents[j].pos.x - wx;
+        float dz = p->agents[j].pos.z - wz;
+        if (dx * dx + dz * dz < min_sq) return true;
+    }
+    return false;
+}
+
 static bool try_spawn_crosswalk_ped(
     ds_pedestrians_t *p,
     const ds_world_view_t *world,
@@ -114,18 +154,10 @@ static bool try_spawn_crosswalk_ped(
         float wx = x->x * tref->scale.x + tref->offset.x;
         float wz = x->z * tref->scale.z + tref->offset.z;
         float d = hypotf(wx - player->pos.x, wz - player->pos.z);
-        if (d < 16.0f || d > 135.0f) continue;
+        if (d < 18.0f || d > 125.0f) continue;
 
-        /* Avoid crowding same crosswalk */
-        bool busy = false;
-        for (int j = 0; j < DS_PED_MAX_AGENTS; ++j) {
-            if (p->agents[j].active && p->agents[j].role == DS_PED_CROSSWALK &&
-                hypotf(p->agents[j].pos.x - wx, p->agents[j].pos.z - wz) < 8.0f) {
-                busy = true;
-                break;
-            }
-        }
-        if (busy) continue;
+        /* Avoid crowding same crosswalk or nearby walkers */
+        if (ped_too_close_to_others(p, wx, wz, 16.0f)) continue;
 
         /* Crosswalk spans laterally across road width perpendicular to road heading */
         float span = fmaxf(x->width_m * 0.55f, 3.6f);
@@ -145,8 +177,8 @@ static bool try_spawn_crosswalk_ped(
         a->cross_b = (ds_vec3_t){wx + rx * span, wy, wz + rz * span};
         a->cross_t = 0.0f;
         a->dir = (ped_rng(&p->rng_state) & 1U) ? 1 : -1;
-        a->wait_timer = 1.2f + ped_f01(&p->rng_state) * 2.4f;
-        a->speed_mps = 1.32f + ped_f01(&p->rng_state) * 0.25f;
+        a->wait_timer = 1.6f + ped_f01(&p->rng_state) * 3.0f;
+        a->speed_mps = 1.28f + ped_f01(&p->rng_state) * 0.24f;
         a->pos = (a->dir > 0) ? a->cross_a : a->cross_b;
         a->yaw_rad = atan2f(-(rx * (float)a->dir), -(rz * (float)a->dir));
         return true;
@@ -164,7 +196,7 @@ static bool try_spawn_road_agent(
 ) {
     float drive_sign = (country && country->drive_side == DS_DRIVE_LEFT) ? -1.0f : 1.0f;
 
-    for (int attempt = 0; attempt < 22; ++attempt) {
+    for (int attempt = 0; attempt < 28; ++attempt) {
         const ds_world_tile_ref_t *tref = &world->tiles[ped_rng(&p->rng_state) % world->tile_count];
         const ds_tile_data_t *tile = tref->tile;
         if (tile == nullptr || tile->road_count == 0U) continue;
@@ -176,10 +208,11 @@ static bool try_spawn_road_agent(
         if ((r->flags & DS_ROAD_FLAG_BRIDGE) != 0U) continue;
 
         if (role == DS_PED_SIDEWALK && (r->flags & (DS_ROAD_FLAG_SIDEWALK_L | DS_ROAD_FLAG_SIDEWALK_R)) == 0U &&
-            r->road_class != DS_ROAD_RESIDENTIAL && r->road_class != DS_ROAD_LIVING_STREET) {
+            r->road_class != DS_ROAD_RESIDENTIAL && r->road_class != DS_ROAD_LIVING_STREET &&
+            r->road_class != DS_ROAD_PEDESTRIAN) {
             continue;
         }
-        if (role == DS_PED_CYCLIST && r->road_class == DS_ROAD_PEDESTRIAN) continue;
+        if (role == DS_PED_CYCLIST && (r->road_class == DS_ROAD_PEDESTRIAN || r->road_class == DS_ROAD_SERVICE)) continue;
 
         uint32_t seg = ped_rng(&p->rng_state) % (r->pt_count - 1U);
         int8_t dir = ((r->flags & DS_ROAD_FLAG_ONEWAY) == 0U && (ped_rng(&p->rng_state) & 1U)) ? -1 : 1;
@@ -196,7 +229,16 @@ static bool try_spawn_road_agent(
         if (slen < 5.0f) continue;
 
         float dp = hypotf(pos.x - player->pos.x, pos.z - player->pos.z);
-        if (dp < 18.0f || dp > 135.0f) continue;
+        if (dp < 20.0f || dp > 125.0f) continue;
+
+        /* Cluster sidewalk walkers around urban blocks, transit stops & POIs (no rural outskirts crowds). */
+        float sx = tref->scale.x > 0.01f ? tref->scale.x : 1.0f;
+        float sz = tref->scale.z > 0.01f ? tref->scale.z : 1.0f;
+        float lx = (pos.x - tref->offset.x) / sx;
+        float lz = (pos.z - tref->offset.z) / sz;
+        if (role == DS_PED_SIDEWALK && !ped_spot_is_urban(tile, lx, lz)) continue;
+
+        if (ped_too_close_to_others(p, pos.x, pos.z, 18.0f)) continue;
 
         ds_ped_agent_t *a = &p->agents[slot];
         *a = (ds_ped_agent_t){};
@@ -213,8 +255,8 @@ static bool try_spawn_road_agent(
         a->pos = pos;
         a->yaw_rad = yaw;
         a->speed_mps = (role == DS_PED_CYCLIST)
-            ? (4.4f + ped_f01(&p->rng_state) * 1.4f)
-            : (1.25f + ped_f01(&p->rng_state) * 0.35f);
+            ? (4.3f + ped_f01(&p->rng_state) * 1.3f)
+            : (1.20f + ped_f01(&p->rng_state) * 0.30f);
         return true;
     }
     return false;
@@ -249,10 +291,11 @@ void ds_pedestrians_step(
     p->cyclist_too_close_violation = false;
     p->ped_collision_violation = false;
 
+    /* Calm German mid-size town pedestrian density (v0.6.3: ~3.5x reduction). */
     uint32_t max_agents = 0U;
-    if (density == 1U) max_agents = 10U;
-    else if (density == 2U) max_agents = 18U;
-    else if (density >= 3U) max_agents = DS_PED_MAX_AGENTS;
+    if (density == 1U) max_agents = 3U;
+    else if (density == 2U) max_agents = 5U;
+    else if (density >= 3U) max_agents = 9U;
 
     if (max_agents == 0U || world->tile_count == 0U) {
         for (int i = 0; i < DS_PED_MAX_AGENTS; ++i) p->agents[i].active = false;
@@ -269,15 +312,15 @@ void ds_pedestrians_step(
     }
 
     p->spawn_accum += dt;
-    if (active < max_agents && p->spawn_accum >= 0.18f) {
+    if (active < max_agents && p->spawn_accum >= 0.30f) {
         p->spawn_accum = 0.0f;
-        int batch = (active < max_agents / 2U) ? 4 : 1;
+        int batch = (active == 0U) ? 2 : 1;
         for (int i = 0; i < DS_PED_MAX_AGENTS && batch > 0 && active < max_agents; ++i) {
             if (p->agents[i].active) continue;
             uint32_t r = ped_rng(&p->rng_state) % 10U;
             bool ok = false;
-            if (r < 3U) ok = try_spawn_crosswalk_ped(p, world, player, i);
-            else if (r < 6U) ok = try_spawn_road_agent(p, world, country, player, DS_PED_CYCLIST, i);
+            if (r < 2U) ok = try_spawn_crosswalk_ped(p, world, player, i);
+            else if (r < 4U) ok = try_spawn_road_agent(p, world, country, player, DS_PED_CYCLIST, i);
             if (!ok) ok = try_spawn_road_agent(p, world, country, player, DS_PED_SIDEWALK, i);
             if (ok) active++;
             batch--;
@@ -399,7 +442,13 @@ void ds_pedestrians_step(
                 }
             }
             if (eval_ped_road_pos(tref, a->road_idx, a->seg_idx, a->seg_t, a->dir, lat, &npos, &nyaw, &slen)) {
-                a->pos = npos;
+                a->pos.x = npos.x;
+                a->pos.z = npos.z;
+                if (fabsf(npos.y - a->pos.y) > 2.0f) {
+                    a->pos.y = npos.y;
+                } else {
+                    a->pos.y += (npos.y - a->pos.y) * (1.0f - expf(-dt * 10.0f));
+                }
                 a->yaw_rad = nyaw;
             }
 
