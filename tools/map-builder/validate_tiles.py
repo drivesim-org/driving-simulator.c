@@ -321,8 +321,8 @@ def validate_directory(
     # Per-tile checks (Checks 2, 3, 5, 6, 7)
     for (tx, ty), t in sorted(tiles.items()):
         # Spatial hash for intra-tile junction elevation check
-        # bucket -> list of (x, y, z, osm_id, name, is_bridge, is_tunnel, is_ramp, is_endpoint)
-        jhash: dict[tuple[int, int], list[tuple[float, float, float, int, str, bool, bool, bool, bool]]] = defaultdict(list)
+        # bucket -> list of (x, y, z, osm_id, name, is_bridge, is_tunnel, is_ramp, is_endpoint, road_class, flags)
+        jhash: dict[tuple[int, int], list[tuple[float, float, float, int, str, bool, bool, bool, bool, int, int]]] = defaultdict(list)
 
         for r in t.roads:
             is_bridge = (r.flags & FLAG_BRIDGE) != 0
@@ -356,7 +356,7 @@ def validate_directory(
 
                 bx = int(math.floor(x / 0.25))
                 bz = int(math.floor(z / 0.25))
-                jhash[(bx, bz)].append((x, y, z, r.osm_id, r.name, is_bridge, is_tunnel, is_ramp, is_ep))
+                jhash[(bx, bz)].append((x, y, z, r.osm_id, r.name, is_bridge, is_tunnel, is_ramp, is_ep, r.road_class, r.flags))
 
             # Segment slope, step & terrain-poke checks
             for idx in range(n_pts - 1):
@@ -467,7 +467,8 @@ def validate_directory(
                                 lat, lon = t.local_to_geo(a[0], a[2])
                                 record(
                                     "junction_mismatch",
-                                    f"tile=({tx},{ty}) ({lat:.6f},{lon:.6f}) osm={a[3]} '{a[4]}' vs osm={b[3]} '{b[4]}': "
+                                    f"tile=({tx},{ty}) ({lat:.6f},{lon:.6f}) osm={a[3]} '{a[4]}' (cls={a[9]},fl={a[10]:#x}) "
+                                    f"vs osm={b[3]} '{b[4]}' (cls={b[9]},fl={b[10]:#x}): "
                                     f"y={a[1]:.3f}m vs {b[1]:.3f}m (diff={diff:.3f}m > {max_junction_diff_m:.2f}m)",
                                 )
 

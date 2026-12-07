@@ -818,7 +818,7 @@ class GlobalDEMGrid:
         gh_max = gh - 1.0
         gw_m2 = gw - 2
         gh_m2 = gh - 2
-        lat_mults = (-1.08, -1.0, 0.0, 1.0, 1.08)
+        lat_mults = (-1.10, -1.0, -0.5, 0.0, 0.5, 1.0, 1.10)
 
         # Precompute clipped grid-space segments for fast exact inner loop (zero trig calls per sample)
         grid_segs: list[tuple[float, float, float, float, float, float, float, float, float, int]] = []
@@ -845,7 +845,7 @@ class GlobalDEMGrid:
                 gxr, gzr = self.geo_to_grid(sla0 - (rz * hw) / m_lat, slo0 + (rx * hw) / m_lon)
                 dgx_hw = gxr - gx0
                 dgz_hw = gzr - gz0
-                n_steps = max(5, int(math.ceil(slen / 3.0)) + 1)
+                n_steps = max(7, int(math.ceil(slen / 2.0)) + 1)
                 grid_segs.append((gx0, gz0, sy0, gx1 - gx0, gz1 - gz0, sy1 - sy0, dgx_hw, dgz_hw, layer_y, n_steps))
 
         dirty = list(range(len(grid_segs)))
@@ -861,7 +861,7 @@ class GlobalDEMGrid:
                     t = k * inv_steps
                     cgx = gx0 + dgx * t
                     cgz = gz0 + dgz * t
-                    ceil_y = (sy0 + dsy * t) + layer_y - 0.060
+                    ceil_y = (sy0 + dsy * t) + layer_y - 0.075
                     for lm in lat_mults:
                         sgx = cgx + dgx_hw * lm
                         sgz = cgz + dgz_hw * lm
@@ -1147,11 +1147,12 @@ def parse_osm_xml(osm_path: Path):
                 skip_indoor_garage = (
                     indoor_val in ("yes", "corridor", "area", "room", "level")
                     or (
-                        hw == "service"
+                        hw in ("service", "pedestrian")
                         and (
                             parking_val in ("multi-storey", "underground", "rooftop")
                             or loc_val == "underground"
                             or (level_val != "" and level_val != "0")
+                            or w_layer < 0
                             or abs(w_layer) >= 2
                             or (bldg_val != "" and bldg_val != "no")
                             or (cov_val == "yes" and (w_layer != 0 or svc_val == "parking_aisle"))
@@ -1451,8 +1452,9 @@ def build_tiles(
         bridge_val = tags.get("bridge", "").strip().lower()
         is_bridge_tag = bool(bridge_val) and bridge_val not in ("no", "false", "0")
         tunnel_val = tags.get("tunnel", "").strip().lower()
-        is_tunnel = bool(tunnel_val) and tunnel_val not in ("no", "false", "0")
+        has_tunnel_tag = bool(tunnel_val) and tunnel_val not in ("no", "false", "0")
         layer = parse_signed_int(tags.get("layer"), 0)
+        is_tunnel = has_tunnel_tag or (layer < 0)
         is_elevated = (is_bridge_tag or layer > 0) and not is_tunnel
 
         orig_seg_lens: list[float] = []
@@ -1511,6 +1513,7 @@ def build_tiles(
             "layer": layer,
             "is_elevated": is_elevated,
             "is_tunnel": is_tunnel,
+            "has_tunnel_tag": has_tunnel_tag,
             "name": sanitize_tab(tags.get("name")),
             "ref": sanitize_tab(tags.get("ref")),
         })
@@ -1522,8 +1525,9 @@ def build_tiles(
         ttags = tw["tags"]
         bval = ttags.get("bridge", "").strip().lower()
         tval = ttags.get("tunnel", "").strip().lower()
-        is_t_tunnel = bool(tval) and tval not in ("no", "false", "0")
+        has_t_tunnel_tag = bool(tval) and tval not in ("no", "false", "0")
         tlayer = parse_signed_int(ttags.get("layer"), 0)
+        is_t_tunnel = has_t_tunnel_tag or (tlayer < 0)
         is_t_elev = ((bool(bval) and bval not in ("no", "false", "0")) or tlayer > 0) and not is_t_tunnel
         work_nds, work_seg_lens, total_len = subdivide_nds(orig_nds, 12.0 if is_t_elev else 22.0)
         parsed_trams.append({
@@ -1536,6 +1540,7 @@ def build_tiles(
             "layer": tlayer,
             "is_elevated": is_t_elev,
             "is_tunnel": is_t_tunnel,
+            "has_tunnel_tag": has_t_tunnel_tag,
         })
 
     # Pass B — Unified Connected Bridge Components + Global Per-Node Elevation Solver (Roads & Trams)
@@ -1970,7 +1975,7 @@ def build_tiles(
     ground_blend_segs: list[tuple[float, float, float, float, float, float, float, float]] = []
     ground_clearance_segs: list[tuple[float, float, float, float, float, float, float, float]] = []
     for pr in parsed_roads:
-        if pr["is_elevated"] or pr["is_tunnel"]:
+        if pr["is_elevated"] or pr["has_tunnel_tag"]:
             continue
         wnds = pr["work_nds"]
         hw = max(1.5, pr["width_m"] * 0.5)
@@ -1983,11 +1988,11 @@ def build_tiles(
             seg = (lat0, lon0, y0, lat1, lon1, y1, hw, layer_y)
             ground_clearance_segs.append(seg)
             # Only pull terrain UP smoothly for non-embankment ground spans (ramps stay on 3D embankment walls)
-            if 0.5 * (y0 + y1) <= 0.5 * (dem_base[u] + dem_base[v]) + 0.55:
+            if not pr["is_tunnel"] and 0.5 * (y0 + y1) <= 0.5 * (dem_base[u] + dem_base[v]) + 0.55:
                 ground_blend_segs.append(seg)
 
     for tw in parsed_trams:
-        if tw["is_elevated"] or tw["is_tunnel"]:
+        if tw["is_elevated"] or tw["has_tunnel_tag"]:
             continue
         wnds = tw["work_nds"]
         for i in range(len(wnds) - 1):
@@ -1997,7 +2002,7 @@ def build_tiles(
             y0, y1 = node_y[u], node_y[v]
             seg = (lat0, lon0, y0, lat1, lon1, y1, 1.4, 0.145)
             ground_clearance_segs.append(seg)
-            if 0.5 * (y0 + y1) <= 0.5 * (dem_base[u] + dem_base[v]) + 0.55:
+            if not tw["is_tunnel"] and 0.5 * (y0 + y1) <= 0.5 * (dem_base[u] + dem_base[v]) + 0.55:
                 ground_blend_segs.append(seg)
 
     global_dem = GlobalDEMGrid(tx_min, tx_max, ty_min, ty_max, zoom, dem)
