@@ -1158,7 +1158,7 @@ def parse_osm_xml(osm_path: Path):
                             or (bldg_val != "" and bldg_val != "no")
                             or (cov_val == "yes" and (w_layer != 0 or svc_val == "parking_aisle"))
                             or (svc_val == "parking_aisle" and w_layer != 0)
-                            or (hw == "service" and (tun_val == "yes" or (tun_val == "building_passage" and w_layer != 0)))
+                            or (hw == "service" and tun_val not in ("", "no", "false", "0") and (tun_val == "yes" or w_layer != 0 or tags.get("name", "").strip() == ""))
                         )
                     )
                 )
