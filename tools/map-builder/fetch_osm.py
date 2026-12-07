@@ -1143,6 +1143,7 @@ def parse_osm_xml(osm_path: Path):
                 cov_val = tags.get("covered", "").strip().lower()
                 svc_val = tags.get("service", "").strip().lower()
                 bldg_val = tags.get("building", "").strip().lower()
+                tun_val = tags.get("tunnel", "").strip().lower()
                 w_layer = parse_signed_int(tags.get("layer"), 0)
                 skip_indoor_garage = (
                     indoor_val in ("yes", "corridor", "area", "room", "level")
@@ -1157,6 +1158,7 @@ def parse_osm_xml(osm_path: Path):
                             or (bldg_val != "" and bldg_val != "no")
                             or (cov_val == "yes" and (w_layer != 0 or svc_val == "parking_aisle"))
                             or (svc_val == "parking_aisle" and w_layer != 0)
+                            or (hw == "service" and (tun_val == "yes" or (tun_val == "building_passage" and w_layer != 0)))
                         )
                     )
                 )
@@ -1590,8 +1592,7 @@ def build_tiles(
     ground_adj: dict[int, list[tuple[int, float]]] = defaultdict(list)
     bridge_adj: dict[int, list[tuple[int, float]]] = defaultdict(list)
     ground_nodes_set: set[int] = set()
-    tunnel_nodes_set: set[int] = set()
-    ground_node_layers: dict[int, set[int]] = defaultdict(set)
+    node_tie_keys: dict[int, set[tuple[bool, int]]] = defaultdict(set)
     elev_nodes_set: set[int] = set(node_bridge_clear.keys())
     all_nodes_set: set[int] = set()
 
@@ -1620,11 +1621,10 @@ def build_tiles(
         base_g = BRIDGE_RAMP_MAX_GRADE if is_elev else ROAD_MAX_GRADE.get(pr["rclass"], 0.105)
         for nid in wnds:
             all_nodes_set.add(nid)
-            if is_tun:
-                tunnel_nodes_set.add(nid)
-            elif not is_elev:
-                ground_nodes_set.add(nid)
-                ground_node_layers[nid].add(w_layer)
+            if not is_elev:
+                node_tie_keys[nid].add((is_tun, w_layer))
+                if not is_tun:
+                    ground_nodes_set.add(nid)
         for i in range(len(wnds) - 1):
             u, v, sd = wnds[i], wnds[i + 1], wlens[i]
             register_edge(u, v, sd, base_g)
@@ -1643,11 +1643,10 @@ def build_tiles(
         w_layer = tw["layer"]
         for nid in wnds:
             all_nodes_set.add(nid)
-            if is_tun:
-                tunnel_nodes_set.add(nid)
-            elif not is_elev:
-                ground_nodes_set.add(nid)
-                ground_node_layers[nid].add(w_layer)
+            if not is_elev:
+                node_tie_keys[nid].add((is_tun, w_layer))
+                if not is_tun:
+                    ground_nodes_set.add(nid)
         for i in range(len(wnds) - 1):
             u, v, sd = wnds[i], wnds[i + 1], wlens[i]
             register_edge(u, v, sd, TRAM_MAX_GRADE)
@@ -1658,12 +1657,12 @@ def build_tiles(
                 ground_adj[u].append((v, max(sd, 0.1)))
                 ground_adj[v].append((u, max(sd, 0.1)))
 
-    # Tie rare near-coincident same-layer ground OSM nodes (< 0.15m apart) so junctions never have a height step
+    # Tie rare near-coincident same-level OSM nodes (< 0.15m apart) within matching (is_tunnel, layer) groups
     mid_lat_reg = 0.5 * (min_lat + max_lat)
     reg_m_lat, reg_m_lon = geo_origin_scales(mid_lat_reg)
-    ground_only_nodes = ground_nodes_set - elev_nodes_set - tunnel_nodes_set
+    tie_cand_nodes = set(node_tie_keys.keys()) - elev_nodes_set
     spatial_hash: dict[tuple[int, int], list[int]] = defaultdict(list)
-    for nid in ground_only_nodes:
+    for nid in tie_cand_nodes:
         la, lo = nodes[nid]
         bx = int(math.floor(lo * reg_m_lon / 0.20))
         bz = int(math.floor(la * reg_m_lat / 0.20))
@@ -1679,11 +1678,11 @@ def build_tiles(
                 same_cell = (dx_b == 0 and dz_b == 0)
                 for idx_a, u in enumerate(bucket_nids):
                     la_u, lo_u = nodes[u]
-                    lu = ground_node_layers[u]
+                    ku = node_tie_keys[u]
                     start_b = idx_a + 1 if same_cell else 0
                     for idx_b in range(start_b, len(other)):
                         v = other[idx_b]
-                        if not (lu & ground_node_layers[v]):
+                        if not (ku & node_tie_keys[v]):
                             continue
                         la_v, lo_v = nodes[v]
                         d_m = math.hypot((lo_v - lo_u) * reg_m_lon, (la_v - la_u) * reg_m_lat)

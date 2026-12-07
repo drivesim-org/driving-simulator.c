@@ -458,8 +458,8 @@ def validate_directory(
                             if a[6] != b[6]:
                                 continue
                             diff = abs(a[1] - b[1])
-                            # Ignore multi-level crossings separated by > 2.2m (ramp over underpass)
-                            if diff > 2.20 and (a[5] or b[5] or a[7] or b[7]):
+                            # Ignore multi-level crossings separated by > 2.2m (bridge/ramp/tunnel grade separation)
+                            if diff > 2.20 and (a[5] or b[5] or a[6] or b[6] or a[7] or b[7]):
                                 continue
                             if diff > max_junction_diff_seen:
                                 max_junction_diff_seen = diff
