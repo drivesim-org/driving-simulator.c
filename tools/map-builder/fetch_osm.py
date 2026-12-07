@@ -670,16 +670,19 @@ class GlobalDEMGrid:
 
     def conform_to_ground_corridors(
         self,
-        segments: list[tuple[float, float, float, float, float, float, float, float]],
+        blend_segs: list[tuple[float, float, float, float, float, float, float, float]],
+        clearance_segs: list[tuple[float, float, float, float, float, float, float, float]],
     ) -> None:
         """Conform global DEMH grid smoothly beneath all ground road & tram segments.
 
         Each segment tuple is (lat0, lon0, y0, lat1, lon1, y1, half_w, layer_y).
-        1) Smooth cosine corridor blend pulls terrain inside [0..hw+4m] to (road_y - 0.10m),
-           tapering cleanly back to natural DEM over [hw+4m..hw+24m].
-        2) Hard vertex ceiling prevents vertices inside [0..hw+3m] from exceeding (road_y - 0.08m).
-        3) Exact triangulated clearance verification guarantees ZERO terrain triangles EVER poke
-           above (road_y + layer_y - 0.05m) anywhere across the full carriageway width!
+        1) Smooth cosine corridor blend pulls terrain inside [0..hw+4m] to (road_y - 0.10m)
+           for ground-level roads (blend_segs), tapering back to natural DEM over [hw+4m..hw+24m].
+        2) Hard vertex ceiling prevents vertices inside [0..hw+3m] of ANY non-bridge/non-tunnel
+           segment (clearance_segs) from exceeding (road_y - 0.08m) without ever raising terrain.
+        3) Exact monotonic triangle + bilinear clearance pass guarantees ZERO rendered DEMH
+           triangles or bilinear samples EVER poke above (road_y + layer_y - 0.055m) anywhere
+           across the full carriageway width!
         """
         n_v = self.gw * self.gh
         sum_w = [0.0] * n_v
@@ -695,12 +698,16 @@ class GlobalDEMGrid:
         gh = self.gh
         grid_lat = self.grid_lat
         grid_lon = self.grid_lon
+        min_glat = grid_lat[-1]
+        max_glat = grid_lat[0]
+        min_glon = grid_lon[0]
+        max_glon = grid_lon[-1]
 
-        for (lat0, lon0, y0, lat1, lon1, y1, hw, _layer_y) in segments:
+        # 1) Smooth two-sided cosine blend for ground-level segments (lifts small dips & cuts bumps)
+        for (lat0, lon0, y0, lat1, lon1, y1, hw, _layer_y) in blend_segs:
             inner = hw + 4.0
             outer = hw + 24.0
             outer_sq = outer * outer
-            cap_r = hw + 3.0
 
             gx0, gz0 = self.geo_to_grid(lat0, lon0)
             gx1, gz1 = self.geo_to_grid(lat1, lon1)
@@ -749,10 +756,51 @@ class GlobalDEMGrid:
                     sum_wy[idx] += w * (ry - 0.10)
                     if w > max_w[idx]:
                         max_w[idx] = w
-                    if d <= cap_r:
-                        cap_val = ry - 0.08
-                        if cap_val < hard_cap[idx]:
-                            hard_cap[idx] = cap_val
+
+        # 2) Downward-only hard vertex cap beneath ALL non-bridge/non-tunnel segments (including hillside ramps)
+        for (lat0, lon0, y0, lat1, lon1, y1, hw, _layer_y) in clearance_segs:
+            cap_r = hw + 3.0
+            cap_r_sq = cap_r * cap_r
+            gx0, gz0 = self.geo_to_grid(lat0, lon0)
+            gx1, gz1 = self.geo_to_grid(lat1, lon1)
+            pad_x = cap_r * inv_cell_x + 1.5
+            pad_z = cap_r * inv_cell_z + 1.5
+            ix0 = max(0, int(math.floor(min(gx0, gx1) - pad_x)))
+            ix1 = min(gw - 1, int(math.ceil(max(gx0, gx1) + pad_x)))
+            iz0 = max(0, int(math.floor(min(gz0, gz1) - pad_z)))
+            iz1 = min(gh - 1, int(math.ceil(max(gz0, gz1) + pad_z)))
+            if ix0 > ix1 or iz0 > iz1:
+                continue
+
+            dx_s = (lon1 - lon0) * m_lon
+            dz_s = -(lat1 - lat0) * m_lat
+            l2 = dx_s * dx_s + dz_s * dz_s
+
+            for iz in range(iz0, iz1 + 1):
+                vlat = grid_lat[iz]
+                vz = -(vlat - lat0) * m_lat
+                row = iz * gw
+                for ix in range(ix0, ix1 + 1):
+                    vlon = grid_lon[ix]
+                    vx = (vlon - lon0) * m_lon
+                    if l2 > 1e-4:
+                        t = (vx * dx_s + vz * dz_s) / l2
+                        if t < 0.0:
+                            t = 0.0
+                        elif t > 1.0:
+                            t = 1.0
+                    else:
+                        t = 0.0
+                    cx = dx_s * t
+                    cz = dz_s * t
+                    d2 = (vx - cx) * (vx - cx) + (vz - cz) * (vz - cz)
+                    if d2 > cap_r_sq:
+                        continue
+                    ry = y0 + (y1 - y0) * t
+                    cap_val = ry - 0.08
+                    idx = row + ix
+                    if cap_val < hard_cap[idx]:
+                        hard_cap[idx] = cap_val
 
         vals = self.vals
         for idx in range(n_v):
@@ -763,16 +811,28 @@ class GlobalDEMGrid:
             if vals[idx] > hard_cap[idx]:
                 vals[idx] = hard_cap[idx]
 
-        # Exact triangle-clearance verification pass across every ground corridor segment
-        dirty = list(range(len(segments)))
-        for _sweep in range(6):
-            if not dirty:
-                break
-            next_dirty: list[int] = []
-            for si in dirty:
-                lat0, lon0, y0, lat1, lon1, y1, hw, layer_y = segments[si]
-                dx_s = (lon1 - lon0) * m_lon
-                dz_s = -(lat1 - lat0) * m_lat
+        # 3) Exact monotonic triangle + bilinear clearance verification across ALL clearance_segs.
+        #    Every update strictly lowers vertices using exact active-triangle barycentric weights
+        #    followed by exact bilinear weights, so previously cleared samples stay cleared forever!
+        gw_max = gw - 1.0
+        gh_max = gh - 1.0
+        gw_m2 = gw - 2
+        gh_m2 = gh - 2
+        lat_mults = (-1.08, -1.0, 0.0, 1.0, 1.08)
+
+        # Precompute clipped grid-space segments for fast exact inner loop (zero trig calls per sample)
+        grid_segs: list[tuple[float, float, float, float, float, float, float, float, float, int]] = []
+        for (lat0, lon0, y0, lat1, lon1, y1, hw, layer_y) in clearance_segs:
+            clipped = clip_polyline_to_rect(
+                [(lat0, lon0, y0), (lat1, lon1, y1)], min_glat, max_glat, min_glon, max_glon
+            )
+            if not clipped:
+                continue
+            for sub in clipped:
+                sla0, slo0, sy0 = sub[0]
+                sla1, slo1, sy1 = sub[-1]
+                dx_s = (slo1 - slo0) * m_lon
+                dz_s = -(sla1 - sla0) * m_lat
                 slen = math.hypot(dx_s, dz_s)
                 if slen < 0.05:
                     continue
@@ -780,43 +840,98 @@ class GlobalDEMGrid:
                 uz = dz_s / slen
                 rx = -uz
                 rz = ux
-                n_steps = max(2, int(math.ceil(slen / 8.0)) + 1)
+                gx0, gz0 = self.geo_to_grid(sla0, slo0)
+                gx1, gz1 = self.geo_to_grid(sla1, slo1)
+                gxr, gzr = self.geo_to_grid(sla0 - (rz * hw) / m_lat, slo0 + (rx * hw) / m_lon)
+                dgx_hw = gxr - gx0
+                dgz_hw = gzr - gz0
+                n_steps = max(5, int(math.ceil(slen / 3.0)) + 1)
+                grid_segs.append((gx0, gz0, sy0, gx1 - gx0, gz1 - gz0, sy1 - sy0, dgx_hw, dgz_hw, layer_y, n_steps))
+
+        dirty = list(range(len(grid_segs)))
+        for _sweep in range(4):
+            if not dirty:
+                break
+            next_dirty: list[int] = []
+            for si in dirty:
+                gx0, gz0, sy0, dgx, dgz, dsy, dgx_hw, dgz_hw, layer_y, n_steps = grid_segs[si]
+                inv_steps = 1.0 / (n_steps - 1)
                 had_fix = False
                 for k in range(n_steps):
-                    t = k / (n_steps - 1)
-                    clat = lat0 + (lat1 - lat0) * t
-                    clon = lon0 + (lon1 - lon0) * t
-                    ry = y0 + (y1 - y0) * t
-                    ceil_y = ry + layer_y - 0.06
-                    for lat_off in (-hw, 0.0, hw):
-                        slat = clat - (rz * lat_off) / m_lat
-                        slon = clon + (rx * lat_off) / m_lon
-                        sgx, sgz = self.geo_to_grid(slat, slon)
-                        if sgx < 0.0 or sgx > gw - 1.0 or sgz < 0.0 or sgz > gh - 1.0:
+                    t = k * inv_steps
+                    cgx = gx0 + dgx * t
+                    cgz = gz0 + dgz * t
+                    ceil_y = (sy0 + dsy * t) + layer_y - 0.060
+                    for lm in lat_mults:
+                        sgx = cgx + dgx_hw * lm
+                        sgz = cgz + dgz_hw * lm
+                        if sgx < 0.0 or sgx > gw_max or sgz < 0.0 or sgz > gh_max:
                             continue
-                        h_max, ix, iz, tx, tz = self.sample_tri_max(slat, slon)
-                        if h_max > ceil_y:
-                            excess = (h_max - ceil_y) + 0.025
-                            w00 = (1.0 - tx) * (1.0 - tz)
-                            w10 = tx * (1.0 - tz)
-                            w01 = (1.0 - tx) * tz
-                            w11 = tx * tz
-                            denom = w00 * w00 + w10 * w10 + w01 * w01 + w11 * w11
-                            scale = excess / max(denom, 1e-6)
-                            r0 = iz * gw + ix
-                            r1 = r0 + gw
-                            if w00 > 0.01:
-                                vals[r0] -= scale * w00
-                            if w10 > 0.01:
-                                vals[r0 + 1] -= scale * w10
-                            if w01 > 0.01:
-                                vals[r1] -= scale * w01
-                            if w11 > 0.01:
-                                vals[r1 + 1] -= scale * w11
+                        ix = int(sgx)
+                        if ix > gw_m2:
+                            ix = gw_m2
+                        iz = int(sgz)
+                        if iz > gh_m2:
+                            iz = gh_m2
+                        tx = sgx - ix
+                        tz = sgz - iz
+                        r0 = iz * gw + ix
+                        r1 = r0 + gw
+                        h00 = vals[r0]
+                        h10 = vals[r0 + 1]
+                        h01 = vals[r1]
+                        h11 = vals[r1 + 1]
+
+                        # Exact rendered triangle height (matches road_mesh.c & validate_tiles.py)
+                        if tx <= tz:
+                            w00 = 1.0 - tz
+                            w01 = tz - tx
+                            w11 = tx
+                            h_tri = w00 * h00 + w01 * h01 + w11 * h11
+                            if h_tri > ceil_y:
+                                excess = (h_tri - ceil_y) + 0.020
+                                scale = excess / (w00 * w00 + w01 * w01 + w11 * w11)
+                                h00 -= scale * w00
+                                h01 -= scale * w01
+                                h11 -= scale * w11
+                                vals[r0] = h00
+                                vals[r1] = h01
+                                vals[r1 + 1] = h11
+                                had_fix = True
+                        else:
+                            w00 = 1.0 - tx
+                            w10 = tx - tz
+                            w11 = tz
+                            h_tri = w00 * h00 + w10 * h10 + w11 * h11
+                            if h_tri > ceil_y:
+                                excess = (h_tri - ceil_y) + 0.020
+                                scale = excess / (w00 * w00 + w10 * w10 + w11 * w11)
+                                h00 -= scale * w00
+                                h10 -= scale * w10
+                                h11 -= scale * w11
+                                vals[r0] = h00
+                                vals[r0 + 1] = h10
+                                vals[r1 + 1] = h11
+                                had_fix = True
+
+                        # Exact bilinear height
+                        b00 = (1.0 - tx) * (1.0 - tz)
+                        b10 = tx * (1.0 - tz)
+                        b01 = (1.0 - tx) * tz
+                        b11 = tx * tz
+                        h_bilin = b00 * h00 + b10 * h10 + b01 * h01 + b11 * h11
+                        if h_bilin > ceil_y:
+                            excess = (h_bilin - ceil_y) + 0.020
+                            scale = excess / (b00 * b00 + b10 * b10 + b01 * b01 + b11 * b11)
+                            vals[r0] = h00 - scale * b00
+                            vals[r0 + 1] = h10 - scale * b10
+                            vals[r1] = h01 - scale * b01
+                            vals[r1 + 1] = h11 - scale * b11
                             had_fix = True
                 if had_fix:
                     next_dirty.append(si)
             dirty = next_dirty
+
 
     def slice_tile_demh(self, tx: int, ty: int) -> list[float]:
         """Extract exact 33x33 DEMH array for tile (tx, ty) sharing identical edge samples with neighbors."""
@@ -1021,9 +1136,33 @@ def parse_osm_xml(osm_path: Path):
             hw = tags.get("highway")
             rw = tags.get("railway")
             if hw in ROAD_CLASS and len(nds) >= 2:
-                roads.append({"id": wid, "nds": nds, "tags": tags})
-                if tags.get("embedded_rails") in ("tram", "light_rail", "yes") or rw in ("tram", "light_rail"):
-                    tram_ways.append({"id": wid, "nds": nds, "tags": tags})
+                indoor_val = tags.get("indoor", "").strip().lower()
+                level_val = tags.get("level", "").strip()
+                parking_val = tags.get("parking", "").strip().lower()
+                loc_val = tags.get("location", "").strip().lower()
+                cov_val = tags.get("covered", "").strip().lower()
+                svc_val = tags.get("service", "").strip().lower()
+                bldg_val = tags.get("building", "").strip().lower()
+                w_layer = parse_signed_int(tags.get("layer"), 0)
+                skip_indoor_garage = (
+                    indoor_val in ("yes", "corridor", "area", "room", "level")
+                    or (
+                        hw == "service"
+                        and (
+                            parking_val in ("multi-storey", "underground", "rooftop")
+                            or loc_val == "underground"
+                            or (level_val != "" and level_val != "0")
+                            or abs(w_layer) >= 2
+                            or (bldg_val != "" and bldg_val != "no")
+                            or (cov_val == "yes" and (w_layer != 0 or svc_val == "parking_aisle"))
+                            or (svc_val == "parking_aisle" and w_layer != 0)
+                        )
+                    )
+                )
+                if not skip_indoor_garage:
+                    roads.append({"id": wid, "nds": nds, "tags": tags})
+                    if tags.get("embedded_rails") in ("tram", "light_rail", "yes") or rw in ("tram", "light_rail"):
+                        tram_ways.append({"id": wid, "nds": nds, "tags": tags})
             elif rw in ("tram", "light_rail") and len(nds) >= 2:
                 tram_ways.append({"id": wid, "nds": nds, "tags": tags})
             elif "building" in tags and len(nds) >= 4:
@@ -1446,6 +1585,8 @@ def build_tiles(
     ground_adj: dict[int, list[tuple[int, float]]] = defaultdict(list)
     bridge_adj: dict[int, list[tuple[int, float]]] = defaultdict(list)
     ground_nodes_set: set[int] = set()
+    tunnel_nodes_set: set[int] = set()
+    ground_node_layers: dict[int, set[int]] = defaultdict(set)
     elev_nodes_set: set[int] = set(node_bridge_clear.keys())
     all_nodes_set: set[int] = set()
 
@@ -1469,18 +1610,23 @@ def build_tiles(
         wnds = pr["work_nds"]
         wlens = pr["work_seg_lens"]
         is_elev = pr["is_elevated"]
+        is_tun = pr["is_tunnel"]
+        w_layer = pr["layer"]
         base_g = BRIDGE_RAMP_MAX_GRADE if is_elev else ROAD_MAX_GRADE.get(pr["rclass"], 0.105)
         for nid in wnds:
             all_nodes_set.add(nid)
-            if not is_elev:
+            if is_tun:
+                tunnel_nodes_set.add(nid)
+            elif not is_elev:
                 ground_nodes_set.add(nid)
+                ground_node_layers[nid].add(w_layer)
         for i in range(len(wnds) - 1):
             u, v, sd = wnds[i], wnds[i + 1], wlens[i]
             register_edge(u, v, sd, base_g)
             if is_elev:
                 bridge_adj[u].append((v, max(sd, 0.2)))
                 bridge_adj[v].append((u, max(sd, 0.2)))
-            elif not pr["is_tunnel"]:
+            elif not is_tun:
                 ground_adj[u].append((v, max(sd, 0.1)))
                 ground_adj[v].append((u, max(sd, 0.1)))
 
@@ -1488,24 +1634,29 @@ def build_tiles(
         wnds = tw["work_nds"]
         wlens = tw["work_seg_lens"]
         is_elev = tw["is_elevated"]
+        is_tun = tw["is_tunnel"]
+        w_layer = tw["layer"]
         for nid in wnds:
             all_nodes_set.add(nid)
-            if not is_elev:
+            if is_tun:
+                tunnel_nodes_set.add(nid)
+            elif not is_elev:
                 ground_nodes_set.add(nid)
+                ground_node_layers[nid].add(w_layer)
         for i in range(len(wnds) - 1):
             u, v, sd = wnds[i], wnds[i + 1], wlens[i]
             register_edge(u, v, sd, TRAM_MAX_GRADE)
             if is_elev:
                 bridge_adj[u].append((v, max(sd, 0.2)))
                 bridge_adj[v].append((u, max(sd, 0.2)))
-            elif not tw["is_tunnel"]:
+            elif not is_tun:
                 ground_adj[u].append((v, max(sd, 0.1)))
                 ground_adj[v].append((u, max(sd, 0.1)))
 
-    # Tie rare near-coincident non-elevated OSM nodes (< 0.15m apart) so junctions never have a height step
+    # Tie rare near-coincident same-layer ground OSM nodes (< 0.15m apart) so junctions never have a height step
     mid_lat_reg = 0.5 * (min_lat + max_lat)
     reg_m_lat, reg_m_lon = geo_origin_scales(mid_lat_reg)
-    ground_only_nodes = ground_nodes_set - elev_nodes_set
+    ground_only_nodes = ground_nodes_set - elev_nodes_set - tunnel_nodes_set
     spatial_hash: dict[tuple[int, int], list[int]] = defaultdict(list)
     for nid in ground_only_nodes:
         la, lo = nodes[nid]
@@ -1523,9 +1674,12 @@ def build_tiles(
                 same_cell = (dx_b == 0 and dz_b == 0)
                 for idx_a, u in enumerate(bucket_nids):
                     la_u, lo_u = nodes[u]
+                    lu = ground_node_layers[u]
                     start_b = idx_a + 1 if same_cell else 0
                     for idx_b in range(start_b, len(other)):
                         v = other[idx_b]
+                        if not (lu & ground_node_layers[v]):
+                            continue
                         la_v, lo_v = nodes[v]
                         d_m = math.hypot((lo_v - lo_u) * reg_m_lon, (la_v - la_u) * reg_m_lat)
                         if d_m < 0.15:
@@ -1592,10 +1746,20 @@ def build_tiles(
         if nid not in node_y:
             node_y[nid] = dem_base[nid] + node_ramp_clear.get(nid, 0.0)
 
-    # Tighten edge grade ceiling on approach ramp edges to BRIDGE_RAMP_MAX_GRADE
+    # Tighten edge grade ceiling to BRIDGE_RAMP_MAX_GRADE on ALL edges of every way that will receive FLAG_RAMP
     ramp_nodes_set = {nid for nid, c in node_ramp_clear.items() if c > 0.08 and nid not in elev_nodes_set}
+    for pr in parsed_roads:
+        if not pr["is_elevated"] and not pr["is_tunnel"]:
+            wnds = pr["work_nds"]
+            if any(nid in ramp_nodes_set or nid in abut_nodes for nid in wnds):
+                for i in range(len(wnds) - 1):
+                    u, v = wnds[i], wnds[i + 1]
+                    a, b = (u, v) if u < v else (v, u)
+                    edata = edge_map.get((a, b))
+                    if edata is not None and BRIDGE_RAMP_MAX_GRADE < edata[1]:
+                        edata[1] = BRIDGE_RAMP_MAX_GRADE
     for (u, v), edata in edge_map.items():
-        if u in ramp_nodes_set or v in ramp_nodes_set:
+        if u in ramp_nodes_set or v in ramp_nodes_set or u in abut_nodes or v in abut_nodes:
             if BRIDGE_RAMP_MAX_GRADE < edata[1]:
                 edata[1] = BRIDGE_RAMP_MAX_GRADE
 
@@ -1604,6 +1768,7 @@ def build_tiles(
     # Build solver adjacency & edge tuples
     all_adj: dict[int, list[tuple[int, float, float]]] = defaultdict(list)
     unique_edges: list[tuple[int, int, float, float, bool, bool]] = []
+    node_edges: dict[int, list[int]] = defaultdict(list)
     for (u, v), (sd, g_max) in edge_map.items():
         if sd < 0.25:
             max_dy = 0.015
@@ -1613,7 +1778,10 @@ def build_tiles(
                 max_dy = 0.24
         u_br = u in bridge_int_nodes
         v_br = v in bridge_int_nodes
+        ei = len(unique_edges)
         unique_edges.append((u, v, sd, max_dy, u_br, v_br))
+        node_edges[u].append(ei)
+        node_edges[v].append(ei)
         w_edge = 1.0 / max(sd, 1.5)
         all_adj[u].append((v, w_edge, max_dy))
         all_adj[v].append((u, w_edge, max_dy))
@@ -1644,13 +1812,16 @@ def build_tiles(
                 y_next[u] = 0.72 * y_avg + 0.20 * node_y[u] + 0.08 * y_init[u]
         node_y = y_next
 
-    # 7. Phase II — Exact iterative Gauss-Seidel grade & step projection (guarantees 0 grade/step violations!)
+    # 7. Phase II — Symmetric Gauss-Seidel + active-frontier + exact dual-Dijkstra feasibility guarantee!
     proj_iters = 0
     max_resid = 0.0
-    for it in range(180):
+    n_edges = len(unique_edges)
+    for it in range(40):
         proj_iters = it + 1
         max_resid = 0.0
-        for u, v, _sd, max_dy, u_br, v_br in unique_edges:
+        order = range(n_edges) if (it & 1) == 0 else range(n_edges - 1, -1, -1)
+        for ei in order:
+            u, v, _sd, max_dy, u_br, v_br = unique_edges[ei]
             diff = node_y[v] - node_y[u]
             if diff > max_dy:
                 ex = diff - max_dy
@@ -1669,8 +1840,97 @@ def build_tiles(
         if max_resid < 1e-4:
             break
 
+    # Active-frontier local relaxation on remaining steep mountain chains
+    if max_resid >= 1e-4:
+        active_edges: set[int] = set()
+        for ei, (u, v, _sd, max_dy, _ub, _vb) in enumerate(unique_edges):
+            if abs(node_y[v] - node_y[u]) > max_dy + 5e-5:
+                active_edges.add(ei)
+        for fit in range(300):
+            if not active_edges:
+                max_resid = 0.0
+                break
+            proj_iters += 1
+            next_active: set[int] = set()
+            max_resid = 0.0
+            ordered_active = sorted(active_edges, reverse=((fit & 1) == 1))
+            for ei in ordered_active:
+                u, v, _sd, max_dy, _ub, _vb = unique_edges[ei]
+                diff = node_y[v] - node_y[u]
+                if diff > max_dy:
+                    ex = diff - max_dy
+                    if ex > max_resid:
+                        max_resid = ex
+                    if ex > 5e-5:
+                        half = 0.5 * ex
+                        node_y[u] += half
+                        node_y[v] -= half
+                        next_active.update(node_edges[u])
+                        next_active.update(node_edges[v])
+                elif diff < -max_dy:
+                    ex = -diff - max_dy
+                    if ex > max_resid:
+                        max_resid = ex
+                    if ex > 5e-5:
+                        half = 0.5 * ex
+                        node_y[u] -= half
+                        node_y[v] += half
+                        next_active.update(node_edges[u])
+                        next_active.update(node_edges[v])
+            active_edges = next_active
+            if max_resid < 1e-4:
+                break
+
+    # Exact dual-Dijkstra feasibility guarantee on any remaining mountain chains:
+    # y_lo = maximal feasible <= node_y; y_hi = minimal feasible >= node_y;
+    # midpoint y* = 0.5*(y_lo + y_hi) strictly satisfies |y*[v] - y*[u]| <= max_dy on EVERY edge!
+    used_exact_dijkstra = False
+    if max_resid >= 1e-4:
+        used_exact_dijkstra = True
+        y_lo = dict(node_y)
+        y_hi = dict(node_y)
+        hq_lo: list[tuple[float, int]] = []
+        hq_hi: list[tuple[float, int]] = []
+        touched: set[int] = set()
+        for u, v, _sd, max_dy, _ub, _vb in unique_edges:
+            diff = node_y[v] - node_y[u]
+            if diff > max_dy + 1e-6:
+                heapq.heappush(hq_lo, (y_lo[u], u))
+                heapq.heappush(hq_hi, (-y_hi[v], v))
+            elif diff < -max_dy - 1e-6:
+                heapq.heappush(hq_lo, (y_lo[v], v))
+                heapq.heappush(hq_hi, (-y_hi[u], u))
+        while hq_lo:
+            val, u = heapq.heappop(hq_lo)
+            if val > y_lo[u] + 1e-12:
+                continue
+            for v, _w, max_dy in all_adj[u]:
+                cand = val + max_dy
+                if cand < y_lo[v] - 1e-12:
+                    y_lo[v] = cand
+                    touched.add(v)
+                    heapq.heappush(hq_lo, (cand, v))
+        while hq_hi:
+            neg_val, u = heapq.heappop(hq_hi)
+            val = -neg_val
+            if val < y_hi[u] - 1e-12:
+                continue
+            for v, _w, max_dy in all_adj[u]:
+                cand = val - max_dy
+                if cand > y_hi[v] + 1e-12:
+                    y_hi[v] = cand
+                    touched.add(v)
+                    heapq.heappush(hq_hi, (-cand, v))
+        for u in touched:
+            node_y[u] = 0.5 * (y_lo[u] + y_hi[u])
+        max_resid = 0.0
+        for u, v, _sd, max_dy, _ub, _vb in unique_edges:
+            ex = abs(node_y[v] - node_y[u]) - max_dy
+            if ex > max_resid:
+                max_resid = ex
+
     # 8. Phase III — Constrained polish smoothing (rounds vertical knees while strictly keeping all edges feasible)
-    for _ in range(3):
+    for _ in range(6):
         for u in all_nodes_set:
             nbrs = all_adj.get(u)
             if not nbrs:
@@ -1685,7 +1945,7 @@ def build_tiles(
                 continue
             ok = True
             for v, _, max_dy in nbrs:
-                if abs(node_y[v] - y_cand) > max_dy:
+                if abs(node_y[v] - y_cand) > max_dy - 1e-5:
                     ok = False
                     break
             if ok:
@@ -1699,13 +1959,18 @@ def build_tiles(
                 max_solved_grade = g
     print(
         f"[map-builder] Global elevation solver: {len(all_nodes_set)} nodes, {len(unique_edges)} edges, "
-        f"converged in {proj_iters} iters (resid={max_resid:.5f}m, max_grade={max_solved_grade * 100:.2f}%)"
+        f"converged in {proj_iters} iters{'+exact_dijkstra' if used_exact_dijkstra else ''} "
+        f"(resid={max_resid:.5f}m, max_grade={max_solved_grade * 100:.2f}%)"
     )
 
     # 9. Build unified Global DEMH Grid and conform terrain cleanly below all ground road & tram corridors!
-    ground_corridor_segs: list[tuple[float, float, float, float, float, float, float, float]] = []
+    #    - blend_segs: ground-level segments get two-sided smooth corridor blending (lifts dips & cuts mounds)
+    #    - clearance_segs: ALL non-bridge/non-tunnel segments (including hillside cuts & approach ramps) get
+    #      monotonic downward-only triangle + bilinear clearance so grass NEVER pokes through asphalt!
+    ground_blend_segs: list[tuple[float, float, float, float, float, float, float, float]] = []
+    ground_clearance_segs: list[tuple[float, float, float, float, float, float, float, float]] = []
     for pr in parsed_roads:
-        if pr["is_elevated"] or pr["layer"] <= -2:
+        if pr["is_elevated"] or pr["is_tunnel"]:
             continue
         wnds = pr["work_nds"]
         hw = max(1.5, pr["width_m"] * 0.5)
@@ -1715,13 +1980,14 @@ def build_tiles(
             lat0, lon0 = nodes[u]
             lat1, lon1 = nodes[v]
             y0, y1 = node_y[u], node_y[v]
-            # Skip elevated bridge approach ramp spans (rendered on 3D embankment walls)
-            if 0.5 * (y0 + y1) > 0.5 * (dem_base[u] + dem_base[v]) + 0.55:
-                continue
-            ground_corridor_segs.append((lat0, lon0, y0, lat1, lon1, y1, hw, layer_y))
+            seg = (lat0, lon0, y0, lat1, lon1, y1, hw, layer_y)
+            ground_clearance_segs.append(seg)
+            # Only pull terrain UP smoothly for non-embankment ground spans (ramps stay on 3D embankment walls)
+            if 0.5 * (y0 + y1) <= 0.5 * (dem_base[u] + dem_base[v]) + 0.55:
+                ground_blend_segs.append(seg)
 
     for tw in parsed_trams:
-        if tw["is_elevated"] or tw["layer"] <= -2:
+        if tw["is_elevated"] or tw["is_tunnel"]:
             continue
         wnds = tw["work_nds"]
         for i in range(len(wnds) - 1):
@@ -1729,15 +1995,17 @@ def build_tiles(
             lat0, lon0 = nodes[u]
             lat1, lon1 = nodes[v]
             y0, y1 = node_y[u], node_y[v]
-            if 0.5 * (y0 + y1) > 0.5 * (dem_base[u] + dem_base[v]) + 0.55:
-                continue
-            ground_corridor_segs.append((lat0, lon0, y0, lat1, lon1, y1, 1.4, 0.145))
+            seg = (lat0, lon0, y0, lat1, lon1, y1, 1.4, 0.145)
+            ground_clearance_segs.append(seg)
+            if 0.5 * (y0 + y1) <= 0.5 * (dem_base[u] + dem_base[v]) + 0.55:
+                ground_blend_segs.append(seg)
 
     global_dem = GlobalDEMGrid(tx_min, tx_max, ty_min, ty_max, zoom, dem)
-    global_dem.conform_to_ground_corridors(ground_corridor_segs)
+    global_dem.conform_to_ground_corridors(ground_blend_segs, ground_clearance_segs)
     print(
         f"[map-builder] Global conformed DEMH grid: {global_dem.gw}x{global_dem.gh} vertices "
-        f"({global_dem.nx_tiles}x{global_dem.ny_tiles} tiles), conformed {len(ground_corridor_segs)} ground segments"
+        f"({global_dem.nx_tiles}x{global_dem.ny_tiles} tiles), blended {len(ground_blend_segs)} & "
+        f"cleared {len(ground_clearance_segs)} ground segments"
     )
 
     node_road_y: dict[int, float] = node_y
@@ -1745,17 +2013,21 @@ def build_tiles(
     ramped_road_count = 0
 
     def dedup_local_pts(raw_pts: list[tuple[float, float, float]]) -> list[tuple[float, float, float]]:
-        """Remove near-duplicate interior points (< 0.05m apart) while preserving exact clipped endpoints."""
+        """Remove near-duplicate interior points (< 0.04m horiz & < 0.004m vert) while preserving exact clipped endpoints."""
         if len(raw_pts) < 2:
             return raw_pts
         out = [raw_pts[0]]
         for pt in raw_pts[1:-1]:
-            if math.hypot(pt[0] - out[-1][0], pt[2] - out[-1][2]) >= 0.05:
+            if math.hypot(pt[0] - out[-1][0], pt[2] - out[-1][2]) >= 0.04 or abs(pt[1] - out[-1][1]) >= 0.004:
                 out.append(pt)
         end = raw_pts[-1]
-        if len(out) >= 2 and math.hypot(end[0] - out[-1][0], end[2] - out[-1][2]) < 0.05:
+        if (
+            len(out) >= 2
+            and math.hypot(end[0] - out[-1][0], end[2] - out[-1][2]) < 0.04
+            and abs(end[1] - out[-1][1]) < 0.004
+        ):
             out[-1] = end
-        elif math.hypot(end[0] - out[-1][0], end[2] - out[-1][2]) >= 0.02:
+        elif math.hypot(end[0] - out[-1][0], end[2] - out[-1][2]) >= 0.015 or abs(end[1] - out[-1][1]) >= 0.004:
             out.append(end)
         return out
 

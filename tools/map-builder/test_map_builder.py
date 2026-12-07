@@ -30,22 +30,30 @@ import validate_tiles  # noqa: E402
 
 
 def build_noisy_synthetic_dem(bbox: tuple[float, float, float, float]) -> fetch_osm.TerrariumDEM:
-    """Create a 32x32-per-tile synthetic DEM with a real valley, steep hillside, and sharp +14m radar spike."""
+    """Create a 64x64-per-tile synthetic DEM with a valley, 50% mountainside cliff, and sharp +14m radar spikes."""
     min_lat, min_lon, max_lat, max_lon = bbox
     dem = fetch_osm.TerrariumDEM(zoom=fetch_osm.DEM_ZOOM)
     tx0, ty1 = fetch_osm.geo_to_tile(min_lat, min_lon, dem.zoom)
     tx1, ty0 = fetch_osm.geo_to_tile(max_lat, max_lon, dem.zoom)
+    # Place a steep 50% mountain cliff (45m vertical rise over ~80m) directly through the western tile
+    b00 = fetch_osm.tile_bounds(17240, 10931, 15)
+    cliff_lon = b00[3] - 0.0029  # ~200m west of border_lon, directly across cliff_nds!
     sz = 64
     for tx in range(tx0 - 1, tx1 + 2):
         for ty in range(ty0 - 1, ty1 + 2):
             elevs = []
+            lon_w = fetch_osm.tile_x_to_lon(tx, dem.zoom)
+            lon_e = fetch_osm.tile_x_to_lon(tx + 1, dem.zoom)
             for py in range(sz):
                 for px in range(sz):
                     gx = tx * sz + px
                     gy = ty * sz + py
+                    plon = lon_w + (lon_e - lon_w) * ((px + 0.5) / sz)
                     # Base rolling hills + steep ridge + high-frequency radar noise + sharp +14m spike
                     h = 215.0 + 18.0 * math.sin(gx * 0.14) + 12.0 * math.cos(gy * 0.16)
                     h += 3.5 * math.sin(gx * 1.1) * math.cos(gy * 1.1)
+                    # Brutal 50%+ mountainside cliff directly across cliff_nds (mirrors Herkules switchbacks)
+                    h += 24.0 * math.tanh((plon - cliff_lon) / 0.00045)
                     if (px % 11 == 5) and (py % 11 == 5):
                         h += 14.0  # Brutal DSM roof/treetop radar spike!
                     elevs.append(h)
@@ -107,6 +115,14 @@ def write_torture_osm(path: Path) -> tuple[float, float, float, float]:
     # 6. Building near the junction
     bpts = [add_node(140.0, 105.0), add_node(156.0, 105.0), add_node(156.0, 120.0), add_node(140.0, 120.0)]
 
+    # 7. Steep 55-node short-segment cliff path (1.4m segments climbing a 45% slope, mirrors Herkules)
+    cliff_nds = [add_node(-240.0 + k * 1.4, 30.0 + 4.0 * math.sin(k * 0.3)) for k in range(56)]
+
+    # 8. Stacked multi-storey indoor parking garage (should be filtered out cleanly!)
+    pg_l0 = [add_node(80.0, -140.0), add_node(80.0, -125.0)]
+    pg_l1 = [add_node(80.0, -140.0), add_node(80.0, -125.0)]
+    pg_l2 = [add_node(80.0, -140.0), add_node(80.0, -125.0)]
+
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<osm version="0.6">']
     for k_id, (la, lo) in nodes.items():
         if k_id == tram_nds[4]:
@@ -141,6 +157,14 @@ def write_torture_osm(path: Path) -> tuple[float, float, float, float]:
 
     # Diagonal multi-tile road
     emit_way(1008, diag, {"highway": "tertiary", "name": "Hangstrasse", "maxspeed": "50"})
+
+    # Steep short-segment cliff path (must converge via exact dual-Dijkstra with 0 slope/step/poke defects!)
+    emit_way(1009, cliff_nds, {"highway": "service", "name": "Herkulesweg"})
+
+    # Multi-storey indoor parking garage (ground entrance kept, upper indoor levels filtered out)
+    emit_way(1010, pg_l0, {"highway": "service", "service": "parking_aisle"})
+    emit_way(1011, pg_l1, {"highway": "service", "service": "parking_aisle", "level": "1", "layer": "1", "bridge": "yes"})
+    emit_way(1012, pg_l2, {"highway": "service", "indoor": "yes", "level": "2"})
 
     # Tram track & building
     emit_way(2001, tram_nds, {"railway": "tram", "name": "KVG Linie 5"})
