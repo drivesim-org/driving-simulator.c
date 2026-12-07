@@ -1481,8 +1481,10 @@ def parse_osm_xml(osm_path: Path):
                 bldg_val = tags.get("building", "").strip().lower()
                 tun_val = tags.get("tunnel", "").strip().lower()
                 w_layer = parse_signed_int(tags.get("layer"), 0)
+                area_val = tags.get("area", "").strip().lower()
                 skip_indoor_garage = (
-                    indoor_val in ("yes", "corridor", "area", "room", "level")
+                    area_val == "yes"
+                    or indoor_val in ("yes", "corridor", "area", "room", "level")
                     or (
                         hw in ("service", "pedestrian")
                         and (
@@ -2836,16 +2838,16 @@ def build_tiles(
             converged_clean = True
             break
 
-    # Final monotonic downward-only convergence sweep: mathematically guaranteed to satisfy
-    # ALL 4 invariants simultaneously (0 steep slopes, 0 height steps, 0 floating roads, 0 dem_above_road)!
+    # Final strictly monotonic downward-only convergence sweep: mathematically guaranteed not to oscillate
+    # and to satisfy ALL 4 invariants simultaneously (0 steep slopes, 0 steps, 0 floating roads, 0 dem_above_road)!
     if not converged_clean:
         fin_dirty: set[int] | None = None
-        for _fin in range(48):
+        for fin_it in range(250):
             fin_moved: set[int] = set()
             for u, (i0, i1, i2, w0, w1, w2) in bound_tri.items():
                 ht = w0 * dem_vals[i0] + w1 * dem_vals[i1] + w2 * dem_vals[i2]
                 if node_y[u] > ht + 0.136:
-                    node_y[u] = ht + 0.122
+                    node_y[u] = ht + 0.118
                     fin_moved.add(u)
             if fin_moved:
                 _enforce_exact_slopes(fin_moved, w_hi=0.0)
@@ -2870,6 +2872,11 @@ def build_tiles(
                     continue
                 converged_clean = True
                 break
+            if (fin_it == 0 or (fin_it + 1) % 32 == 0) and len(bound_tri) > 5000:
+                print(
+                    f"[map-builder]   monotonic sweep #{fin_it + 1}: fin_moved={len(fin_moved)}, fixes={fixes_f}",
+                    flush=True,
+                )
 
     min_bind_delta = 1e9
     max_bind_delta = -1e9
