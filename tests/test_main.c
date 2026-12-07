@@ -13,6 +13,7 @@ int main(void) {
     test_i18n_run();
     test_dsmt_run();
     test_physics_run();
+    test_stvo_run();
 
     printf("DriveSim C23 unit tests: %d assertions, %d failed\n", g_tests_run, g_tests_failed);
     return g_tests_failed == 0 ? 0 : 1;

@@ -15,6 +15,8 @@
 #include "render/hud_render.h"
 #include "render/shaders.h"
 #include "rules/country_profile.h"
+#include "traffic/ai_traffic.h"
+#include "traffic/pedestrians.h"
 #include "vehicle/vehicle_def.h"
 #include "vehicle/vehicle_physics.h"
 
@@ -29,6 +31,25 @@ typedef struct {
 } ds_vegt_proto_t;
 
 typedef struct {
+    GLuint body_vao;
+    GLuint body_vbo;
+    GLsizei body_verts;
+    GLuint trim_vao;
+    GLuint trim_vbo;
+    GLsizei trim_verts;
+    GLuint glass_vao;
+    GLuint glass_vbo;
+    GLsizei glass_verts;
+    float wheel_x;
+    float wheel_y;
+    float wheel_zf;
+    float wheel_zr;
+    float wheel_r;
+    float hl_x, hl_y, hl_z;
+    float tl_x, tl_y, tl_z;
+} ds_ai_car_proto_t;
+
+typedef struct {
     ds_shaders_t shaders;
     ds_hud_renderer_t hud;
 
@@ -39,9 +60,17 @@ typedef struct {
     GLuint quad_vbo;
     GLuint contact_vao;
     GLuint contact_vbo;
+    GLuint box_vao;
+    GLuint box_vbo;
+    GLuint ai_wheel_vao;
+    GLuint ai_wheel_vbo;
+    GLsizei ai_wheel_verts;
     GLuint poi_vao;
     GLuint poi_vbo;
     GLsizei poi_vert_count;
+
+    /* 4 sculpted European AI vehicle prototypes (Hatch, Sedan, SUV, Van) */
+    ds_ai_car_proto_t ai_car_proto[DS_AI_STYLE_COUNT];
 
     /* Dynamic 3D route ribbon VBO */
     GLuint route_vao;
@@ -88,6 +117,8 @@ void ds_renderer_draw_frame(
     const ds_settings_t *settings,
     const ds_vehicle_state_t *veh,
     const ds_vehicle_def_t *vdef,
+    const ds_ai_traffic_t *traffic,
+    const ds_pedestrians_t *peds,
     const ds_route_t *route,
     const ds_driven_trail_t *trail,
     ds_camera_mode_t cam_mode,

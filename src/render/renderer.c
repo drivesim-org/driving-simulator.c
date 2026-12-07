@@ -370,6 +370,208 @@ static void init_mirror_fbos(ds_renderer_t *r) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
+typedef struct {
+    ds_rvtx_t *data;
+    size_t count;
+    size_t cap;
+} ds_rvb_t;
+
+static void rvb_push(ds_rvb_t *b, ds_rvtx_t v) {
+    if (b->count >= b->cap) {
+        size_t nc = b->cap == 0 ? 128U : b->cap * 2U;
+        ds_rvtx_t *nv = realloc(b->data, nc * sizeof(ds_rvtx_t));
+        if (!nv) return;
+        b->data = nv;
+        b->cap = nc;
+    }
+    b->data[b->count++] = v;
+}
+
+static void rvb_quad(ds_rvb_t *b, ds_vec3_t p0, ds_vec3_t p1, ds_vec3_t p2, ds_vec3_t p3, ds_vec4_t col) {
+    ds_vec3_t n = ds_vec3_norm(ds_vec3_cross(ds_vec3_sub(p1, p0), ds_vec3_sub(p2, p0)));
+    ds_rvtx_t v0 = {p0.x, p0.y, p0.z, n.x, n.y, n.z, 0, 0, col.x, col.y, col.z, col.w};
+    ds_rvtx_t v1 = {p1.x, p1.y, p1.z, n.x, n.y, n.z, 1, 0, col.x, col.y, col.z, col.w};
+    ds_rvtx_t v2 = {p2.x, p2.y, p2.z, n.x, n.y, n.z, 1, 1, col.x, col.y, col.z, col.w};
+    ds_rvtx_t v3 = {p3.x, p3.y, p3.z, n.x, n.y, n.z, 0, 1, col.x, col.y, col.z, col.w};
+    rvb_push(b, v0); rvb_push(b, v1); rvb_push(b, v2);
+    rvb_push(b, v0); rvb_push(b, v2); rvb_push(b, v3);
+}
+
+static void rvb_prism(
+    ds_rvb_t *b,
+    float x0, float x1, float z0, float z1, float y0,
+    float tx0, float tx1, float tz0, float tz1, float y1,
+    ds_vec4_t col
+) {
+    ds_vec3_t b00 = {x0, y0, z0}, b10 = {x1, y0, z0}, b11 = {x1, y0, z1}, b01 = {x0, y0, z1};
+    ds_vec3_t t00 = {tx0, y1, tz0}, t10 = {tx1, y1, tz0}, t11 = {tx1, y1, tz1}, t01 = {tx0, y1, tz1};
+    rvb_quad(b, t01, t11, t10, t00, col); /* +Y */
+    rvb_quad(b, b00, b10, b11, b01, col); /* -Y */
+    rvb_quad(b, b10, b00, t00, t10, col); /* -Z front */
+    rvb_quad(b, b01, b11, t11, t01, col); /* +Z rear */
+    rvb_quad(b, b11, b10, t10, t11, col); /* +X right */
+    rvb_quad(b, b00, b01, t01, t00, col); /* -X left */
+}
+
+static void rvb_box(ds_rvb_t *b, float x0, float y0, float z0, float x1, float y1, float z1, ds_vec4_t col) {
+    rvb_prism(b, x0, x1, z0, z1, y0, x0, x1, z0, z1, y1, col);
+}
+
+static void upload_rvb(const ds_rvb_t *b, GLuint *vao, GLuint *vbo, GLsizei *vcount) {
+    *vao = 0; *vbo = 0; *vcount = 0;
+    if (b->count == 0U) return;
+    glGenVertexArrays(1, vao);
+    glGenBuffers(1, vbo);
+    glBindVertexArray(*vao);
+    glBindBuffer(GL_ARRAY_BUFFER, *vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(b->count * sizeof(ds_rvtx_t)), b->data, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, px));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, nx));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, u));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, r));
+    glBindVertexArray(0);
+    *vcount = (GLsizei)b->count;
+}
+
+static void init_ai_and_ped_prototypes(ds_renderer_t *r) {
+    /* 1. Reusable unit box [-0.5..0.5] for lights, pedestrians & cyclists */
+    {
+        ds_rvb_t b = {};
+        ds_vec4_t w = {1.0f, 1.0f, 1.0f, 1.0f};
+        rvb_box(&b, -0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f, w);
+        GLsizei vc = 0;
+        upload_rvb(&b, &r->box_vao, &r->box_vbo, &vc);
+        free(b.data);
+    }
+
+    /* 2. Reusable 12-sided profiled wheel + bright alloy hubcap (radius = 1.0, centered on origin, axle along X) */
+    {
+        ds_rvb_t wb = {};
+        const int segs = 12;
+        const float hw = 0.34f;
+        ds_vec4_t tire = {0.10f, 0.11f, 0.12f, 1.0f};
+        ds_vec4_t rim = {0.82f, 0.85f, 0.90f, 1.0f};
+        for (int i = 0; i < segs; ++i) {
+            float a0 = (2.0f * DS_PI_F * (float)i) / (float)segs;
+            float a1 = (2.0f * DS_PI_F * (float)(i + 1)) / (float)segs;
+            float c0 = cosf(a0), s0 = sinf(a0);
+            float c1 = cosf(a1), s1 = sinf(a1);
+            /* Tread cylinder */
+            rvb_quad(&wb,
+                (ds_vec3_t){-hw, c0, s0}, (ds_vec3_t){hw, c0, s0},
+                (ds_vec3_t){hw, c1, s1}, (ds_vec3_t){-hw, c1, s1}, tire);
+            /* Outer & inner sidewall rings + alloy hub */
+            for (int side = -1; side <= 1; side += 2) {
+                float sx = (float)side * hw;
+                float rim_x = (float)side * (hw + 0.02f);
+                ds_vec3_t o0 = {sx, c0, s0}, o1 = {sx, c1, s1};
+                ds_vec3_t i0 = {sx, c0 * 0.62f, s0 * 0.62f}, i1 = {sx, c1 * 0.62f, s1 * 0.62f};
+                ds_vec3_t h0 = {rim_x, c0 * 0.60f, s0 * 0.60f}, h1 = {rim_x, c1 * 0.60f, s1 * 0.60f};
+                ds_vec3_t ctr = {rim_x, 0.0f, 0.0f};
+                if (side > 0) {
+                    rvb_quad(&wb, i0, o0, o1, i1, tire);
+                    rvb_push(&wb, (ds_rvtx_t){ctr.x, ctr.y, ctr.z, 1, 0, 0, 0, 0, rim.x, rim.y, rim.z, 1});
+                    rvb_push(&wb, (ds_rvtx_t){h0.x, h0.y, h0.z, 1, 0, 0, 0, 0, rim.x, rim.y, rim.z, 1});
+                    rvb_push(&wb, (ds_rvtx_t){h1.x, h1.y, h1.z, 1, 0, 0, 0, 0, rim.x, rim.y, rim.z, 1});
+                } else {
+                    rvb_quad(&wb, o0, i0, i1, o1, tire);
+                    rvb_push(&wb, (ds_rvtx_t){ctr.x, ctr.y, ctr.z, -1, 0, 0, 0, 0, rim.x, rim.y, rim.z, 1});
+                    rvb_push(&wb, (ds_rvtx_t){h1.x, h1.y, h1.z, -1, 0, 0, 0, 0, rim.x, rim.y, rim.z, 1});
+                    rvb_push(&wb, (ds_rvtx_t){h0.x, h0.y, h0.z, -1, 0, 0, 0, 0, rim.x, rim.y, rim.z, 1});
+                }
+            }
+        }
+        upload_rvb(&wb, &r->ai_wheel_vao, &r->ai_wheel_vbo, &r->ai_wheel_verts);
+        free(wb.data);
+    }
+
+    /* 3. Four sculpted European AI vehicle archetypes */
+    typedef struct {
+        float hl, hw, gy, belt, roof;
+        float cf, cr, rf, rr;
+        float wr, zf, zr;
+    } ai_spec_t;
+
+    const ai_spec_t specs[DS_AI_STYLE_COUNT] = {
+        /* HATCH (Golf-style) */ {2.12f, 0.89f, 0.24f, 0.90f, 1.46f, -0.82f, 1.68f, -0.18f, 1.44f, 0.32f, -1.30f, 1.30f},
+        /* SEDAN (BMW 3-style)*/ {2.34f, 0.91f, 0.22f, 0.88f, 1.43f, -0.78f, 1.38f, -0.10f, 0.88f, 0.33f, -1.42f, 1.42f},
+        /* SUV (GLC-style)    */ {2.31f, 0.94f, 0.30f, 1.02f, 1.64f, -0.82f, 1.76f, -0.18f, 1.48f, 0.36f, -1.40f, 1.40f},
+        /* VAN (Sprinter)     */ {2.62f, 0.99f, 0.30f, 1.16f, 2.28f, -1.45f, 2.52f, -0.92f, 2.48f, 0.37f, -1.62f, 1.62f},
+    };
+
+    ds_vec4_t w_body = {1.0f, 1.0f, 1.0f, 1.0f};
+    ds_vec4_t dark = {0.12f, 0.13f, 0.15f, 1.0f};
+    ds_vec4_t glass = {0.10f, 0.16f, 0.23f, 0.62f};
+
+    for (int st = 0; st < DS_AI_STYLE_COUNT; ++st) {
+        const ai_spec_t *s = &specs[st];
+        ds_ai_car_proto_t *p = &r->ai_car_proto[st];
+        ds_rvb_t body = {}, trim = {}, gls = {};
+
+        /* Tapered sculpted lower body hull */
+        rvb_prism(&body,
+            -s->hw * 0.96f, s->hw * 0.96f, -s->hl, s->hl, s->gy,
+            -s->hw, s->hw, -s->hl + 0.08f, s->hl - 0.06f, s->belt - 0.14f, w_body);
+        /* Sculpted upper hood, shoulders & rear deck */
+        rvb_prism(&body,
+            -s->hw, s->hw, -s->hl + 0.08f, s->hl - 0.06f, s->belt - 0.14f,
+            -s->hw * 0.90f, s->hw * 0.90f, -s->hl + 0.22f, s->hl - 0.10f, s->belt, w_body);
+
+        if (st == DS_AI_STYLE_VAN) {
+            /* High-roof European delivery van body (white/yellow cargo panels) */
+            rvb_prism(&body,
+                -s->hw * 0.91f, s->hw * 0.91f, s->cf + 0.65f, s->cr, s->belt - 0.02f,
+                -s->hw * 0.82f, s->hw * 0.82f, s->rf + 0.55f, s->rr, s->roof, w_body);
+            /* Cab roof over windshield */
+            rvb_prism(&body,
+                -s->hw * 0.84f, s->hw * 0.84f, s->rf, s->rf + 0.60f, s->roof - 0.10f,
+                -s->hw * 0.82f, s->hw * 0.82f, s->rf, s->rf + 0.60f, s->roof, w_body);
+            /* Van front cab glazing */
+            rvb_prism(&gls,
+                -s->hw * 0.88f, s->hw * 0.88f, s->cf, s->cf + 0.68f, s->belt,
+                -s->hw * 0.80f, s->hw * 0.80f, s->rf, s->rf + 0.56f, s->roof - 0.08f, glass);
+        } else {
+            /* Crowned metallic roof panel */
+            rvb_prism(&body,
+                -s->hw * 0.74f, s->hw * 0.74f, s->rf, s->rr, s->roof - 0.06f,
+                -s->hw * 0.70f, s->hw * 0.70f, s->rf + 0.04f, s->rr - 0.04f, s->roof, w_body);
+            /* Sculpted greenhouse tinted glazing (windshield + side windows + rear glass) */
+            rvb_prism(&gls,
+                -s->hw * 0.86f, s->hw * 0.86f, s->cf, s->cr, s->belt - 0.01f,
+                -s->hw * 0.72f, s->hw * 0.72f, s->rf, s->rr, s->roof - 0.05f, glass);
+        }
+
+        /* Dark bumpers, front grille, side mirrors, underbody sills */
+        rvb_box(&trim, -s->hw * 0.88f, s->gy - 0.04f, -s->hl - 0.04f, s->hw * 0.88f, s->gy + 0.24f, -s->hl + 0.08f, dark);
+        rvb_box(&trim, -s->hw * 0.88f, s->gy - 0.04f, s->hl - 0.08f, s->hw * 0.88f, s->gy + 0.24f, s->hl + 0.04f, dark);
+        rvb_box(&trim, -s->hw * 0.48f, s->belt - 0.34f, -s->hl - 0.03f, s->hw * 0.48f, s->belt - 0.14f, -s->hl + 0.06f, dark);
+        /* Side mirrors */
+        rvb_box(&trim, -s->hw - 0.14f, s->belt + 0.02f, s->cf + 0.08f, -s->hw + 0.02f, s->belt + 0.11f, s->cf + 0.20f, dark);
+        rvb_box(&trim, s->hw - 0.02f, s->belt + 0.02f, s->cf + 0.08f, s->hw + 0.14f, s->belt + 0.11f, s->cf + 0.20f, dark);
+
+        upload_rvb(&body, &p->body_vao, &p->body_vbo, &p->body_verts);
+        upload_rvb(&trim, &p->trim_vao, &p->trim_vbo, &p->trim_verts);
+        upload_rvb(&gls, &p->glass_vao, &p->glass_vbo, &p->glass_verts);
+        free(body.data); free(trim.data); free(gls.data);
+
+        p->wheel_x = s->hw - 0.10f;
+        p->wheel_y = s->wr;
+        p->wheel_zf = s->zf;
+        p->wheel_zr = s->zr;
+        p->wheel_r = s->wr;
+        p->hl_x = s->hw * 0.68f;
+        p->hl_y = s->belt - 0.20f;
+        p->hl_z = -s->hl - 0.02f;
+        p->tl_x = s->hw * 0.68f;
+        p->tl_y = s->belt - 0.16f;
+        p->tl_z = s->hl + 0.02f;
+    }
+}
+
 ds_result_t ds_renderer_init(ds_renderer_t *r) {
     if (r == nullptr) return DS_ERR_INVALID_ARG;
     *r = (ds_renderer_t){};
@@ -378,6 +580,7 @@ ds_result_t ds_renderer_init(ds_renderer_t *r) {
     ds_hud_init(&r->hud);
     init_ground_quad_and_poi(r);
     init_vegetation_prototypes(r);
+    init_ai_and_ped_prototypes(r);
     init_shadow_fbo(r, 1024);
     init_mirror_fbos(r);
     r->initialized = true;
@@ -954,6 +1157,249 @@ static ds_mat4_t render_shadow_pass(
     return light_vp;
 }
 
+static void draw_box_part(
+    const ds_renderer_t *r,
+    const ds_camera_t *cam,
+    ds_mat4_t parent,
+    ds_vec3_t offset,
+    float rot_x,
+    ds_vec3_t scale,
+    ds_vec4_t tint,
+    ds_vec3_t emissive
+) {
+    const ds_shaders_t *sh = &r->shaders;
+    ds_mat4_t m = ds_mat4_mul(parent, ds_mat4_translate(offset));
+    if (fabsf(rot_x) > 1e-4f) m = ds_mat4_mul(m, ds_mat4_rotate_x(rot_x));
+    m = ds_mat4_mul(m, ds_mat4_scale(scale));
+    ds_mat4_t mvp = ds_mat4_mul(cam->vp, m);
+    glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, m.m);
+    glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
+    glUniform4f(sh->u_tint, tint.x, tint.y, tint.z, tint.w);
+    glUniform3f(sh->u_emissive, emissive.x, emissive.y, emissive.z);
+    glDrawArrays(GL_TRIANGLES, 0, 36);
+}
+
+static void draw_ai_traffic(
+    const ds_renderer_t *r,
+    const ds_camera_t *cam,
+    const ds_ai_traffic_t *traffic,
+    double sim_time_s,
+    bool is_mirror_pass
+) {
+    if (traffic == nullptr || traffic->active_count == 0U) return;
+    const ds_shaders_t *sh = &r->shaders;
+    float max_d2 = is_mirror_pass ? (160.0f * 160.0f) : (235.0f * 235.0f);
+    bool blink_phase = fmod(sim_time_s, 0.72) < 0.36;
+
+    glUniform1i(sh->u_use_tex, 0);
+    glUniform1i(sh->u_alpha_cutout, 0);
+
+    for (int i = 0; i < DS_AI_MAX_VEHICLES; ++i) {
+        const ds_ai_vehicle_t *c = &traffic->cars[i];
+        if (!c->active) continue;
+        float dx = c->pos.x - cam->eye.x;
+        float dz = c->pos.z - cam->eye.z;
+        float d2 = dx * dx + dz * dz;
+        if (d2 > max_d2) continue;
+
+        const ds_ai_car_proto_t *p = &r->ai_car_proto[c->style % DS_AI_STYLE_COUNT];
+        ds_mat4_t car_w = ds_mat4_translate(c->pos);
+        car_w = ds_mat4_mul(car_w, ds_mat4_rotate_y(c->yaw_rad));
+        car_w = ds_mat4_mul(car_w, ds_mat4_rotate_x(c->pitch_rad));
+
+        /* 1. Soft AO ground contact shadow beneath AI vehicle */
+        if (!is_mirror_pass && r->contact_vao != 0 && d2 < 140.0f * 140.0f) {
+            ds_mat4_t cm = ds_mat4_mul(
+                car_w,
+                ds_mat4_mul(
+                    ds_mat4_translate((ds_vec3_t){0.0f, 0.024f, 0.0f}),
+                    ds_mat4_scale((ds_vec3_t){c->width_m * 1.20f, 1.0f, c->length_m * 1.14f})
+                )
+            );
+            ds_mat4_t cmvp = ds_mat4_mul(cam->vp, cm);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(-2.0f, -2.0f);
+            glUniform1i(sh->u_asphalt_mode, 4);
+            glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+            glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+            glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, cm.m);
+            glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, cmvp.m);
+            glBindVertexArray(r->contact_vao);
+            glDrawArrays(GL_TRIANGLES, 0, 6);
+            glDisable(GL_POLYGON_OFFSET_FILL);
+            glDepthMask(GL_TRUE);
+            glDisable(GL_BLEND);
+        }
+
+        /* 2. Glossy metallic clearcoat body + dark trim */
+        ds_vec3_t paint = ds_ai_palette_color(c->color_idx);
+        ds_mat4_t mvp = ds_mat4_mul(cam->vp, car_w);
+        glUniform1i(sh->u_asphalt_mode, 3);
+        glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, car_w.m);
+        glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
+        glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+
+        glUniform2f(sh->u_pbr_params, 0.62f, 0.20f);
+        glUniform4f(sh->u_tint, paint.x, paint.y, paint.z, 1.0f);
+        glBindVertexArray(p->body_vao);
+        glDrawArrays(GL_TRIANGLES, 0, p->body_verts);
+
+        glUniform2f(sh->u_pbr_params, 0.12f, 0.62f);
+        glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+        glBindVertexArray(p->trim_vao);
+        glDrawArrays(GL_TRIANGLES, 0, p->trim_verts);
+
+        /* 3. Spinning wheels + steering front wheels */
+        if (r->ai_wheel_vao != 0 && d2 < 165.0f * 165.0f) {
+            glBindVertexArray(r->ai_wheel_vao);
+            glUniform2f(sh->u_pbr_params, 0.35f, 0.55f);
+            const float wx[4] = {-p->wheel_x, p->wheel_x, -p->wheel_x, p->wheel_x};
+            const float wz[4] = {p->wheel_zf, p->wheel_zf, p->wheel_zr, p->wheel_zr};
+            for (int w = 0; w < 4; ++w) {
+                ds_mat4_t wm = ds_mat4_mul(car_w, ds_mat4_translate((ds_vec3_t){wx[w], p->wheel_y, wz[w]}));
+                if (w < 2 && fabsf(c->steer_rad) > 0.01f) wm = ds_mat4_mul(wm, ds_mat4_rotate_y(c->steer_rad));
+                wm = ds_mat4_mul(wm, ds_mat4_rotate_x(c->wheel_roll_rad));
+                wm = ds_mat4_mul(wm, ds_mat4_scale((ds_vec3_t){p->wheel_r, p->wheel_r, p->wheel_r}));
+                ds_mat4_t wmvp = ds_mat4_mul(cam->vp, wm);
+                glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, wm.m);
+                glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, wmvp.m);
+                glDrawArrays(GL_TRIANGLES, 0, r->ai_wheel_verts);
+            }
+        }
+
+        /* 4. Dynamic headlights, brake lights & amber turn blinkers */
+        if (r->box_vao != 0 && d2 < 185.0f * 185.0f) {
+            glBindVertexArray(r->box_vao);
+            glUniform1i(sh->u_asphalt_mode, 0);
+            ds_vec3_t hl_em = c->headlights_on ? (ds_vec3_t){1.25f, 1.22f, 1.05f} : (ds_vec3_t){0.28f, 0.30f, 0.34f};
+            ds_vec4_t hl_col = {0.95f, 0.97f, 1.0f, 1.0f};
+            draw_box_part(r, cam, car_w, (ds_vec3_t){-p->hl_x, p->hl_y, p->hl_z}, 0.0f, (ds_vec3_t){0.34f, 0.13f, 0.06f}, hl_col, hl_em);
+            draw_box_part(r, cam, car_w, (ds_vec3_t){ p->hl_x, p->hl_y, p->hl_z}, 0.0f, (ds_vec3_t){0.34f, 0.13f, 0.06f}, hl_col, hl_em);
+
+            ds_vec3_t tl_em = c->braking ? (ds_vec3_t){1.35f, 0.08f, 0.05f}
+                                         : (c->headlights_on ? (ds_vec3_t){0.45f, 0.03f, 0.02f} : (ds_vec3_t){0.08f, 0.01f, 0.01f});
+            ds_vec4_t tl_col = {0.82f, 0.08f, 0.08f, 1.0f};
+            draw_box_part(r, cam, car_w, (ds_vec3_t){-p->tl_x, p->tl_y, p->tl_z}, 0.0f, (ds_vec3_t){0.36f, 0.13f, 0.06f}, tl_col, tl_em);
+            draw_box_part(r, cam, car_w, (ds_vec3_t){ p->tl_x, p->tl_y, p->tl_z}, 0.0f, (ds_vec3_t){0.36f, 0.13f, 0.06f}, tl_col, tl_em);
+
+            if (blink_phase && (c->blinker_left || c->blinker_right)) {
+                float sx = c->blinker_left ? -1.0f : 1.0f;
+                ds_vec4_t amb = {0.98f, 0.62f, 0.04f, 1.0f};
+                ds_vec3_t amb_em = {1.35f, 0.68f, 0.0f};
+                draw_box_part(r, cam, car_w, (ds_vec3_t){sx * (p->hl_x + 0.18f), p->hl_y, p->hl_z}, 0.0f, (ds_vec3_t){0.13f, 0.11f, 0.07f}, amb, amb_em);
+                draw_box_part(r, cam, car_w, (ds_vec3_t){sx * (p->tl_x + 0.18f), p->tl_y, p->tl_z}, 0.0f, (ds_vec3_t){0.13f, 0.11f, 0.07f}, amb, amb_em);
+            }
+        }
+
+        /* 5. Semi-transparent tinted greenhouse glass */
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        glUniform1i(sh->u_asphalt_mode, 3);
+        glUniform2f(sh->u_pbr_params, 0.22f, 0.06f);
+        glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+        glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+        glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, car_w.m);
+        glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
+        glBindVertexArray(p->glass_vao);
+        glDrawArrays(GL_TRIANGLES, 0, p->glass_verts);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+    }
+
+    glBindVertexArray(0);
+    glUniform1i(sh->u_asphalt_mode, 0);
+    glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+    glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+static void draw_pedestrians(
+    const ds_renderer_t *r,
+    const ds_camera_t *cam,
+    const ds_pedestrians_t *peds
+) {
+    if (peds == nullptr || peds->active_count == 0U || r->box_vao == 0) return;
+    const ds_shaders_t *sh = &r->shaders;
+
+    glUniform1i(sh->u_use_tex, 0);
+    glUniform1i(sh->u_alpha_cutout, 0);
+    glUniform1i(sh->u_asphalt_mode, 0);
+
+    ds_vec4_t skin = {0.90f, 0.74f, 0.62f, 1.0f};
+    ds_vec4_t hair = {0.18f, 0.14f, 0.11f, 1.0f};
+    ds_vec4_t pants = {0.16f, 0.20f, 0.28f, 1.0f};
+    ds_vec4_t bike_frame = {0.22f, 0.26f, 0.32f, 1.0f};
+    ds_vec4_t helmet = {0.94f, 0.96f, 0.98f, 1.0f};
+    ds_vec3_t zero_em = {0.0f, 0.0f, 0.0f};
+
+    for (int i = 0; i < DS_PED_MAX_AGENTS; ++i) {
+        const ds_ped_agent_t *a = &peds->agents[i];
+        if (!a->active) continue;
+        float dx = a->pos.x - cam->eye.x;
+        float dz = a->pos.z - cam->eye.z;
+        if (dx * dx + dz * dz > 125.0f * 125.0f) continue;
+
+        ds_mat4_t base = ds_mat4_mul(ds_mat4_translate(a->pos), ds_mat4_rotate_y(a->yaw_rad));
+        ds_vec3_t jc = ds_ped_jacket_color(a->jacket_idx);
+        ds_vec4_t jacket = {jc.x, jc.y, jc.z, 1.0f};
+
+        if (a->role == DS_PED_CYCLIST) {
+            /* Two spinning slim bicycle wheels */
+            if (r->ai_wheel_vao != 0) {
+                glBindVertexArray(r->ai_wheel_vao);
+                glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+                glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+                const float wzs[2] = {-0.54f, 0.54f};
+                for (int w = 0; w < 2; ++w) {
+                    ds_mat4_t wm = ds_mat4_mul(base, ds_mat4_translate((ds_vec3_t){0.0f, 0.34f, wzs[w]}));
+                    wm = ds_mat4_mul(wm, ds_mat4_rotate_x(-a->phase_rad));
+                    wm = ds_mat4_mul(wm, ds_mat4_scale((ds_vec3_t){0.14f, 0.34f, 0.34f}));
+                    ds_mat4_t wmvp = ds_mat4_mul(cam->vp, wm);
+                    glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, wm.m);
+                    glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, wmvp.m);
+                    glDrawArrays(GL_TRIANGLES, 0, r->ai_wheel_verts);
+                }
+            }
+            glBindVertexArray(r->box_vao);
+            /* Bicycle frame, fork, handlebar & seated helmeted cyclist */
+            draw_box_part(r, cam, base, (ds_vec3_t){0.0f, 0.64f, 0.0f}, 0.0f, (ds_vec3_t){0.06f, 0.06f, 1.02f}, bike_frame, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){0.0f, 0.96f, -0.44f}, 0.0f, (ds_vec3_t){0.56f, 0.05f, 0.05f}, bike_frame, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){0.0f, 0.72f, -0.46f}, 0.22f, (ds_vec3_t){0.05f, 0.56f, 0.05f}, bike_frame, zero_em);
+            /* Rider legs, leaning hi-vis jacket, arms & white helmet */
+            float ped_s = sinf(a->phase_rad) * 0.14f;
+            draw_box_part(r, cam, base, (ds_vec3_t){-0.12f, 0.66f + ped_s, 0.05f}, 0.35f, (ds_vec3_t){0.13f, 0.58f, 0.13f}, pants, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){ 0.12f, 0.66f - ped_s, 0.05f}, 0.35f, (ds_vec3_t){0.13f, 0.58f, 0.13f}, pants, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){0.0f, 1.18f, 0.02f}, -0.32f, (ds_vec3_t){0.36f, 0.52f, 0.22f}, jacket, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){0.0f, 1.54f, -0.10f}, 0.0f, (ds_vec3_t){0.21f, 0.21f, 0.21f}, skin, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){0.0f, 1.64f, -0.10f}, 0.0f, (ds_vec3_t){0.24f, 0.11f, 0.26f}, helmet, zero_em);
+            /* Rear red bike reflector / tail LED */
+            draw_box_part(r, cam, base, (ds_vec3_t){0.0f, 0.66f, 0.62f}, 0.0f, (ds_vec3_t){0.06f, 0.08f, 0.05f}, (ds_vec4_t){0.95f, 0.10f, 0.08f, 1.0f}, (ds_vec3_t){0.9f, 0.05f, 0.04f});
+        } else {
+            glBindVertexArray(r->box_vao);
+            float swing = (a->wait_timer > 0.0f) ? 0.0f : (sinf(a->phase_rad) * 0.44f);
+            float bob = (a->wait_timer > 0.0f) ? 0.0f : (fabsf(sinf(a->phase_rad)) * 0.03f);
+            /* Swinging legs */
+            draw_box_part(r, cam, base, (ds_vec3_t){-0.11f, 0.42f,  sinf(swing) * 0.14f},  swing, (ds_vec3_t){0.14f, 0.78f, 0.15f}, pants, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){ 0.11f, 0.42f, -sinf(swing) * 0.14f}, -swing, (ds_vec3_t){0.14f, 0.78f, 0.15f}, pants, zero_em);
+            /* Torso jacket */
+            draw_box_part(r, cam, base, (ds_vec3_t){0.0f, 1.12f + bob, 0.0f}, 0.0f, (ds_vec3_t){0.38f, 0.60f, 0.22f}, jacket, zero_em);
+            /* Swinging arms */
+            draw_box_part(r, cam, base, (ds_vec3_t){-0.25f, 1.08f + bob, -sinf(swing) * 0.10f}, -swing * 0.75f, (ds_vec3_t){0.11f, 0.52f, 0.11f}, jacket, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){ 0.25f, 1.08f + bob,  sinf(swing) * 0.10f},  swing * 0.75f, (ds_vec3_t){0.11f, 0.52f, 0.11f}, jacket, zero_em);
+            /* Head & hair */
+            draw_box_part(r, cam, base, (ds_vec3_t){0.0f, 1.56f + bob, 0.0f}, 0.0f, (ds_vec3_t){0.22f, 0.23f, 0.22f}, skin, zero_em);
+            draw_box_part(r, cam, base, (ds_vec3_t){0.0f, 1.66f + bob, 0.02f}, 0.0f, (ds_vec3_t){0.23f, 0.09f, 0.24f}, hair, zero_em);
+        }
+    }
+
+    glBindVertexArray(0);
+    glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+    glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+}
+
 static void render_scene_pass(
     const ds_renderer_t *r,
     const ds_camera_t *cam,
@@ -963,6 +1409,8 @@ static void render_scene_pass(
     const ds_settings_t *settings,
     const ds_vehicle_state_t *veh,
     const ds_vehicle_def_t *vdef,
+    const ds_ai_traffic_t *traffic,
+    const ds_pedestrians_t *peds,
     const ds_route_t *route,
     const ds_mat4_t *light_vp,
     ds_camera_mode_t cam_mode,
@@ -1158,7 +1606,19 @@ static void render_scene_pass(
         draw_instanced_vegetation(r, cam, sun, tiles, light_vp, fog_density, shadows_on, vegt_ratio);
     }
 
-    /* 11. Player 3D vehicle (soft contact shadow + opaque metallic PBR + semi-transparent tinted glass). */
+    /* 11. Animated pedestrians, zebra crossers & urban cyclists */
+    if (!is_mirror_pass && peds != nullptr) {
+        glUseProgram(sh->world_prog);
+        draw_pedestrians(r, cam, peds);
+    }
+
+    /* 12. Living AI road traffic (visible in main view AND F2 virtual rear-view mirrors!) */
+    if (traffic != nullptr) {
+        glUseProgram(sh->world_prog);
+        draw_ai_traffic(r, cam, traffic, sim_time_s, is_mirror_pass);
+    }
+
+    /* 13. Player 3D vehicle (soft contact shadow + opaque metallic PBR + semi-transparent tinted glass). */
     if (!is_mirror_pass && veh != nullptr) {
         glUseProgram(sh->world_prog);
         draw_vehicle(r, cam, veh, vdef, settings, cam_mode);
@@ -1209,6 +1669,8 @@ void ds_renderer_draw_frame(
     const ds_settings_t *settings,
     const ds_vehicle_state_t *veh,
     const ds_vehicle_def_t *vdef,
+    const ds_ai_traffic_t *traffic,
+    const ds_pedestrians_t *peds,
     const ds_route_t *route,
     const ds_driven_trail_t *trail,
     ds_camera_mode_t cam_mode,
@@ -1241,13 +1703,13 @@ void ds_renderer_draw_frame(
             ds_camera_t mcam_l = {};
             ds_camera_build_mirror(&mcam_l, veh, vdef, false, m_aspect, 220.0f);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->mirror_tex_l, 0);
-            render_scene_pass(r, &mcam_l, sun, tiles, country, settings, veh, vdef, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
+            render_scene_pass(r, &mcam_l, sun, tiles, country, settings, veh, vdef, traffic, nullptr, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
         }
         if (do_r) {
             ds_camera_t mcam_r = {};
             ds_camera_build_mirror(&mcam_r, veh, vdef, true, m_aspect, 220.0f);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->mirror_tex_r, 0);
-            render_scene_pass(r, &mcam_r, sun, tiles, country, settings, veh, vdef, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
+            render_scene_pass(r, &mcam_r, sun, tiles, country, settings, veh, vdef, traffic, nullptr, nullptr, &light_vp, cam_mode, sim_time_s, false, true);
         }
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1255,7 +1717,7 @@ void ds_renderer_draw_frame(
 
     /* Main 3D viewport pass. */
     glViewport(0, 0, gl->width, gl->height);
-    render_scene_pass(r, cam, sun, tiles, country, settings, veh, vdef, route, &light_vp, cam_mode, sim_time_s, shadows_on, false);
+    render_scene_pass(r, cam, sun, tiles, country, settings, veh, vdef, traffic, peds, route, &light_vp, cam_mode, sim_time_s, shadows_on, false);
 
     /* Composite Virtual Rear-View Mirrors (F2). */
     if (draw_mirrors) {
@@ -1264,7 +1726,7 @@ void ds_renderer_draw_frame(
 
     /* Live WebGL2 road minimap HUD (hidden in Photo Mode for clean screenshots!). */
     if (show_hud && !cam->photo_mode && tiles != nullptr && veh != nullptr) {
-        ds_hud_draw_minimap(&r->hud, &r->shaders, tiles, veh, route, trail, gl->width, gl->height, gl->dpr);
+        ds_hud_draw_minimap(&r->hud, &r->shaders, tiles, veh, traffic, route, trail, gl->width, gl->height, gl->dpr);
     }
 }
 
@@ -1291,6 +1753,18 @@ void ds_renderer_destroy(ds_renderer_t *r) {
     if (r->route_vbo) glDeleteBuffers(1, &r->route_vbo);
     if (r->contact_vao) glDeleteVertexArrays(1, &r->contact_vao);
     if (r->contact_vbo) glDeleteBuffers(1, &r->contact_vbo);
+    if (r->box_vao) glDeleteVertexArrays(1, &r->box_vao);
+    if (r->box_vbo) glDeleteBuffers(1, &r->box_vbo);
+    if (r->ai_wheel_vao) glDeleteVertexArrays(1, &r->ai_wheel_vao);
+    if (r->ai_wheel_vbo) glDeleteBuffers(1, &r->ai_wheel_vbo);
+    for (int st = 0; st < DS_AI_STYLE_COUNT; ++st) {
+        if (r->ai_car_proto[st].body_vao) glDeleteVertexArrays(1, &r->ai_car_proto[st].body_vao);
+        if (r->ai_car_proto[st].body_vbo) glDeleteBuffers(1, &r->ai_car_proto[st].body_vbo);
+        if (r->ai_car_proto[st].trim_vao) glDeleteVertexArrays(1, &r->ai_car_proto[st].trim_vao);
+        if (r->ai_car_proto[st].trim_vbo) glDeleteBuffers(1, &r->ai_car_proto[st].trim_vbo);
+        if (r->ai_car_proto[st].glass_vao) glDeleteVertexArrays(1, &r->ai_car_proto[st].glass_vao);
+        if (r->ai_car_proto[st].glass_vbo) glDeleteBuffers(1, &r->ai_car_proto[st].glass_vbo);
+    }
     for (int k = 0; k < DS_VEGT_KIND_COUNT; ++k) {
         if (r->vegt_proto[k].vao) glDeleteVertexArrays(1, &r->vegt_proto[k].vao);
         if (r->vegt_proto[k].vbo) glDeleteBuffers(1, &r->vegt_proto[k].vbo);

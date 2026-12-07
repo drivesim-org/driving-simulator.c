@@ -167,12 +167,59 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
 .hud-root { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
 .hud-top { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .hud-top-left { display: flex; align-items: center; gap: 6px; pointer-events: auto; flex-wrap: wrap; }
+.hud-top-toolbar, .hud-top-info { display: contents; }
 
 .hud-pill {
   background: var(--bg-surface-alpha); border: 1px solid var(--border); border-radius: 11px;
   padding: 6px 12px; font-weight: 600; font-size: 0.88rem; box-shadow: var(--shadow-sm);
 }
 .elev-pill { color: var(--text-secondary); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+
+/* StVO Safety Score & Practical Exam HUD Pills */
+.stvo-score-btn {
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-family: inherit;
+  font-weight: 800; font-variant-numeric: tabular-nums; transition: transform 0.1s, border-color 0.15s;
+}
+.stvo-score-btn:hover { transform: translateY(-1px); }
+.stvo-score-btn.score-ok { color: #15803d; border-color: #86efac; background: rgba(240, 253, 244, 0.95); }
+.stvo-score-btn.score-warn { color: #b45309; border-color: #fcd34d; background: rgba(255, 251, 235, 0.96); }
+.stvo-score-btn.score-bad { color: #b91c1c; border-color: #fca5a5; background: rgba(254, 242, 242, 0.96); }
+
+.exam-pill {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-family: inherit;
+  font-weight: 800; font-size: 0.82rem; font-variant-numeric: tabular-nums;
+  color: var(--accent); border-color: var(--accent); background: rgba(233, 241, 255, 0.96);
+}
+.exam-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex-shrink: 0;
+  animation: ds-pulse 1.2s ease-in-out infinite;
+}
+@keyframes ds-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.8); } }
+
+/* Live StVO Violation Instructor Toast */
+.stvo-toast {
+  position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+  width: min(400px, calc(100vw - 24px)); background: rgba(255, 255, 255, 0.97);
+  border: 1px solid var(--border); border-left: 5px solid var(--amber); border-radius: 13px;
+  padding: 10px 13px; box-shadow: var(--shadow); pointer-events: auto; z-index: 18;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.stvo-toast.sev-1 { border-left-color: var(--amber); }
+.stvo-toast.sev-2 { border-left-color: #ea580c; }
+.stvo-toast.sev-3 { border-left-color: var(--danger); background: rgba(255, 247, 246, 0.98); }
+.stvo-toast-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.92rem; }
+.stvo-pts-badge {
+  background: var(--danger-bg); color: var(--danger); border: 1px solid #fecaca;
+  border-radius: 999px; padding: 1px 8px; font-size: 0.78rem; font-weight: 800; flex-shrink: 0;
+}
+.stvo-toast-tip { font-size: 0.81rem; color: var(--text-secondary); line-height: 1.35; }
+.stvo-toast-foot { display: flex; justify-content: flex-end; margin-top: 2px; }
+.stvo-law-link {
+  display: inline-flex; align-items: center; gap: 3px; font-size: 0.76rem; font-weight: 700;
+  color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 2px 9px;
+  text-decoration: none;
+}
+.stvo-law-link:hover { text-decoration: underline; background: #dbeafe; }
 
 /* German StVO Speed Limit Sign (Zeichen 274) */
 .speed-limit-sign {
@@ -500,6 +547,50 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
 .changelog-open-btn { flex-shrink: 0; white-space: nowrap; }
 .changelog-entry pre { margin: 0; white-space: pre-wrap; font-family: inherit; font-size: 0.88rem; line-height: 1.5; color: var(--text-secondary); }
 
+/* StVO Rules, Violation Log & Practical Exam Modal */
+.stvo-summary-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px;
+}
+.stvo-stat-card {
+  border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
+  background: var(--bg-muted); text-align: center;
+}
+.stvo-stat-label { font-size: 0.76rem; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.03em; }
+.stvo-stat-val { font-size: 1.55rem; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 2px; color: var(--text-primary); }
+.stvo-stat-val.score-ok { color: #15803d; }
+.stvo-stat-val.score-warn { color: #b45309; }
+.stvo-stat-val.score-bad { color: #b91c1c; }
+
+.stvo-exam-box {
+  border: 1px solid var(--border); border-radius: 13px; padding: 12px 14px;
+  background: #f8fafc; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.stvo-exam-banner {
+  border-radius: 10px; padding: 8px 12px; font-weight: 800; font-size: 0.92rem; text-align: center;
+}
+.stvo-exam-banner.exam-running { background: var(--accent-soft); color: var(--accent); border: 1px solid #bfdbfe; }
+.stvo-exam-banner.exam-passed { background: #dcfce7; color: #15803d; border: 1px solid #86efac; }
+.stvo-exam-banner.exam-failed { background: var(--danger-bg); color: var(--danger); border: 1px solid #fecaca; }
+.stvo-exam-hint { margin: 0; font-size: 0.84rem; color: var(--text-secondary); line-height: 1.4; }
+.stvo-exam-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.stvo-log-list {
+  display: flex; flex-direction: column; gap: 8px; max-height: 270px; overflow-y: auto; padding-right: 2px;
+}
+.stvo-log-empty {
+  border: 1px dashed var(--border); border-radius: 12px; padding: 18px 14px;
+  text-align: center; color: #15803d; font-weight: 600; font-size: 0.9rem; background: #f0fdf4;
+}
+.stvo-log-item {
+  border: 1px solid var(--border); border-left: 4px solid var(--amber); border-radius: 11px;
+  padding: 9px 12px; background: var(--bg-surface); display: flex; flex-direction: column; gap: 4px;
+}
+.stvo-log-item.sev-2 { border-left-color: #ea580c; }
+.stvo-log-item.sev-3 { border-left-color: var(--danger); background: #fff9f8; }
+.stvo-log-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.9rem; }
+.stvo-log-tip { font-size: 0.8rem; color: var(--text-secondary); line-height: 1.35; }
+.stvo-log-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.75rem; color: var(--text-secondary); margin-top: 2px; }
+
 /* Mobile / Coarse Pointer Responsive Layout */
 @media (max-width: 560px) {
   .menu-panel { padding: 16px 14px; }
@@ -513,6 +604,18 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
 }
 @media (max-width: 639px) {
   .minimap-hitbox { width: 122px; height: 122px; }
+  .hud-top-left { flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; }
+  .hud-top-toolbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; width: 100%; }
+  .hud-top-toolbar .btn-sm { padding: 5px 7px; font-size: 0.78rem; min-width: 31px; }
+  .hud-top-info {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+    max-width: calc(100vw - 150px);
+  }
+  .hud-top-info .speed-limit-sign { width: 32px; height: 32px; border-width: 3.5px; font-size: 0.74rem; }
+  .hud-top-info .hud-pill { padding: 4px 8px; font-size: 0.75rem; border-radius: 9px; }
+  .hud-top-info .street-pill { max-width: 148px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .route-card { max-width: calc(100vw - 150px); min-width: 0; padding: 6px 9px; }
+  .stvo-toast { top: 196px; left: 10px; right: 10px; width: auto; transform: none; }
 }
 @media (max-width: 820px), (pointer: coarse) {
   .touch-controls { display: flex; }

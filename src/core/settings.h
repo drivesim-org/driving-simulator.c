@@ -57,6 +57,10 @@ typedef struct {
     uint16_t poi_filter_mask; /* 9-bit mask for ds_poi_cat_t */
     bool poi_3d_markers;
     bool voice_guidance;
+
+    /* v0.3.0 AI traffic, pedestrians & live StVO driving instructor */
+    uint8_t traffic_density; /* 0 = Off, 1 = Low, 2 = Normal (default), 3 = Heavy */
+    bool stvo_instructor; /* Live StVO violation alerts & coaching */
 } ds_settings_t;
 
 void ds_settings_init_defaults(ds_settings_t *s);

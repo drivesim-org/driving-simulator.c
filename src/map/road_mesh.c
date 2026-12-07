@@ -1398,7 +1398,7 @@ void ds_tile_gpu_build(
         emit_prop(&solid, tile, &tile->props[i]);
     }
 
-    /* 7. GPU-instanced vegetation per-species buffers. */
+    /* 7. GPU-instanced vegetation per-species buffers (exclude any tree overlapping roads or bridges). */
     if (tile->vegt_count > 0U && tile->vegts != nullptr) {
         uint32_t counts[DS_VEGT_KIND_COUNT] = {};
         for (uint32_t i = 0; i < tile->vegt_count; ++i) {
@@ -1414,6 +1414,36 @@ void ds_tile_gpu_build(
             const ds_dsmt_vegt_t *v = &tile->vegts[i];
             uint8_t k = (uint8_t)v->kind;
             if (k >= DS_VEGT_KIND_COUNT || lists[k] == nullptr) continue;
+
+            bool on_road = false;
+            if (road_aabbs != nullptr) {
+                for (uint32_t ri = 0; ri < tile->road_count && !on_road; ++ri) {
+                    const ds_road_aabb_t *ab = &road_aabbs[ri];
+                    float pad = ab->half_w + 2.2f;
+                    if (v->x < ab->min_x - pad || v->x > ab->max_x + pad ||
+                        v->z < ab->min_z - pad || v->z > ab->max_z + pad) {
+                        continue;
+                    }
+                    const ds_dsmt_road_t *r = &tile->roads[ri];
+                    if (r->pt_count < 2U) continue;
+                    float pad2 = pad * pad;
+                    for (uint32_t pi = 0; pi + 1U < r->pt_count; ++pi) {
+                        ds_dsmt_pt3_t a = tile->road_pts[r->first_pt + pi];
+                        ds_dsmt_pt3_t b = tile->road_pts[r->first_pt + pi + 1U];
+                        float dx = b.x - a.x, dz = b.z - a.z;
+                        float l2 = dx * dx + dz * dz;
+                        float t = (l2 > 1e-4f) ? ds_clampf(((v->x - a.x) * dx + (v->z - a.z) * dz) / l2, 0.0f, 1.0f) : 0.0f;
+                        float px = a.x + dx * t - v->x;
+                        float pz = a.z + dz * t - v->z;
+                        if (px * px + pz * pz < pad2) {
+                            on_road = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (on_road) continue;
+
             float gy = dem_y(tile, v->x, v->z) - 0.12f;
             lists[k][curs[k]++] = (ds_vegt_inst_t){
                 .x = v->x, .y = gy, .z = v->z,

@@ -207,7 +207,10 @@ EMSCRIPTEN_KEEPALIVE void ds_cam_free_look(float dyaw, float dpitch) {
     ds_camera_add_free_look(&g_app.camera, dyaw, dpitch);
 }
 EMSCRIPTEN_KEEPALIVE void ds_cam_reset_look(void) { ds_camera_reset_look(&g_app.camera); }
-EMSCRIPTEN_KEEPALIVE void ds_cam_shoulder(int dir) { ds_camera_set_shoulder(&g_app.camera, (int8_t)dir); }
+EMSCRIPTEN_KEEPALIVE void ds_cam_shoulder(int dir) {
+    ds_camera_set_shoulder(&g_app.camera, (int8_t)dir);
+    if (dir != 0) ds_stvo_note_shoulder_check(&g_app.stvo);
+}
 EMSCRIPTEN_KEEPALIVE void ds_action_toggle_photo(void) {
     ds_camera_set_photo_mode(&g_app.camera, !g_app.camera.photo_mode, &g_app.vehicle);
 }
@@ -233,6 +236,35 @@ EMSCRIPTEN_KEEPALIVE void ds_action_route_clear(void) {
 }
 EMSCRIPTEN_KEEPALIVE void ds_set_render_paused(int paused) {
     g_app.render_paused = (paused != 0);
+}
+
+/* v0.3.0 AI Traffic, Pedestrians, StVO Rules Engine & TÜV Practical Exam */
+EMSCRIPTEN_KEEPALIVE const char *ds_get_violations_json(void) {
+    return ds_app_build_violations_json(&g_app);
+}
+EMSCRIPTEN_KEEPALIVE const char *ds_get_traffic_json(void) {
+    return ds_app_build_traffic_json(&g_app);
+}
+EMSCRIPTEN_KEEPALIVE void ds_set_traffic_density(int density) {
+    if (density < 0) density = 0;
+    if (density > 3) density = 3;
+    g_app.settings.traffic_density = (uint8_t)density;
+    if (density == 0) {
+        ds_ai_traffic_clear(&g_app.traffic);
+        ds_pedestrians_clear(&g_app.pedestrians);
+    }
+}
+EMSCRIPTEN_KEEPALIVE void ds_set_stvo_instructor(int on) {
+    g_app.settings.stvo_instructor = (on != 0);
+}
+EMSCRIPTEN_KEEPALIVE void ds_action_start_exam(void) {
+    ds_stvo_start_exam(&g_app.stvo);
+}
+EMSCRIPTEN_KEEPALIVE void ds_action_stop_exam(void) {
+    ds_stvo_stop_exam(&g_app.stvo);
+}
+EMSCRIPTEN_KEEPALIVE void ds_action_reset_stvo(void) {
+    ds_stvo_reset_session(&g_app.stvo);
 }
 
 int main(void) {

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.2.0)
+// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.3.0)
 // Strictly restricted to browser APIs unavailable directly from WASM:
 // Geolocation, localStorage (settings & favorites), history.pushState/popstate,
 // multi-touch, Web Audio API, Web Speech API, Web Gamepad API, and reflecting
 // C23 simulation state onto the light-theme HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.2.2-1';
+  const ASSET_VER = '0.3.0-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
   const TILES_BASE = 'https://drivesim-org.github.io/driving-simulator.c';
@@ -42,6 +42,11 @@
     NAV_ROUNDABOUT: 88, NAV_ARRIVE: 89, GAMEPAD_CONNECTED: 90,
     CURRENT_VERSION: 91, OPEN_VERSION: 92, OPEN_LATEST: 93,
     ARCHIVE_BANNER: 94, VERSION_HISTORY: 95,
+    TRAFFIC_DENSITY: 96, TRAFFIC_OFF: 97, TRAFFIC_LOW: 98, TRAFFIC_NORMAL: 99,
+    TRAFFIC_HEAVY: 100, STVO_INSTRUCTOR: 101, STVO_TITLE: 102,
+    SAFETY_SCORE: 103, VIOLATIONS: 104, GOOD_HABITS: 105, NO_VIOLATIONS: 106,
+    RESET_SCORE: 107, START_EXAM: 108, STOP_EXAM: 109, EXAM_RUNNING: 110,
+    EXAM_PASSED: 111, EXAM_FAILED: 112, EXAM_HINT: 113, OPEN_LAW: 114,
   };
 
   const POI_COLORS = [
@@ -62,6 +67,8 @@
   let searchIndex = null;
   let favorites = [];
   let trainCursor = {};
+  let lastViolationId = 0;
+  let lastExamState = 0;
 
   // Input state (merged keyboard + proportional multi-touch steering slider + Web Gamepad)
   const keys = new Set();
@@ -117,6 +124,24 @@
       if (this.ctx && this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
       }
+    },
+    playStvoAlert(severity) {
+      if (!audioEnabled || !this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      const tones = severity >= 3 ? [680, 460] : [580, 440];
+      tones.forEach((hz, idx) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = severity >= 3 ? 'triangle' : 'sine';
+        const t0 = now + idx * 0.11;
+        osc.frequency.setValueAtTime(hz, t0);
+        g.gain.setValueAtTime(0.055, t0);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.095);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.10);
+      });
     },
     update(rpm, driving, hornOn, clickPulse, stalled) {
       if (!this.ctx) return;
@@ -218,6 +243,19 @@
     return `${Math.max(10, Math.round(m / 10) * 10)} m`;
   }
 
+  function formatExamClock(secs) {
+    const s = Math.max(0, Math.floor(secs || 0));
+    const mm = Math.floor(s / 60);
+    const ss = s % 60;
+    return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+  }
+
+  function scoreClass(score) {
+    if (score >= 85) return 'score-ok';
+    if (score >= 70) return 'score-warn';
+    return 'score-bad';
+  }
+
   function maneuverIcon(code) {
     switch (code) {
       case 2: return '↖';
@@ -229,6 +267,105 @@
       case 8: return '🏁';
       default: return '↑';
     }
+  }
+
+  function renderStvoModal() {
+    if (!ready) return;
+    let d;
+    try {
+      d = JSON.parse(Module.ccall('ds_get_violations_json', 'string', [], []));
+    } catch (_) {
+      return;
+    }
+    const sc = typeof d.score === 'number' ? d.score : 100;
+    const scEl = $('stvo-stat-score');
+    scEl.textContent = String(sc);
+    scEl.className = `stvo-stat-val ${scoreClass(sc)}`;
+    $('stvo-stat-viols').textContent = String(d.violations || 0);
+    $('stvo-stat-habits').textContent = String(d.good_habits || 0);
+
+    const banner = $('stvo-exam-banner');
+    const btnStart = $('btn-start-exam');
+    const btnStop = $('btn-stop-exam');
+    const es = d.exam_state || 0;
+    if (es === 1) {
+      const rem = Math.max(0, (d.exam_limit_s || 300) - (d.exam_elapsed_s || 0));
+      banner.textContent = `${t(STR.EXAM_RUNNING)} · ${formatExamClock(rem)} · ${Math.round(d.exam_dist_m || 0)}/${Math.round(d.exam_target_m || 1200)} m`;
+      banner.className = 'stvo-exam-banner exam-running';
+      btnStart.classList.add('hidden');
+      btnStop.classList.remove('hidden');
+    } else if (es === 2) {
+      banner.textContent = `✓ ${t(STR.EXAM_PASSED)} (${sc}/100)`;
+      banner.className = 'stvo-exam-banner exam-passed';
+      btnStart.classList.remove('hidden');
+      btnStop.classList.add('hidden');
+    } else if (es === 3) {
+      banner.textContent = `✕ ${t(STR.EXAM_FAILED)} (${sc}/100)`;
+      banner.className = 'stvo-exam-banner exam-failed';
+      btnStart.classList.remove('hidden');
+      btnStop.classList.add('hidden');
+    } else {
+      banner.className = 'stvo-exam-banner hidden';
+      btnStart.classList.remove('hidden');
+      btnStop.classList.add('hidden');
+    }
+
+    const list = $('stvo-log-list');
+    list.innerHTML = '';
+    const items = Array.isArray(d.items) ? d.items : [];
+    if (items.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'stvo-log-empty';
+      empty.textContent = `✓ ${t(STR.NO_VIOLATIONS)}`;
+      list.appendChild(empty);
+      return;
+    }
+
+    const openLawLabel = t(STR.OPEN_LAW);
+    for (const it of items) {
+      const row = document.createElement('div');
+      row.className = `stvo-log-item sev-${it.sev || 1}`;
+
+      const head = document.createElement('div');
+      head.className = 'stvo-log-head';
+      const ttl = document.createElement('strong');
+      ttl.textContent = it.title || '';
+      const pts = document.createElement('span');
+      pts.className = 'stvo-pts-badge';
+      pts.textContent = `-${it.pts || 0}`;
+      head.append(ttl, pts);
+
+      const tip = document.createElement('div');
+      tip.className = 'stvo-log-tip';
+      tip.textContent = it.tip || '';
+
+      const foot = document.createElement('div');
+      foot.className = 'stvo-log-foot';
+      const st = document.createElement('span');
+      st.textContent = it.street || 'Baunatal';
+      const link = document.createElement('a');
+      link.className = 'stvo-law-link';
+      link.href = it.url || 'https://www.gesetze-im-internet.de/stvo_2013/';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.title = openLawLabel;
+      link.textContent = `${it.ref || 'StVO'} ↗`;
+      foot.append(st, link);
+
+      row.append(head, tip, foot);
+      list.appendChild(row);
+    }
+  }
+
+  function openStvoModal() {
+    renderStvoModal();
+    $('modal-stvo').classList.remove('hidden');
+    syncRenderPaused();
+  }
+
+  function closeStvoModal() {
+    $('modal-stvo').classList.add('hidden');
+    syncRenderPaused();
   }
 
   function refreshI18nUI() {
@@ -250,6 +387,8 @@
     $('set-version-badge').title = histTitle;
     $('btn-open-changelog-from-set').textContent = `★ ${histTitle}`;
     $('btn-minimap-hit').title = `${t(STR.MAP_TITLE)} (M)`;
+    $('btn-hud-stvo').title = t(STR.STVO_TITLE);
+    $('hud-exam-pill').title = t(STR.EXAM_RUNNING);
 
     $('btn-whats-new-cat').textContent = t(STR.WHATS_NEW);
     $('btn-settings-cat').textContent = t(STR.SETTINGS);
@@ -293,6 +432,12 @@
     $('opt-gfx-med').textContent = t(STR.GFX_MEDIUM);
     $('opt-gfx-high').textContent = t(STR.GFX_HIGH);
     $('lbl-cockpit-op').textContent = t(STR.COCKPIT_OPACITY);
+    $('lbl-traffic').textContent = t(STR.TRAFFIC_DENSITY);
+    $('opt-traffic-off').textContent = t(STR.TRAFFIC_OFF);
+    $('opt-traffic-low').textContent = t(STR.TRAFFIC_LOW);
+    $('opt-traffic-normal').textContent = t(STR.TRAFFIC_NORMAL);
+    $('opt-traffic-heavy').textContent = t(STR.TRAFFIC_HEAVY);
+    $('lbl-stvo-instructor').textContent = t(STR.STVO_INSTRUCTOR);
     $('lbl-shadows').textContent = t(STR.SHADOWS);
     $('lbl-aa').textContent = t(STR.ANTIALIAS);
     $('lbl-sat').textContent = t(STR.SATELLITE_LAYER);
@@ -303,6 +448,17 @@
     $('lbl-audio').textContent = t(STR.AUDIO_ENABLED);
     $('btn-open-seat-from-set').textContent = t(STR.SEAT_FOV);
     $('btn-done-settings').textContent = t(STR.CLOSE);
+
+    // StVO & Practical Exam modal labels
+    $('stvo-modal-title').textContent = t(STR.STVO_TITLE);
+    $('lbl-stvo-score').textContent = t(STR.SAFETY_SCORE);
+    $('lbl-stvo-viols').textContent = t(STR.VIOLATIONS);
+    $('lbl-stvo-habits').textContent = t(STR.GOOD_HABITS);
+    $('stvo-exam-hint').textContent = t(STR.EXAM_HINT);
+    $('btn-start-exam').textContent = t(STR.START_EXAM);
+    $('btn-stop-exam').textContent = t(STR.STOP_EXAM);
+    $('btn-reset-stvo').textContent = t(STR.RESET_SCORE);
+    $('btn-done-stvo').textContent = t(STR.CLOSE);
 
     // Map modal & favorites labels
     $('map-modal-title').textContent = t(STR.MAP_TITLE);
@@ -335,6 +491,9 @@
     renderChangelog();
     renderPoiFilters();
     renderFavoritesList();
+    if (!$('modal-stvo').classList.contains('hidden')) {
+      renderStvoModal();
+    }
   }
 
   const CAT_SVGS = {
@@ -684,6 +843,7 @@
     if (!ready || !Module._ds_set_render_paused) return;
     const anyModal = map2d.openFlag ||
       !$('modal-settings').classList.contains('hidden') ||
+      !$('modal-stvo').classList.contains('hidden') ||
       !$('modal-changelog').classList.contains('hidden');
     Module._ds_set_render_paused(anyModal ? 1 : 0);
   }
@@ -697,6 +857,8 @@
           $('modal-fav-name').classList.add('hidden');
         } else if (!$('modal-map').classList.contains('hidden')) {
           map2d.close();
+        } else if (!$('modal-stvo').classList.contains('hidden')) {
+          closeStvoModal();
         } else if (!$('modal-changelog').classList.contains('hidden')) {
           $('modal-changelog').classList.add('hidden');
           syncRenderPaused();
@@ -930,6 +1092,28 @@
         ctx.lineWidth = 2.5;
         ctx.strokeStyle = '#ffffff';
         ctx.stroke();
+      }
+
+      // 6b. Live AI traffic vehicles from C23 engine
+      if (ready && this.zoom >= 12.5) {
+        try {
+          const cars = JSON.parse(Module.ccall('ds_get_traffic_json', 'string', [], []));
+          for (const c of cars) {
+            const s = this.llToScreen(c[0], c[1], w, h);
+            if (s.x < -14 || s.x > w + 14 || s.y < -14 || s.y > h + 14) continue;
+            ctx.save();
+            ctx.translate(s.x, s.y);
+            ctx.rotate(-(c[2] || 0));
+            ctx.fillStyle = '#ea580c';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.rect(-3.5, -5.5, 7, 11);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+        } catch (_) {}
       }
 
       // 7. Live Player vehicle arrow
@@ -1268,6 +1452,7 @@
       if (e.code === 'Escape' || e.key === 'Escape') {
         if (!$('modal-fav-name').classList.contains('hidden')) { $('modal-fav-name').classList.add('hidden'); return; }
         if (map2d.openFlag) { map2d.close(); return; }
+        if (!$('modal-stvo').classList.contains('hidden')) { closeStvoModal(); return; }
         if (!$('modal-changelog').classList.contains('hidden')) { $('modal-changelog').classList.add('hidden'); syncRenderPaused(); return; }
         if (!$('modal-settings').classList.contains('hidden')) { $('modal-settings').classList.add('hidden'); syncRenderPaused(); return; }
         if (!$('panel-seat').classList.contains('hidden')) { $('panel-seat').classList.add('hidden'); return; }
@@ -1656,6 +1841,8 @@
       $('sel-gfx').value = String(s.gfx_quality);
       $('rng-cockpit-op').value = String(s.cockpit_opacity);
       $('val-cockpit-op').textContent = `${Math.round(s.cockpit_opacity * 100)}%`;
+      $('sel-traffic').value = String(typeof s.traffic_density === 'number' ? s.traffic_density : 2);
+      $('chk-stvo-instructor').checked = s.stvo_instructor !== false;
       $('chk-shadows').checked = !!s.shadows_enabled;
       $('chk-aa').checked = !!s.antialias_enabled;
       $('chk-sat').checked = !!s.satellite_layer;
@@ -1719,6 +1906,14 @@
       Module._ds_set_cockpit_opacity(a);
       saveSettings();
     });
+    $('sel-traffic').addEventListener('change', (e) => {
+      Module._ds_set_traffic_density(parseInt(e.target.value, 10));
+      saveSettings();
+    });
+    $('chk-stvo-instructor').addEventListener('change', (e) => {
+      Module._ds_set_stvo_instructor(e.target.checked ? 1 : 0);
+      saveSettings();
+    });
     $('chk-shadows').addEventListener('change', (e) => { Module._ds_set_shadows(e.target.checked ? 1 : 0); saveSettings(); });
     $('chk-aa').addEventListener('change', (e) => { Module._ds_set_antialias(e.target.checked ? 1 : 0); saveSettings(); });
     $('chk-sat').addEventListener('change', (e) => {
@@ -1738,6 +1933,30 @@
       audioEnabled = e.target.checked;
       Module._ds_set_audio_enabled(audioEnabled ? 1 : 0);
       saveSettings();
+    });
+
+    // StVO Rules, Violation Log & Practical Exam (TÜV) modal
+    $('btn-hud-stvo').addEventListener('click', openStvoModal);
+    $('hud-exam-pill').addEventListener('click', openStvoModal);
+    $('btn-close-stvo').addEventListener('click', closeStvoModal);
+    $('btn-done-stvo').addEventListener('click', closeStvoModal);
+    $('btn-start-exam').addEventListener('click', () => {
+      audio.ensure();
+      Module._ds_action_start_exam();
+      lastViolationId = 0;
+      lastExamState = 1;
+      closeStvoModal();
+    });
+    $('btn-stop-exam').addEventListener('click', () => {
+      Module._ds_action_stop_exam();
+      lastExamState = 0;
+      renderStvoModal();
+    });
+    $('btn-reset-stvo').addEventListener('click', () => {
+      Module._ds_action_reset_stvo();
+      lastViolationId = 0;
+      lastExamState = 0;
+      renderStvoModal();
     });
 
     // What's new / Version history modal (also accessible from Settings & clicking version badges)
@@ -1796,6 +2015,9 @@
           $('hud-photo-bar').classList.toggle('hidden', !isPhoto);
           $('btn-hud-photo').classList.toggle('active', isPhoto);
           $('btn-hud-mirrors').classList.toggle('active', !!hud.mirrors);
+          if (isPhoto) {
+            $('hud-stvo-toast').classList.add('hidden');
+          }
 
           if (isPhoto) {
             const lat = hud.photo_lat.toFixed(6);
@@ -1813,6 +2035,42 @@
             $('hud-street').textContent = hud.street || 'Baunatal';
             const gSign = hud.grade_pct > 0.4 ? '+' : '';
             $('hud-elev').textContent = `${Math.round(hud.elev_m)} m · ${gSign}${hud.grade_pct.toFixed(1)}%`;
+
+            // StVO Safety Score pill & TÜV Practical Exam timer
+            const score = typeof hud.score === 'number' ? hud.score : 100;
+            $('hud-stvo-score').textContent = String(score);
+            $('btn-hud-stvo').className = `hud-pill stvo-score-btn ${scoreClass(score)}`;
+
+            const exState = hud.exam_state || 0;
+            const exPill = $('hud-exam-pill');
+            if (exState === 1) {
+              exPill.classList.remove('hidden');
+              $('hud-exam-text').textContent = `${formatExamClock(hud.exam_rem_s)} · ${Math.round(hud.exam_dist_m || 0)}/${Math.round(hud.exam_target_m || 1200)} m`;
+            } else {
+              exPill.classList.add('hidden');
+            }
+            if (lastExamState === 1 && (exState === 2 || exState === 3)) {
+              openStvoModal();
+            }
+            lastExamState = exState;
+
+            // Live StVO Instructor Violation Toast
+            const toastEl = $('hud-stvo-toast');
+            if (hud.toast_on && hud.v_title) {
+              toastEl.className = `stvo-toast sev-${hud.v_sev || 1}`;
+              $('stvo-toast-title').textContent = hud.v_title;
+              $('stvo-toast-pts').textContent = `-${hud.v_pts || 0}`;
+              $('stvo-toast-tip').textContent = hud.v_tip || '';
+              const lawA = $('stvo-toast-law');
+              lawA.href = hud.v_url || 'https://www.gesetze-im-internet.de/stvo_2013/';
+              lawA.textContent = `${hud.v_ref || 'StVO'} ↗`;
+              if (hud.v_id && hud.v_id > lastViolationId) {
+                lastViolationId = hud.v_id;
+                audio.playStvoAlert(hud.v_sev || 1);
+              }
+            } else {
+              toastEl.classList.add('hidden');
+            }
 
             const limEl = $('hud-speed-sign');
             limEl.textContent = String(hud.limit_kmh || 50);

@@ -5,6 +5,54 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.3.0",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.3.0 — Live German StVO Rules Engine, AI Road Traffic, Pedestrians & Cyclists, and TÜV Practical Exam",
+            [DS_LANG_DE] = "v0.3.0 — Live-StVO-Regelengine, KI-Straßenverkehr, Fußgänger & Radfahrer sowie Praktische Prüfung (TÜV)",
+            [DS_LANG_RU] = "v0.3.0 — Движок ПДД (StVO), живой ИИ-трафик, пешеходы и велосипедисты, и практический экзамен (TÜV)",
+            [DS_LANG_ES] = "v0.3.0 — Motor de normas StVO en vivo, tráfico IA, peatones y ciclistas, y Examen Práctico (TÜV)",
+            [DS_LANG_FR] = "v0.3.0 — Moteur de règles StVO en direct, trafic IA, piétons et cyclistes, et Examen Pratique (TÜV)",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Pure C23 Real-Time StVO Rules Engine & Live Driving Instructor: evaluates 12 German traffic rules in real time — Speed Limits (StVO § 3 Abs. 3), Red Lights (StVO § 37 Abs. 2), STOP Sign full-stop compliance (Anlage 2 Z. 206), One-Way streets (Z. 220/267), Turn Signals (StVO § 9 Abs. 1), Right-Hand Lane discipline (StVO § 2), Zebra Crossing yield (StVO § 26 Abs. 1), 1.5 m Cyclist passing clearance (StVO § 5 Abs. 4), Safe Following Distance (StVO § 4), Right-of-Way / Rechts vor Links (StVO § 8), and Collisions (StVO § 1).\n"
+                "- Clickable official law citations: every violation banner and itemized log entry links directly to the exact German statute on gesetze-im-internet.de/stvo_2013/ with localized driving-school coaching tips.\n"
+                "- TÜV-Style Practical Exam Mode: start a timed 5-minute / 1.2 km practical driving test right from the StVO panel with real-time distance/time/score tracking and an itemized Bestanden / Nicht bestanden report card.\n"
+                "- Living C23 AI Road Traffic: up to 24 configurable European AI vehicles (Compact Hatch, Sport Sedan, Crossover SUV, High-Roof Van) cruising on real Baunatal & Kassel roads and bridges with IDM following distance, synchronized red-light stopping, zebra crossing yielding, working headlights/brake lights/blinkers, metallic clearcoat PBR, soft contact shadows, physical collision handling, and live markers on both the WebGL2 minimap and fullscreen map.\n"
+                "- Animated Pedestrians & Urban Cyclists: sidewalk walkers, zebra-crossing pedestrians (whom both AI traffic and the player must yield to), and urban cyclists riding along right curbs.\n"
+                "- Visual & Mobile HUD Polish: filtered stray roadside trees off road/bridge corridors and eliminated elevation-pill overlap with the mobile minimap.",
+            [DS_LANG_DE] =
+                "- Reine C23 Live-StVO-Regelengine & Fahrlehrer-Modus: überwacht 12 deutsche Verkehrsregeln in Echtzeit — Tempolimits (StVO § 3 Abs. 3), Rotlichtverstöße (StVO § 37 Abs. 2), vollständiger Halt am STOP-Schild (Anlage 2 Z. 206), Einbahnstraßen (Z. 220/267), Blinken beim Abbiegen (StVO § 9 Abs. 1), Rechtsfahrgebot (StVO § 2), Vorrang am Zebrastreifen (StVO § 26 Abs. 1), 1,5 m Seitenabstand zu Radfahrern (StVO § 5 Abs. 4), Sicherheitsabstand (StVO § 4), Vorfahrt / Rechts vor Links (StVO § 8) und Kollisionen (StVO § 1).\n"
+                "- Direkt anklickbare Paragraphen: jeder Hinweis und jeder Protokolleintrag verlinkt direkt auf den passenden Paragraphen bei gesetze-im-internet.de/stvo_2013/ samt verständlichem Fahrschul-Tipp.\n"
+                "- Praktische Prüfung (TÜV-Modus): starte eine zeitgesteuerte 5-Minuten- / 1,2-km-Prüfungsfahrt mit Live-Auswertung (Bestanden / Nicht bestanden) und detailliertem Fehlerprotokoll.\n"
+                "- Lebendiger C23 KI-Straßenverkehr: bis zu 24 einstellbare europäische KI-Fahrzeuge (Kompakt, Sport-Limousine, SUV, Transporter) fahren auf den echten Straßen und Brücken von Baunatal & Kassel — inklusive IDM-Abstand, Halt an roten Ampeln, Anhalten am Zebrastreifen, funktionsfähigen Brems-/Blink-/Scheinwerferleuchten, Metallic-PBR-Shader, Kontaktschatten, Kollisionsphysik sowie Live-Markern auf Minikarte und Vollbildkarte.\n"
+                "- Animierte Fußgänger & Radfahrer: Passanten auf Gehwegen, Fußgänger auf Zebrastreifen und Radfahrer am rechten Fahrbahnrand.\n"
+                "- Feinschliff für Grafik & Smartphone-HUD: Bäume auf Fahrbahnen/Brückenrampen werden sauber herausgefiltert, und die Höhenanzeige überlappt auf schmalen Smartphones nicht mehr die Minikarte.",
+            [DS_LANG_RU] =
+                "- Движок ПДД (StVO) на чистом C23 и режим «Инструктор автошколы»: отслеживает 12 реальных правил StVO в реальном времени — скоростной режим (StVO § 3 Abs. 3), проезд на красный (StVO § 37 Abs. 2), полная остановка у знака STOP (Anlage 2 Z. 206), односторонние улицы (Z. 220/267), поворотники (StVO § 9 Abs. 1), правая полоса (StVO § 2), приоритет пешеходов на зебре (StVO § 26 Abs. 1), боковой интервал ≥ 1,5 м до велосипедистов (StVO § 5 Abs. 4), дистанция (StVO § 4), помеха справа / Rechts vor Links (StVO § 8) и столкновения (StVO § 1).\n"
+                "- Кликабельные ссылки на закон: каждое уведомление и запись в журнале нарушений содержат точную ссылку на параграф StVO (gesetze-im-internet.de/stvo_2013/) и подсказку инструктора.\n"
+                "- Режим практического экзамена (TÜV): заезд на 1,2 км за 5 минут с контролем проходного балла (≥ 75), мгновенным провалом за критические нарушения (красный свет, ДТП, встречка, пешеход) и итоговым отчётом «Экзамен сдан / не сдан».\n"
+                "- Живой ИИ-трафик на C23: до 24 настраиваемых европейских ИИ-автомобилей (хэтчбек, седан, кроссовер, фургон) едут по реальным улицам и мостам Баунаталя и Касселя, останавливаются на красный и перед зебрами, соблюдают дистанцию (IDM), включают стоп-сигналы/поворотники/фары, рендерятся с металлик-шейдером и тенями и видны на мини-карте и большой карте.\n"
+                "- Анимированные пешеходы и велосипедисты: прохожие на тротуарах, пешеходы на переходах-зебрах и велосипедисты у правого края проезжей части.\n"
+                "- Улучшения графики и мобильного HUD: исключены деревья, попадавшие на полотно дорог/мостов, и устранено наложение индикатора высоты на мини-карту смартфона.",
+            [DS_LANG_ES] =
+                "- Motor de normas StVO en vivo en C23 e Instructor de autoescuela: evalúa 12 reglas alemanas en tiempo real — límites de velocidad (StVO § 3), semáforos en rojo (StVO § 37), detención completa en STOP (Z. 206), sentido único (Z. 220/267), intermitentes (StVO § 9), carril derecho (StVO § 2), pasos de cebra (StVO § 26), separación de 1,5 m con ciclistas (StVO § 5), distancia de seguridad (StVO § 4), prioridad a la derecha (StVO § 8) y colisiones (StVO § 1).\n"
+                "- Citas legales clicables: cada aviso e historial enlaza directamente con el artículo oficial de la StVO en gesetze-im-internet.de/stvo_2013/.\n"
+                "- Modo Examen Práctico (TÜV): prueba cronometrada de 5 min / 1,2 km con evaluación automática (Aprobado / Suspenso) e informe detallado.\n"
+                "- Tráfico IA vivo en C23: hasta 24 vehículos europeos (compacto, berlina, SUV, furgoneta) con parada en semáforos y pasos de cebra, modelo IDM, luces funcionales, colisiones físicas y marcadores en el minimapa y mapa completo.\n"
+                "- Peatones y ciclistas animados en aceras, pasos de peatones y arcenes.\n"
+                "- Mejoras visuales y HUD móvil: eliminados los árboles sobre calzadas/puentes y corregido el solapamiento en móviles.",
+            [DS_LANG_FR] =
+                "- Moteur de règles StVO en direct en C23 et Moniteur d'auto-école : évalue 12 règles allemandes en temps réel — limitations (StVO § 3), feux rouges (StVO § 37), arrêt complet au STOP (Z. 206), sens uniques (Z. 220/267), clignotants (StVO § 9), voie de droite (StVO § 2), passages piétons (StVO § 26), distance latérale de 1,5 m avec cyclistes (StVO § 5), distance de sécurité (StVO § 4), priorité à droite (StVO § 8) et collisions (StVO § 1).\n"
+                "- Références juridiques cliquables vers le texte officiel StVO (gesetze-im-internet.de/stvo_2013/).\n"
+                "- Mode Examen Pratique (TÜV) : parcours chronométré de 5 min / 1,2 km avec verdict automatique (Réussi / Échoué) et bilan détaillé.\n"
+                "- Trafic IA vivant en C23 : jusqu'à 24 véhicules européens (compacte, berline, SUV, fourgon) respectant feux rouges, passages piétons et distances IDM avec feux fonctionnels, shader métallisé, collisions et affichage sur la minicarte et la carte.\n"
+                "- Piétons et cyclistes animés sur les trottoirs, passages zébrés et chaussées.\n"
+                "- Finitions visuelles et HUD mobile : filtrage des arbres sur les routes/ponts et correction du chevauchement sur smartphone.",
+        },
+    },
+    {
         .version = "0.2.2",
         .date = "2026-12",
         .title = {

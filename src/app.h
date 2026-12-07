@@ -12,6 +12,9 @@
 #include "map/router.h"
 #include "rules/country_profile.h"
 #include "rules/license_cat.h"
+#include "rules/stvo_engine.h"
+#include "traffic/ai_traffic.h"
+#include "traffic/pedestrians.h"
 #include "vehicle/vehicle_def.h"
 #include "vehicle/vehicle_physics.h"
 
@@ -49,6 +52,11 @@ typedef struct {
     ds_route_t route;
     ds_driven_trail_t trail;
 
+    /* v0.3.0 AI road traffic, animated pedestrians/cyclists & live StVO rules engine */
+    ds_ai_traffic_t traffic;
+    ds_pedestrians_t pedestrians;
+    ds_stvo_engine_t stvo;
+
     /* Photo Mode (F) input velocities */
     float photo_fwd;
     float photo_right;
@@ -71,11 +79,13 @@ typedef struct {
     bool pending_click_audio;
 
     /* Cached JSON output buffers for thin JS glue */
-    char hud_json[1536];
+    char hud_json[2560];
     char settings_json[1024];
     char categories_json[2048];
     char route_json[32768];
     char trail_json[16384];
+    char violations_json[8192];
+    char traffic_json[2048];
 } ds_app_t;
 
 ds_result_t ds_app_init(ds_app_t *app);
@@ -93,6 +103,8 @@ const char *ds_app_build_hud_json(ds_app_t *app);
 const char *ds_app_build_categories_json(ds_app_t *app);
 const char *ds_app_build_route_json(ds_app_t *app);
 const char *ds_app_build_trail_json(ds_app_t *app);
+const char *ds_app_build_violations_json(ds_app_t *app);
+const char *ds_app_build_traffic_json(ds_app_t *app);
 
 #endif /* __EMSCRIPTEN__ */
 

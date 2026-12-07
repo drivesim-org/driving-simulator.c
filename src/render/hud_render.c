@@ -74,6 +74,7 @@ void ds_hud_draw_minimap(
     const ds_shaders_t *sh,
     const ds_tile_manager_t *tiles,
     const ds_vehicle_state_t *veh,
+    const ds_ai_traffic_t *traffic,
     const ds_route_t *route,
     const ds_driven_trail_t *trail,
     int fb_w,
@@ -191,6 +192,26 @@ void ds_hud_draw_minimap(
             float rax = c_rot * ax + s_rot * az, raz = -s_rot * ax + c_rot * az;
             float rbx = c_rot * bx + s_rot * bz, rbz = -s_rot * bx + c_rot * bz;
             hb_line_thick(&buf, cx + rax * px_per_m, cy + raz * px_per_m, cx + rbx * px_per_m, cy + rbz * px_per_m, 2.8f * dpr, nav_col);
+        }
+    }
+
+    /* 3b. Live nearby AI traffic vehicles (amber directional dots). */
+    if (traffic != nullptr) {
+        ds_vec4_t ai_col = {0.96f, 0.56f, 0.08f, 0.98f};
+        ds_vec4_t ai_rim = {0.20f, 0.24f, 0.30f, 0.95f};
+        float rdot = 2.7f * dpr;
+        for (int i = 0; i < DS_AI_MAX_VEHICLES; ++i) {
+            const ds_ai_vehicle_t *c = &traffic->cars[i];
+            if (!c->active) continue;
+            float ax = c->pos.x - veh->pos.x;
+            float az = c->pos.z - veh->pos.z;
+            if (fabsf(ax) > world_radius_m * 1.1f || fabsf(az) > world_radius_m * 1.1f) continue;
+            float rax = c_rot * ax + s_rot * az;
+            float raz = -s_rot * ax + c_rot * az;
+            float sx = cx + rax * px_per_m;
+            float sy = cy + raz * px_per_m;
+            hb_rect(&buf, sx - rdot - 0.8f * dpr, sy - rdot - 0.8f * dpr, sx + rdot + 0.8f * dpr, sy + rdot + 0.8f * dpr, ai_rim);
+            hb_rect(&buf, sx - rdot, sy - rdot, sx + rdot, sy + rdot, ai_col);
         }
     }
 

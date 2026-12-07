@@ -35,6 +35,8 @@ void ds_settings_init_defaults(ds_settings_t *s) {
         .poi_filter_mask = 0x1FFU,
         .poi_3d_markers = true,
         .voice_guidance = true,
+        .traffic_density = 2U,
+        .stvo_instructor = true,
     };
 }
 
@@ -48,7 +50,8 @@ size_t ds_settings_to_json(const ds_settings_t *s, char *buf, size_t cap) {
         "\"shadows_enabled\":%s,\"antialias_enabled\":%s,\"satellite_layer\":%s,"
         "\"virtual_mirrors\":%s,\"smart_cockpit_look\":%s,\"cockpit_opacity\":%.2f,"
         "\"seat_x\":%.3f,\"seat_y\":%.3f,\"seat_z\":%.3f,\"cockpit_fov\":%.1f,"
-        "\"poi_filter_mask\":%u,\"poi_3d_markers\":%s,\"voice_guidance\":%s}",
+        "\"poi_filter_mask\":%u,\"poi_3d_markers\":%s,\"voice_guidance\":%s,"
+        "\"traffic_density\":%u,\"stvo_instructor\":%s}",
         ds_lang_code(s->lang),
         (unsigned)s->time_mode,
         (double)s->manual_hour,
@@ -70,7 +73,9 @@ size_t ds_settings_to_json(const ds_settings_t *s, char *buf, size_t cap) {
         (double)s->cockpit_fov,
         (unsigned)s->poi_filter_mask,
         s->poi_3d_markers ? "true" : "false",
-        s->voice_guidance ? "true" : "false"
+        s->voice_guidance ? "true" : "false",
+        (unsigned)s->traffic_density,
+        s->stvo_instructor ? "true" : "false"
     );
     return n > 0 ? (size_t)n : 0;
 }
@@ -151,6 +156,11 @@ void ds_settings_from_json(ds_settings_t *s, const char *json, size_t len) {
             s->poi_3d_markers = (strcmp(tmp, "true") == 0);
         } else if (tok_eq(json, k, "voice_guidance")) {
             s->voice_guidance = (strcmp(tmp, "true") == 0);
+        } else if (tok_eq(json, k, "traffic_density")) {
+            unsigned long td = strtoul(tmp, nullptr, 10);
+            if (td <= 3U) s->traffic_density = (uint8_t)td;
+        } else if (tok_eq(json, k, "stvo_instructor")) {
+            s->stvo_instructor = (strcmp(tmp, "true") == 0);
         }
     }
 }

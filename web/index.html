@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>DriveSim 2: Your Streets</title>
-  <link rel="stylesheet" href="style.css?v=0.2.2-1">
+  <link rel="stylesheet" href="style.css?v=0.3.0-1">
 </head>
 <body>
   <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
@@ -69,17 +69,29 @@
     <!-- Top bar -->
     <div class="hud-top">
       <div class="hud-top-left">
-        <button id="btn-hud-menu" class="btn btn-surface btn-sm" type="button" title="Menu">☰</button>
-        <button id="btn-hud-map" class="btn btn-surface btn-sm" type="button" title="Map (M)">🗺</button>
-        <button id="btn-hud-tp-mode" class="btn btn-surface btn-sm" type="button" title="3D Click-to-Teleport (Shift+Click)">📍</button>
-        <button id="btn-hud-mirrors" class="btn btn-surface btn-sm" type="button" title="Virtual Mirrors (F2)">🪞</button>
-        <button id="btn-hud-seat" class="btn btn-surface btn-sm" type="button" title="Seat &amp; FOV (F4)">💺</button>
-        <button id="btn-hud-photo" class="btn btn-surface btn-sm" type="button" title="Photo Mode (F)">📷F</button>
-        <button id="btn-hud-settings" class="btn btn-surface btn-sm" type="button" title="Settings">⚙</button>
-        <button id="btn-hud-changelog" class="btn btn-surface btn-sm" type="button" title="What's new">★</button>
-        <div id="hud-speed-sign" class="speed-limit-sign" title="Speed limit">50</div>
-        <div id="hud-street" class="hud-pill street-pill">Friedrich-Ebert-Allee</div>
-        <div id="hud-elev" class="hud-pill elev-pill">210 m · 0%</div>
+        <div class="hud-top-toolbar">
+          <button id="btn-hud-menu" class="btn btn-surface btn-sm" type="button" title="Menu">☰</button>
+          <button id="btn-hud-map" class="btn btn-surface btn-sm" type="button" title="Map (M)">🗺</button>
+          <button id="btn-hud-tp-mode" class="btn btn-surface btn-sm" type="button" title="3D Click-to-Teleport (Shift+Click)">📍</button>
+          <button id="btn-hud-mirrors" class="btn btn-surface btn-sm" type="button" title="Virtual Mirrors (F2)">🪞</button>
+          <button id="btn-hud-seat" class="btn btn-surface btn-sm" type="button" title="Seat &amp; FOV (F4)">💺</button>
+          <button id="btn-hud-photo" class="btn btn-surface btn-sm" type="button" title="Photo Mode (F)">📷F</button>
+          <button id="btn-hud-settings" class="btn btn-surface btn-sm" type="button" title="Settings">⚙</button>
+          <button id="btn-hud-changelog" class="btn btn-surface btn-sm" type="button" title="What's new">★</button>
+        </div>
+        <div class="hud-top-info">
+          <div id="hud-speed-sign" class="speed-limit-sign" title="Speed limit">50</div>
+          <div id="hud-street" class="hud-pill street-pill">Friedrich-Ebert-Allee</div>
+          <div id="hud-elev" class="hud-pill elev-pill">210 m · 0%</div>
+          <button id="btn-hud-stvo" class="hud-pill stvo-score-btn score-ok" type="button" title="StVO Rules &amp; Practical Exam">
+            <span aria-hidden="true">🛡</span>
+            <span id="hud-stvo-score">100</span>
+          </button>
+          <button id="hud-exam-pill" class="hud-pill exam-pill hidden" type="button" title="Practical Exam (TÜV)">
+            <span class="exam-dot" aria-hidden="true"></span>
+            <span id="hud-exam-text">05:00 · 0/1200 m</span>
+          </button>
+        </div>
       </div>
 
       <!-- Active A->B Route Advisor Card -->
@@ -98,6 +110,18 @@
       </div>
 
       <div id="hud-notice" class="hud-notice hidden"></div>
+    </div>
+
+    <!-- Live StVO Violation Instructor Toast -->
+    <div id="hud-stvo-toast" class="stvo-toast hidden" role="alert" aria-live="polite">
+      <div class="stvo-toast-head">
+        <strong id="stvo-toast-title"></strong>
+        <span id="stvo-toast-pts" class="stvo-pts-badge">-10</span>
+      </div>
+      <div id="stvo-toast-tip" class="stvo-toast-tip"></div>
+      <div class="stvo-toast-foot">
+        <a id="stvo-toast-law" class="stvo-law-link" target="_blank" rel="noopener noreferrer" href="#">StVO ↗</a>
+      </div>
     </div>
 
     <!-- Clickable transparent hitbox over the WebGL2 minimap to open Fullscreen Map -->
@@ -403,9 +427,20 @@
           </label>
           <input id="rng-cockpit-op" type="range" min="0.25" max="1.0" step="0.05" value="1.0" class="form-range">
         </div>
+
+        <div class="form-group">
+          <label id="lbl-traffic" for="sel-traffic"></label>
+          <select id="sel-traffic" class="form-control">
+            <option id="opt-traffic-off" value="0"></option>
+            <option id="opt-traffic-low" value="1"></option>
+            <option id="opt-traffic-normal" value="2"></option>
+            <option id="opt-traffic-heavy" value="3"></option>
+          </select>
+        </div>
       </div>
 
       <div class="settings-checks">
+        <label class="form-check"><input id="chk-stvo-instructor" type="checkbox" checked><span id="lbl-stvo-instructor"></span></label>
         <label class="form-check"><input id="chk-shadows" type="checkbox" checked><span id="lbl-shadows"></span></label>
         <label class="form-check"><input id="chk-aa" type="checkbox" checked><span id="lbl-aa"></span></label>
         <label class="form-check"><input id="chk-sat" type="checkbox"><span id="lbl-sat"></span></label>
@@ -424,6 +459,47 @@
       <div class="modal-footer modal-footer-split">
         <button id="btn-open-seat-from-set" class="btn btn-secondary" type="button"></button>
         <button id="btn-done-settings" class="btn btn-primary" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- StVO Rules, Violation Log & Practical Exam (TÜV) Modal -->
+  <div id="modal-stvo" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="stvo-modal-title">StVO Rules &amp; Practical Exam</h2>
+        <button id="btn-close-stvo" class="btn btn-ghost btn-sm" type="button">✕</button>
+      </div>
+
+      <div class="stvo-summary-grid">
+        <div class="stvo-stat-card">
+          <div id="lbl-stvo-score" class="stvo-stat-label">Safety Score</div>
+          <div id="stvo-stat-score" class="stvo-stat-val score-ok">100</div>
+        </div>
+        <div class="stvo-stat-card">
+          <div id="lbl-stvo-viols" class="stvo-stat-label">Violations</div>
+          <div id="stvo-stat-viols" class="stvo-stat-val">0</div>
+        </div>
+        <div class="stvo-stat-card">
+          <div id="lbl-stvo-habits" class="stvo-stat-label">Good habits</div>
+          <div id="stvo-stat-habits" class="stvo-stat-val">0</div>
+        </div>
+      </div>
+
+      <div id="stvo-exam-box" class="stvo-exam-box">
+        <div id="stvo-exam-banner" class="stvo-exam-banner hidden"></div>
+        <p id="stvo-exam-hint" class="stvo-exam-hint"></p>
+        <div class="stvo-exam-actions">
+          <button id="btn-start-exam" class="btn btn-primary btn-sm" type="button"></button>
+          <button id="btn-stop-exam" class="btn btn-danger btn-sm hidden" type="button"></button>
+          <button id="btn-reset-stvo" class="btn btn-secondary btn-sm" type="button"></button>
+        </div>
+      </div>
+
+      <div id="stvo-log-list" class="stvo-log-list"></div>
+
+      <div class="modal-footer">
+        <button id="btn-done-stvo" class="btn btn-primary" type="button"></button>
       </div>
     </div>
   </div>
@@ -454,7 +530,7 @@
     </div>
   </div>
 
-  <script src="glue.js?v=0.2.2-1"></script>
-  <script async src="drivesim.js?v=0.2.2-1"></script>
+  <script src="glue.js?v=0.3.0-1"></script>
+  <script async src="drivesim.js?v=0.3.0-1"></script>
 </body>
 </html>

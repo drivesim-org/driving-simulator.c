@@ -26,8 +26,8 @@ void test_i18n_run(void) {
     }
 
     /* "What's new" changelog MUST be translated into all 5 languages, including Russian. */
-    DS_CHECK(ds_changelog_count() >= 4);
-    DS_CHECK(strcmp(ds_changelog_get(0)->version, "0.2.2") == 0);
+    DS_CHECK(ds_changelog_count() >= 5);
+    DS_CHECK(strcmp(ds_changelog_get(0)->version, "0.3.0") == 0);
     for (size_t i = 0; i < ds_changelog_count(); ++i) {
         const ds_changelog_entry_t *e = ds_changelog_get(i);
         DS_CHECK(e != nullptr);
