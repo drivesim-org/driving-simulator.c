@@ -116,14 +116,20 @@ static bool eval_ai_pose(
 
     float lx = (wx - tref->offset.x) / (tref->scale.x > 0.01f ? tref->scale.x : 1.0f);
     float lz = (wz - tref->offset.z) / (tref->scale.z > 0.01f ? tref->scale.z : 1.0f);
-    float wy = ds_road_surface_eval(tref->tile, r, p0, p1, u, lx, lz) + tref->offset.y;
+    float wy_c = ds_road_surface_eval(tref->tile, r, p0, p1, u, lx, lz) + tref->offset.y;
 
-    float u_ahead = ds_clampf(u + ((dir > 0) ? 0.08f : -0.08f), 0.0f, 1.0f);
-    float ax_l = p0.x + (p1.x - p0.x) * u_ahead + rx * lane_off;
-    float az_l = p0.z + (p1.z - p0.z) * u_ahead + rz * lane_off;
-    float wy2 = ds_road_surface_eval(tref->tile, r, p0, p1, u_ahead, ax_l, az_l) + tref->offset.y;
-    float step_d = fabsf(u_ahead - u) * len;
-    float pitch = (step_d > 0.1f) ? atanf(ds_clampf((wy2 - wy) / step_d, -0.30f, 0.30f)) : 0.0f;
+    float du = fminf(0.45f, 1.35f / fmaxf(len, 0.5f));
+    float u_front = ds_clampf(u + ((dir > 0) ? du : -du), 0.0f, 1.0f);
+    float u_rear = ds_clampf(u - ((dir > 0) ? du : -du), 0.0f, 1.0f);
+    float fx_l = p0.x + (p1.x - p0.x) * u_front + rx * lane_off;
+    float fz_l = p0.z + (p1.z - p0.z) * u_front + rz * lane_off;
+    float rx_l = p0.x + (p1.x - p0.x) * u_rear + rx * lane_off;
+    float rz_l = p0.z + (p1.z - p0.z) * u_rear + rz * lane_off;
+    float wy_f = ds_road_surface_eval(tref->tile, r, p0, p1, u_front, fx_l, fz_l) + tref->offset.y;
+    float wy_r = ds_road_surface_eval(tref->tile, r, p0, p1, u_rear, rx_l, rz_l) + tref->offset.y;
+    float step_d = fabsf(u_front - u_rear) * len;
+    float pitch = (step_d > 0.1f) ? atanf(ds_clampf((wy_f - wy_r) / step_d, -0.26f, 0.26f)) : 0.0f;
+    float wy = fmaxf(wy_c, 0.5f * (wy_f + wy_r)) + DS_TIRE_SURFACE_BIAS_M;
 
     if (out_pos) *out_pos = (ds_vec3_t){wx, wy, wz};
     if (out_yaw) *out_yaw = atan2f(-ux, -uz);

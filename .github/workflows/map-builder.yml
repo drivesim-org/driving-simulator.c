@@ -91,6 +91,10 @@ jobs:
           ls -lh map-pages/
           du -sh map-pages/
 
+      - name: Validate .dsmt tile quality (slopes, steps, junctions, terrain clearance & tile seams)
+        run: |
+          python3 tools/map-builder/validate_tiles.py --dir map-pages
+
       - name: Publish map tiles to unified gh-pages branch (preserving release archives)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

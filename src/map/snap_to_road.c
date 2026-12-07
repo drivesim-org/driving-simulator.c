@@ -10,15 +10,18 @@ static bool ds_road_is_drivable(ds_road_class_t rc) {
     return rc >= DS_ROAD_MOTORWAY && rc <= DS_ROAD_SERVICE;
 }
 
-void ds_snap_query_tile(
+void ds_snap_query_tile_scaled(
     const ds_tile_data_t *tile,
     ds_vec3_t tile_world_offset,
+    ds_vec3_t tile_world_scale,
     ds_vec3_t query_pos,
     const ds_country_profile_t *profile,
     ds_snap_result_t *best
 ) {
     if (tile == nullptr || best == nullptr) return;
 
+    float sx = tile_world_scale.x > 0.01f ? tile_world_scale.x : 1.0f;
+    float sz = tile_world_scale.z > 0.01f ? tile_world_scale.z : 1.0f;
     float drive_sign = (profile && profile->drive_side == DS_DRIVE_LEFT) ? -1.0f : 1.0f;
 
     for (uint32_t ri = 0; ri < tile->road_count; ++ri) {
@@ -32,10 +35,10 @@ void ds_snap_query_tile(
             ds_dsmt_pt3_t a = tile->road_pts[r->first_pt + pi];
             ds_dsmt_pt3_t b = tile->road_pts[r->first_pt + pi + 1U];
 
-            float ax = a.x + tile_world_offset.x;
-            float az = a.z + tile_world_offset.z;
-            float bx = b.x + tile_world_offset.x;
-            float bz = b.z + tile_world_offset.z;
+            float ax = a.x * sx + tile_world_offset.x;
+            float az = a.z * sz + tile_world_offset.z;
+            float bx = b.x * sx + tile_world_offset.x;
+            float bz = b.z * sz + tile_world_offset.z;
 
             float dx = bx - ax;
             float dz = bz - az;
@@ -93,4 +96,14 @@ void ds_snap_query_tile(
             }
         }
     }
+}
+
+void ds_snap_query_tile(
+    const ds_tile_data_t *tile,
+    ds_vec3_t tile_world_offset,
+    ds_vec3_t query_pos,
+    const ds_country_profile_t *profile,
+    ds_snap_result_t *best
+) {
+    ds_snap_query_tile_scaled(tile, tile_world_offset, (ds_vec3_t){1.0f, 1.0f, 1.0f}, query_pos, profile, best);
 }

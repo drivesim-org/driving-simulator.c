@@ -23,6 +23,12 @@
 /* Reference sea-level offset subtracted from absolute DEM elevations (m) to keep GPU Y near 0. */
 #define DS_ELEV_REF_M 200.0f
 
+typedef enum : uint16_t {
+    DSMT_FLAG_HAS_DEMH = 1U << 0,
+    DSMT_FLAG_HAS_PTST = 1U << 1,
+    DSMT_FLAG_CONFORMED_DEM = 1U << 2, /* Road-corridor conformed DEMH + globally smoothed road Y */
+} ds_dsmt_header_flags_t;
+
 typedef enum : uint8_t {
     DS_ROAD_UNKNOWN = 0,
     DS_ROAD_MOTORWAY = 1,

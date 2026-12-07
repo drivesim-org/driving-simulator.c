@@ -29,4 +29,13 @@ void ds_snap_query_tile(
     ds_snap_result_t *best
 );
 
+void ds_snap_query_tile_scaled(
+    const ds_tile_data_t *tile,
+    ds_vec3_t tile_world_offset,
+    ds_vec3_t tile_world_scale,
+    ds_vec3_t query_pos,
+    const ds_country_profile_t *profile,
+    ds_snap_result_t *best
+);
+
 #endif /* DRIVESIM_MAP_SNAP_TO_ROAD_H */

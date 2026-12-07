@@ -288,7 +288,7 @@ static void request_tile(ds_tile_manager_t *mgr, ds_tile_id_t id) {
     ctx->is_fallback = false;
 
     char url[320];
-    snprintf(url, sizeof(url), "%s/tiles/%u/%u/%u.dsmt?v=0.6.0", mgr->base_url, (unsigned)id.zoom, id.x, id.y);
+    snprintf(url, sizeof(url), "%s/tiles/%u/%u/%u.dsmt?v=0.6.1", mgr->base_url, (unsigned)id.zoom, id.x, id.y);
 
     emscripten_fetch_attr_t attr;
     emscripten_fetch_attr_init(&attr);

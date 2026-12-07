@@ -40,7 +40,49 @@ static const ds_world_tile_ref_t *find_tile_ref(const ds_world_view_t *world, ui
     return nullptr;
 }
 
+/* Exact vertical offset of top of steel rail heads emitted by emit_tram_track() in road_mesh.c. */
+#define DS_TRAM_RAIL_HEAD_Y 0.238f
+
+static float query_bus_surface_world(
+    const ds_world_view_t *world,
+    const ds_world_tile_ref_t *fallback_tref,
+    float wx,
+    float wz,
+    float base_y
+) {
+    ds_surface_hit_t hit = {};
+    if (world != nullptr && world->tile_count > 0U) {
+        for (size_t i = 0; i < world->tile_count; ++i) {
+            const ds_world_tile_ref_t *tr = &world->tiles[i];
+            if (tr->tile == nullptr) continue;
+            float sx = tr->scale.x > 0.1f ? tr->scale.x : 1.0f;
+            float sz = tr->scale.z > 0.1f ? tr->scale.z : 1.0f;
+            float lx = (wx - tr->offset.x) / sx;
+            float lz = (wz - tr->offset.z) / sz;
+            if (lx < tr->tile->header.min_x - 24.0f || lx > tr->tile->header.max_x + 24.0f ||
+                lz < tr->tile->header.min_z - 24.0f || lz > tr->tile->header.max_z + 24.0f) {
+                continue;
+            }
+            ds_surface_query_tile_local(tr->tile, lx, lz, base_y + ds_road_layer_y(DS_ROAD_SECONDARY), true, &hit);
+        }
+    } else if (fallback_tref != nullptr && fallback_tref->tile != nullptr) {
+        float sx = fallback_tref->scale.x > 0.1f ? fallback_tref->scale.x : 1.0f;
+        float sz = fallback_tref->scale.z > 0.1f ? fallback_tref->scale.z : 1.0f;
+        float lx = (wx - fallback_tref->offset.x) / sx;
+        float lz = (wz - fallback_tref->offset.z) / sz;
+        ds_surface_query_tile_local(
+            fallback_tref->tile, lx, lz, base_y + ds_road_layer_y(DS_ROAD_SECONDARY), true, &hit
+        );
+    }
+    if (hit.found) {
+        return hit.y + DS_TIRE_SURFACE_BIAS_M;
+    }
+    /* Safe fallback matching rendered secondary asphalt layer + tire clearance (never sink into road!). */
+    return base_y + ds_road_layer_y(DS_ROAD_SECONDARY) + DS_TIRE_SURFACE_BIAS_M;
+}
+
 static bool eval_pt_route_pose(
+    const ds_world_view_t *world,
     const ds_world_tile_ref_t *tref,
     uint32_t pt_route_idx,
     uint32_t seg_idx,
@@ -80,35 +122,19 @@ static bool eval_pt_route_pose(
     float u = ds_clampf(seg_t, 0.0f, 1.0f);
     float wx = ax + dx * u + rx * lane_off;
     float wz = az + dz * u + rz * lane_off;
-    float base_y = a.y + (b.y - a.y) * u;
+    float base_y = a.y + (b.y - a.y) * u + tref->offset.y;
 
-    float wy = base_y;
-    if (rt->kind == DS_PT_BUS) {
-        /* Snap bus tires cleanly onto the exact asphalt/bridge road mesh surface. */
-        float lx = (wx - tref->offset.x) / (tref->scale.x > 0.1f ? tref->scale.x : 1.0f);
-        float lz = (wz - tref->offset.z) / (tref->scale.z > 0.1f ? tref->scale.z : 1.0f);
-        ds_surface_hit_t hit = {};
-        ds_surface_query_tile_local(tile, lx, lz, base_y, true, &hit);
-        if (hit.found) {
-            wy = hit.y;
-        }
-    } else {
-        wy = base_y + 0.04f; /* Tram wheel flanges ride on top of steel rail heads */
-    }
+    float wy = (rt->kind == DS_PT_BUS)
+        ? query_bus_surface_world(world, tref, wx, wz, base_y)
+        : (base_y + DS_TRAM_RAIL_HEAD_Y);
 
-    float u2 = ds_clampf(u + (float)dir_sign * fminf(0.18f, 3.0f / len), 0.0f, 1.0f);
-    float wy2 = a.y + (b.y - a.y) * u2;
-    if (rt->kind == DS_PT_BUS) {
-        float wx2 = ax + dx * u2 + rx * lane_off;
-        float wz2 = az + dz * u2 + rz * lane_off;
-        float lx2 = (wx2 - tref->offset.x) / (tref->scale.x > 0.1f ? tref->scale.x : 1.0f);
-        float lz2 = (wz2 - tref->offset.z) / (tref->scale.z > 0.1f ? tref->scale.z : 1.0f);
-        ds_surface_hit_t hit2 = {};
-        ds_surface_query_tile_local(tile, lx2, lz2, wy2, true, &hit2);
-        if (hit2.found) wy2 = hit2.y;
-    } else {
-        wy2 += 0.04f;
-    }
+    float u2 = ds_clampf(u + (float)dir_sign * fminf(0.25f, 3.0f / len), 0.0f, 1.0f);
+    float wx2 = ax + dx * u2 + rx * lane_off;
+    float wz2 = az + dz * u2 + rz * lane_off;
+    float base_y2 = a.y + (b.y - a.y) * u2 + tref->offset.y;
+    float wy2 = (rt->kind == DS_PT_BUS)
+        ? query_bus_surface_world(world, tref, wx2, wz2, base_y2)
+        : (base_y2 + DS_TRAM_RAIL_HEAD_Y);
 
     float step_d = fabsf(u2 - u) * len;
     float pitch = (step_d > 0.1f) ? atanf(ds_clampf((wy2 - wy) / step_d, -0.22f, 0.22f)) : 0.0f;
@@ -162,7 +188,7 @@ static bool eval_fallback_road_pose(
 
     float lx = (wx - tref->offset.x) / tref->scale.x;
     float lz = (wz - tref->offset.z) / tref->scale.z;
-    float wy = ds_road_surface_eval(tile, r, a, b, u, lx, lz);
+    float wy = ds_road_surface_eval(tile, r, a, b, u, lx, lz) + tref->offset.y + DS_TIRE_SURFACE_BIAS_M;
 
     float u2 = ds_clampf(u + (float)dir_sign * fminf(0.18f, 3.0f / len), 0.0f, 1.0f);
     float wx2 = ax + dx * u2 + rx * lane_off;
@@ -171,7 +197,7 @@ static bool eval_fallback_road_pose(
         tile, r, a, b, u2,
         (wx2 - tref->offset.x) / tref->scale.x,
         (wz2 - tref->offset.z) / tref->scale.z
-    );
+    ) + tref->offset.y + DS_TIRE_SURFACE_BIAS_M;
     float step_d = fabsf(u2 - u) * len;
     float pitch = (step_d > 0.1f) ? atanf(ds_clampf((wy2 - wy) / step_d, -0.25f, 0.25f)) : 0.0f;
 
@@ -386,7 +412,7 @@ static bool spawn_on_real_pt_route(
 
         ds_vec3_t pos = {};
         float yaw = 0.0f, pitch = 0.0f, seg_len = 0.0f;
-        if (!eval_pt_route_pose(tref, ri, si, st, dir, &pos, &yaw, &pitch, &seg_len)) continue;
+        if (!eval_pt_route_pose(world, tref, ri, si, st, dir, &pos, &yaw, &pitch, &seg_len)) continue;
         if (seg_len < 3.0f) continue;
 
         float dp = hypotf(pos.x - player->pos.x, pos.z - player->pos.z);
@@ -741,7 +767,7 @@ void ds_transit_step(
             float seg_len = 1.0f;
             ds_vec3_t cur_p = v->pos;
             bool ok = v->using_pt_route
-                ? eval_pt_route_pose(tref, v->pt_route_idx, v->seg_idx, v->seg_t, v->dir_sign, &cur_p, &v->yaw_rad, &v->pitch_rad, &seg_len)
+                ? eval_pt_route_pose(world, tref, v->pt_route_idx, v->seg_idx, v->seg_t, v->dir_sign, &cur_p, &v->yaw_rad, &v->pitch_rad, &seg_len)
                 : eval_fallback_road_pose(tref, v->road_idx, v->seg_idx, v->seg_t, v->dir_sign, &cur_p, &v->yaw_rad, &v->pitch_rad, &seg_len);
             if (!ok) {
                 v->active = false;
@@ -788,7 +814,7 @@ void ds_transit_step(
             const ds_world_tile_ref_t *ntref = find_tile_ref(world, v->tile_x, v->tile_y);
             if (ntref) {
                 if (v->using_pt_route) {
-                    eval_pt_route_pose(ntref, v->pt_route_idx, v->seg_idx, v->seg_t, v->dir_sign, &v->pos, &v->yaw_rad, &v->pitch_rad, nullptr);
+                    eval_pt_route_pose(world, ntref, v->pt_route_idx, v->seg_idx, v->seg_t, v->dir_sign, &v->pos, &v->yaw_rad, &v->pitch_rad, nullptr);
                 } else {
                     eval_fallback_road_pose(ntref, v->road_idx, v->seg_idx, v->seg_t, v->dir_sign, &v->pos, &v->yaw_rad, &v->pitch_rad, nullptr);
                 }

@@ -110,7 +110,7 @@ void ds_roadworks_step(
                     float dx = x1 - x0;
                     float dz = z1 - z0;
                     float seg_len = hypotf(dx, dz);
-                    if (seg_len < 36.0f) continue;
+                    if (seg_len < 16.0f) continue;
 
                     float cx = 0.5f * (x0 + x1);
                     float cz = 0.5f * (z0 + z1);
@@ -127,7 +127,7 @@ void ds_roadworks_step(
 
                     float ux = dx / seg_len;
                     float uz = dz / seg_len;
-                    float wz_len = fminf(34.0f, seg_len - 8.0f);
+                    float wz_len = ds_clampf(seg_len - 4.0f, 12.0f, 34.0f);
                     float half_l = wz_len * 0.5f;
 
                     float sx = cx - ux * half_l;

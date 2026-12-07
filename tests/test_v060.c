@@ -311,13 +311,18 @@ static void test_real_route_transit_and_offline_fallback(void) {
             found_tram = true;
             DS_CHECK(strcmp(v->line_ref, "5") == 0);
             DS_CHECK(strcmp(v->destination, "Baunatal") == 0);
-            /* Tram must ride strictly on its real railway=tram track centerline (x = 18.0 m). */
+            /* Tram must ride strictly on its real railway=tram track centerline (x = 18.0 m)
+             * and strictly on top of the steel rail heads (y = base_y + 0.238 m, never sunk!).
+             */
             DS_CHECK_NEAR(v->pos.x, 18.0f, 0.25f);
+            DS_CHECK_NEAR(v->pos.y, 0.238f, 0.005f);
         } else if (v->kind == DS_TRANSIT_BUS) {
             found_bus = true;
             bus_idx = i;
             DS_CHECK(strcmp(v->line_ref, "61") == 0);
             DS_CHECK(strcmp(v->destination, "Großenritte") == 0);
+            /* Bus tires must sit cleanly on top of the secondary asphalt layer (+0.190 + 0.006 m). */
+            DS_CHECK(v->pos.y >= 0.190f);
         }
     }
     DS_CHECK(found_tram);

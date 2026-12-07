@@ -5,6 +5,44 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.6.1",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.6.1 — Smooth Road Elevations, Conformed Seamless Terrain, Zero Car Sinking & Automated Map Validation",
+            [DS_LANG_DE] = "v0.6.1 — Geglättete Straßenprofile, nahtloses Gelände, kein Einsinken mehr & automatische Kartenprüfung",
+            [DS_LANG_RU] = "v0.6.1 — Сглаженные высоты дорог, выровненный бесшовный рельеф, исправление проваливания авто и автовалидация карт",
+            [DS_LANG_ES] = "v0.6.1 — Perfiles viales suavizados, terreno continuo sin costuras, cero hundimiento y validación automática de mapas",
+            [DS_LANG_FR] = "v0.6.1 — Profils routiers lissés, terrain continu sans raccords, zéro enfoncement et validation automatique des cartes",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Smooth Longitudinal Road Profiles & Unified Bridges: Map Builder now denoises Terrarium DEM across tiles, assigns uniform clearance per connected bridge component, and runs a global per-node road/tram elevation solver (weighted smoothing + exact grade projection <= 6.5–11.5%) — eliminating rollercoaster bumps, vertical bridge cliffs, and intersection height steps.\n"
+                "- Seamless Tile Clipping & Road-Conformed Terrain (DEMH): every road and PTST transit corridor is clipped cleanly to exact Slippy tile borders (eliminating cross-tile ghost roads), and a single unified global DEMH grid conforms terrain smoothly below all ground roads with 0.000 m seam error and zero grass poking through asphalt.\n"
+                "- Single Exact Planar Surface Height for Graphics & Physics (Zero Car Sinking): player vehicles, AI traffic, buses, and trams now sample the exact same planar road/rail geometry rendered in WebGL2, with zero 1-frame pitch/height lag, exact GLB wheel axle sampling, and KVG trams riding cleanly on 1.435 m steel bogies atop the steel rail heads.\n"
+                "- Mandatory Automated Map Quality Gate (validate_tiles.py): Map Builder CI now validates every compiled .dsmt tile for DEMH seams, road slopes (<= 15% / <= 12% bridges), height steps (<= 0.30 m), junction alignment, and terrain clearance before publishing.",
+            [DS_LANG_DE] =
+                "- Geglättete Straßenlängsprofile & einheitliche Brücken: Der Map Builder entrauscht Terrarium-DEM kachelübergreifend, vergibt einheitliche Durchfahrtshöhen je Brückenverbund und löst alle Straßen-/Tram-Knoten global (Glättung + exakte Steigungsbegrenzung <= 6,5–11,5 %) — Schluss mit Achterbahn-Wellen, Brückensprüngen und Kreuzungsstufen.\n"
+                "- Exakter Kachelschnitt & straßenkonformes Gelände (DEMH): Alle Straßen und ÖPNV-Linien werden exakt an Kachelgrenzen geschnitten (keine Geisterstraßen mehr), und ein einheitliches globales DEMH-Raster senkt das Gelände nahtlos (0,000 m Kachelnaht) unter jede Fahrbahn — kein Gras durch Asphalt.\n"
+                "- Einheitliche exakte Höhenquelle für Grafik & Physik (kein Einsinken mehr): Spielerfahrzeug, KI-Verkehr, Busse und Bahnen nutzen dieselbe planare Fahrbahn-/Gleisgeometrie wie WebGL2 ohne 1-Frame-Verzug; KVG-Bahnen fahren mit Stahldrehgestellen exakt auf den Schienenköpfen.\n"
+                "- Automatische Karten-Qualitätsprüfung (validate_tiles.py): Die Map-Builder-CI prüft jede .dsmt-Kachel automatisch auf Steigungen, Höhenstufen, Kreuzungen, Kachelnähte und Geländefreiheit vor der Veröffentlichung.",
+            [DS_LANG_RU] =
+                "- Сглаженный продольный профиль дорог и единые мосты: Map Builder предварительно очищает DEM от шумов между тайлами, задаёт единый клиренс для связных мостовых пролётов и запускает глобальный решатель высот по всем узлам дорог и трамвайных путей (сглаживание + строгое ограничение уклонов <= 6,5–11,5%), полностью убирая «американские горки», вертикальные обрывы мостов и ступеньки на перекрёстках.\n"
+                "- Точная обрезка по границам тайлов и выровненный рельеф (DEMH): все дороги и маршруты PTST обрезаются точно по границам тайлов без «призрачных» дублей на стыках, а единая глобальная сетка DEMH плавно врезает рельеф под дорожным полотном с нулевой погрешностью на стыках тайлов (0,000 м) и без травы на асфальте.\n"
+                "- Единый точный источник высоты для рендера и физики (машины больше не проваливаются): авто игрока, AI-трафик, автобусы и трамваи берут высоту строго с той же планарной геометрии дороги/рельсов, что рисует WebGL2 — без задержки на 1 кадр, с точным опросом всех 4 колёс и стальными тележками трамваев ровно поверх рельсов.\n"
+                "- Обязательная автовалидация карт в CI (validate_tiles.py): перед публикацией тайлов скрипт проверяет каждый .dsmt на уклоны (<= 15% / <= 12% на мостах), ступеньки (<= 0,30 м), совпадение высот на перекрёстках, стыки тайлов и отсутствие вылезающей земли.",
+            [DS_LANG_ES] =
+                "- Perfiles longitudinales suavizados y puentes unificados: Map Builder filtra el DEM y aplica un solucionador global de elevación por nodo con límite de pendiente (<= 6,5–11,5%), eliminando montañas rusas, saltos en puentes y escalones en cruces.\n"
+                "- Recorte exacto de teselas y terreno conformado (DEMH): carreteras y rutas PTST recortadas exactamente en bordes de tesela y rejilla global DEMH sin costuras (0,000 m) siempre bajo el asfalto.\n"
+                "- Fuente única de altura para gráficos y física: jugador, tráfico IA, autobuses y tranvías muestrean exactamente la misma geometría planar renderizada en WebGL2 sin retardo ni hundimiento en el asfalto.\n"
+                "- Validación automática obligatoria (validate_tiles.py) integrada en CI antes de publicar teselas .dsmt.",
+            [DS_LANG_FR] =
+                "- Profils routiers lissés et ponts unifiés : le Map Builder filtre le MNT et résout globalement l'altitude de chaque nœud routier/tram avec limitation de pente (<= 6,5–11,5 %), éliminant montagnes russes, marches aux carrefours et falaises de ponts.\n"
+                "- Découpage exact aux bords de tuiles et terrain conformé (DEMH) : routes et lignes PTST découpées sans fantômes inter-tuiles, et grille DEMH globale sans raccord (0,000 m) toujours sous l'asphalte.\n"
+                "- Source unique d'altitude pour rendu et physique : véhicule joueur, trafic IA, bus et tramways utilisent la même géométrie planaire que WebGL2 sans décalage ni enfoncement dans la chaussée.\n"
+                "- Validation automatique obligatoire (validate_tiles.py) exécutée en CI avant toute publication de tuiles .dsmt.",
+        },
+    },
+    {
         .version = "0.6.0",
         .date = "2026-12",
         .title = {

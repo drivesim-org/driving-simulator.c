@@ -126,6 +126,8 @@ int main(int argc, char **argv) {
             tile.header.max_x = strtof(next_field(&cur), nullptr);
             tile.header.min_z = strtof(next_field(&cur), nullptr);
             tile.header.max_z = strtof(next_field(&cur), nullptr);
+        } else if (strcmp(tag, "FLAGS") == 0) {
+            tile.header.flags |= (uint16_t)strtoul(next_field(&cur), nullptr, 10);
         } else if (strcmp(tag, "DEMH") == 0) {
             uint16_t dw = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
             uint16_t dh = (uint16_t)strtoul(next_field(&cur), nullptr, 10);

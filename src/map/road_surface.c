@@ -32,12 +32,21 @@ float ds_road_surface_eval(
     if (tile == nullptr || road == nullptr) return 0.0f;
     t = ds_clampf(t, 0.0f, 1.0f);
     float layer = ds_road_layer_y(road->road_class);
+    float pt_y = ds_lerpf(pa.y, pb.y, t);
+
+    /* Conformed v0.6.1+ tiles have globally smoothed, grade-clamped per-node road heights
+     * and road-corridor conformed DEMH: return exact planar segment elevation + layer so
+     * WebGL2 road triangles and 4-wheel tire physics agree to 0.000mm everywhere!
+     */
+    if ((tile->header.flags & DSMT_FLAG_CONFORMED_DEM) != 0U) {
+        return pt_y + layer;
+    }
+
     float dem_pt = ds_tile_sample_elev(tile, lx, lz, nullptr, nullptr);
 
     float cx = pa.x + (pb.x - pa.x) * t;
     float cz = pa.z + (pb.z - pa.z) * t;
     float dem_c = ds_tile_sample_elev(tile, cx, cz, nullptr, nullptr);
-    float pt_y = ds_lerpf(pa.y, pb.y, t);
 
     bool is_bridge = (road->flags & DS_ROAD_FLAG_BRIDGE) != 0U;
     bool is_ramp = (road->flags & DS_ROAD_FLAG_RAMP) != 0U;
@@ -227,11 +236,29 @@ ds_chassis_sample_t ds_chassis_from_wheels(
 
     float wb = fmaxf(wheelbase_m, 1.0f);
     float tr = fmaxf(track_m, 0.8f);
+    float slope_fwd = ds_clampf((y_front - y_rear) / wb, -0.32f, 0.32f);
+    float slope_right = ds_clampf((y_right - y_left) / tr, -0.25f, 0.25f);
+
+    /* Ensure the tilted chassis plane (ground_y, slope_fwd, slope_right) keeps ALL 4 wheel
+     * contact bottoms >= their sampled road surface heights across hill crests & concave dips.
+     */
+    float half_wb = 0.5f * wb;
+    float half_tr = 0.5f * tr;
+    float req_fl = y_fl - (slope_fwd * half_wb - slope_right * half_tr);
+    float req_fr = y_fr - (slope_fwd * half_wb + slope_right * half_tr);
+    float req_rl = y_rl - (-slope_fwd * half_wb - slope_right * half_tr);
+    float req_rr = y_rr - (-slope_fwd * half_wb + slope_right * half_tr);
+    float req_max = fmaxf(fmaxf(req_fl, req_fr), fmaxf(req_rl, req_rr));
+
+    float base_y = fmaxf(y_avg, y_center);
+    if (req_max > base_y) {
+        base_y = fminf(req_max, base_y + 0.08f);
+    }
 
     return (ds_chassis_sample_t){
-        .ground_y = fmaxf(y_avg, y_center),
-        .slope_fwd = ds_clampf((y_front - y_rear) / wb, -0.32f, 0.32f),
-        .slope_right = ds_clampf((y_right - y_left) / tr, -0.25f, 0.25f),
+        .ground_y = base_y,
+        .slope_fwd = slope_fwd,
+        .slope_right = slope_right,
         .on_road = center_on_road,
         .on_bridge = center_on_bridge,
     };

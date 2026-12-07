@@ -914,7 +914,12 @@ ds_result_t ds_tile_serialize(const ds_tile_data_t *tile, uint8_t **out_buf, siz
     buf[2] = DSMT_MAGIC_2;
     buf[3] = DSMT_MAGIC_3;
     wr_u16(buf + 4, DSMT_FORMAT_VERSION);
-    wr_u16(buf + 6, (uint16_t)(tile->header.flags | (has_dem ? 1U : 0U) | (has_ptst ? 2U : 0U)));
+    wr_u16(
+        buf + 6,
+        (uint16_t)(tile->header.flags |
+                   (has_dem ? (uint16_t)DSMT_FLAG_HAS_DEMH : 0U) |
+                   (has_ptst ? (uint16_t)DSMT_FLAG_HAS_PTST : 0U))
+    );
     buf[8] = tile->header.zoom;
     buf[9] = (uint8_t)tile->header.country_iso[0];
     buf[10] = (uint8_t)tile->header.country_iso[1];

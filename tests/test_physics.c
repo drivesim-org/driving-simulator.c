@@ -359,6 +359,23 @@ void test_physics_run(void) {
     DS_CHECK_NEAR(cs_br.ground_y, 15.0f, 0.01f);
     DS_CHECK_NEAR(cs_br.slope_right, 0.0f, 0.01f);
 
+    /* Twisted/concave transition check: all 4 tilted wheel contact points on the resulting
+     * chassis plane must remain >= their sampled surface heights (zero tire clipping!).
+     */
+    ds_chassis_sample_t cs_twist = ds_chassis_from_wheels(
+        10.06f, 10.00f, /* FL slightly higher */
+        10.00f, 10.06f, /* RR slightly higher (saddle/twist) */
+        10.01f, 2.60f, 1.60f, true, false
+    );
+    float w_fl_h = cs_twist.ground_y + cs_twist.slope_fwd * 1.30f - cs_twist.slope_right * 0.80f;
+    float w_fr_h = cs_twist.ground_y + cs_twist.slope_fwd * 1.30f + cs_twist.slope_right * 0.80f;
+    float w_rl_h = cs_twist.ground_y - cs_twist.slope_fwd * 1.30f - cs_twist.slope_right * 0.80f;
+    float w_rr_h = cs_twist.ground_y - cs_twist.slope_fwd * 1.30f + cs_twist.slope_right * 0.80f;
+    DS_CHECK(w_fl_h >= 10.06f - 1e-4f);
+    DS_CHECK(w_fr_h >= 10.00f - 1e-4f);
+    DS_CHECK(w_rl_h >= 10.00f - 1e-4f);
+    DS_CHECK(w_rr_h >= 10.06f - 1e-4f);
+
     /* Anti-sink floor + right-hand roll sign check:
      * When right side of road is higher (slope_right > 0), Rz(+roll) lifts local +X (right wheel) UP,
      * so roll_rad MUST be positive, and pos.y MUST NEVER lag below rising ground_y!

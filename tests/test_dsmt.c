@@ -143,6 +143,27 @@ void test_dsmt_run(void) {
     DS_CHECK(hit_spawn.found && hit_spawn.on_bridge);
     DS_CHECK_NEAR(hit_spawn.y, 10.4f + ds_road_layer_y(DS_ROAD_PRIMARY), 0.02f);
 
+    /* Conformed v0.6.1 tile test: DSMT_FLAG_CONFORMED_DEM persists across binary round-trip and
+     * ds_road_surface_eval() returns EXACT planar ds_lerpf(pa.y, pb.y, t) + layer with zero lateral
+     * cross-slope distortion even over a 10% sideways DEM hillside!
+     */
+    ds_tile_data_t conf_src = ml_tile;
+    conf_src.header.flags = DSMT_FLAG_CONFORMED_DEM;
+    conf_src.strings = pool;
+    conf_src.strings_len = (uint32_t)sizeof(pool);
+    uint8_t *conf_bin = nullptr;
+    size_t conf_len = 0;
+    DS_CHECK(ds_tile_serialize(&conf_src, &conf_bin, &conf_len) == DS_OK);
+    ds_tile_data_t conf_parsed = {};
+    DS_CHECK(ds_tile_parse(conf_bin, conf_len, &conf_parsed) == DS_OK);
+    DS_CHECK((conf_parsed.header.flags & DSMT_FLAG_CONFORMED_DEM) != 0U);
+    float p_left = ds_road_surface_eval(&conf_parsed, &conf_parsed.roads[0], conf_parsed.road_pts[0], conf_parsed.road_pts[1], 0.25f, -20.0f, -3.5f);
+    float p_right = ds_road_surface_eval(&conf_parsed, &conf_parsed.roads[0], conf_parsed.road_pts[0], conf_parsed.road_pts[1], 0.25f, -20.0f, 3.5f);
+    DS_CHECK_NEAR(p_left, p_right, 1e-5f);
+    DS_CHECK_NEAR(p_left, 3.0f + ds_road_layer_y(DS_ROAD_SECONDARY), 1e-5f);
+    ds_tile_free(&conf_parsed);
+    free(conf_bin);
+
     /* Corrupt payload -> CRC32 rejection. */
     bin[bin_len - 1] ^= 0xFFU;
     ds_tile_data_t bad = {};

@@ -1742,27 +1742,50 @@ static void draw_transit(
         float hw = v->width_m * 0.5f;
 
         if (v->kind == DS_TRANSIT_TRAM) {
-            /* KVG Kassel Tram: bright yellow lower body, slate upper glass band, rooftop pantograph */
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 0.78f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m, 1.12f, v->length_m}, kvg_yel, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.02f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m * 0.98f, 1.38f, v->length_m * 0.97f}, kvg_slate, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.84f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m * 0.90f, 0.28f, v->length_m * 0.94f}, white, zero_em);
+            /* KVG Kassel Tram: bright yellow lower body, slate upper glass band, steel bogies, rooftop pantograph */
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 0.88f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m, 1.06f, v->length_m}, kvg_yel, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.06f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m * 0.98f, 1.38f, v->length_m * 0.97f}, kvg_slate, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.88f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m * 0.90f, 0.28f, v->length_m * 0.94f}, white, zero_em);
             /* Articulated center bellows & panoramic window strip */
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.60f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.04f, 2.55f, 0.65f}, dark, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.98f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.02f, 1.05f, v->length_m * 0.88f}, glass, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.64f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.04f, 2.55f, 0.65f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.02f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.02f, 1.05f, v->length_m * 0.88f}, glass, zero_em);
             /* Front & rear cab panoramic glass */
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.72f, -hl + 0.02f}, 0.0f, (ds_vec3_t){v->width_m * 0.88f, 1.24f, 0.08f}, glass, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.72f,  hl - 0.02f}, 0.0f, (ds_vec3_t){v->width_m * 0.88f, 1.24f, 0.08f}, glass, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.76f, -hl + 0.02f}, 0.0f, (ds_vec3_t){v->width_m * 0.88f, 1.24f, 0.08f}, glass, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.76f,  hl - 0.02f}, 0.0f, (ds_vec3_t){v->width_m * 0.88f, 1.24f, 0.08f}, glass, zero_em);
+            /* Dark steel undercarriage bogie frames & 1.435 m gauge rail wheelsets resting cleanly on rails */
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 0.28f, -hl * 0.56f}, 0.0f, (ds_vec3_t){1.72f, 0.26f, 2.60f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 0.28f,  hl * 0.56f}, 0.0f, (ds_vec3_t){1.72f, 0.26f, 2.60f}, dark, zero_em);
+            if (r->ai_wheel_vao != 0 && d2 < 170.0f * 170.0f) {
+                glBindVertexArray(r->ai_wheel_vao);
+                glUniform1i(sh->u_asphalt_mode, 3);
+                glUniform2f(sh->u_pbr_params, 0.45f, 0.45f);
+                glUniform4f(sh->u_tint, 0.55f, 0.58f, 0.62f, 1.0f);
+                glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+                const float twz[4] = {-hl * 0.66f, -hl * 0.46f, hl * 0.46f, hl * 0.66f};
+                for (int a = 0; a < 4; ++a) {
+                    for (int s = -1; s <= 1; s += 2) {
+                        ds_mat4_t wm = ds_mat4_mul(vm, ds_mat4_translate((ds_vec3_t){(float)s * 0.72f, 0.28f, twz[a]}));
+                        wm = ds_mat4_mul(wm, ds_mat4_rotate_x(v->wheel_roll_rad * 1.7f));
+                        wm = ds_mat4_mul(wm, ds_mat4_scale((ds_vec3_t){0.28f, 0.28f, 0.28f}));
+                        ds_mat4_t wmvp = ds_mat4_mul(cam->vp, wm);
+                        glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, wm.m);
+                        glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, wmvp.m);
+                        glDrawArrays(GL_TRIANGLES, 0, r->ai_wheel_verts);
+                    }
+                }
+                glBindVertexArray(r->box_vao);
+            }
             /* Rooftop pantograph diamond arm */
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.32f, -2.2f}, 0.45f, (ds_vec3_t){0.08f, 0.95f, 0.08f}, dark, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.32f, -1.6f}, -0.45f, (ds_vec3_t){0.08f, 0.95f, 0.08f}, dark, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.76f, -1.9f}, 0.0f, (ds_vec3_t){1.45f, 0.07f, 0.14f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.36f, -2.2f}, 0.45f, (ds_vec3_t){0.08f, 0.95f, 0.08f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.36f, -1.6f}, -0.45f, (ds_vec3_t){0.08f, 0.95f, 0.08f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.80f, -1.9f}, 0.0f, (ds_vec3_t){1.45f, 0.07f, 0.14f}, dark, zero_em);
 
             /* Matte dark LED housings + Glowing Front Destination & Rear Route-Number LED Matrix Displays! */
             glUniform1i(sh->u_asphalt_mode, 0);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.54f, -hl + 0.01f}, 0.0f, (ds_vec3_t){1.96f, 0.34f, 0.09f}, dark, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.52f,  hl - 0.01f}, 0.0f, (ds_vec3_t){0.98f, 0.38f, 0.09f}, dark, zero_em);
-            draw_transit_led_board(r, cam, vm, i, false, 2.54f, -hl - 0.045f, 1.86f, 0.28f);
-            draw_transit_led_board(r, cam, vm, i, true,  2.52f,  hl + 0.045f, 0.88f, 0.32f);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.58f, -hl + 0.01f}, 0.0f, (ds_vec3_t){1.96f, 0.34f, 0.09f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.56f,  hl - 0.01f}, 0.0f, (ds_vec3_t){0.98f, 0.38f, 0.09f}, dark, zero_em);
+            draw_transit_led_board(r, cam, vm, i, false, 2.58f, -hl - 0.045f, 1.86f, 0.28f);
+            draw_transit_led_board(r, cam, vm, i, true,  2.56f,  hl + 0.045f, 0.88f, 0.32f);
         } else {
             /* NVV Stadtbus (Baunatal-Kassel): crisp white upper body, blue/cyan livery skirt, roof HVAC, panoramic windows */
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 0.72f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m, 0.92f, v->length_m}, nvv_blue, zero_em);

@@ -32,14 +32,19 @@ typedef struct {
     bool on_bridge;
 } ds_chassis_sample_t;
 
+/* Small vertical tire-bottom clearance (6mm) above mathematical asphalt plane so GLB tire
+ * meshes (whose bottom verts sit ~1.5-1.9mm below y=0) never clip into the road surface.
+ */
+#define DS_TIRE_SURFACE_BIAS_M 0.006f
+
 /* Canonical vertical road layering offset above terrain/deck baseline by road importance. */
 float ds_road_layer_y(ds_road_class_t rc);
 
 /* Evaluates the exact height of road segment (pa -> pb) at parameter t in [0..1]
  * and tile-local coordinates (lx, lz).
- * - Ground roads drape cleanly over DEM + ds_road_layer_y.
- * - Bridges and elevated approach ramps honor pt.y and smoothly level out laterally
- *   so bridge decks remain horizontal across valleys and lower roads.
+ * - On DSMT_FLAG_CONFORMED_DEM tiles, returns exact planar ds_lerpf(pa.y, pb.y, t) + layer
+ *   so rendered road quads and vehicle tire physics agree to 0.000mm across all roads/bridges.
+ * - On legacy tiles without DSMT_FLAG_CONFORMED_DEM, preserves backward-compatible DEM draping.
  */
 float ds_road_surface_eval(
     const ds_tile_data_t *tile,

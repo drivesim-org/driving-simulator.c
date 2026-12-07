@@ -164,13 +164,17 @@ static inline float dem_y(const ds_tile_data_t *tile, float x, float z) {
 }
 
 static inline float elev_or_dem(const ds_tile_data_t *tile, float x, float stored_y, float z) {
+    if ((tile->header.flags & DSMT_FLAG_CONFORMED_DEM) != 0U) {
+        return stored_y;
+    }
     float d = dem_y(tile, x, z);
     return (stored_y > d + 0.35f) ? stored_y : d;
 }
 
-/* Build fast O(segments) road-conforming 25x25 DEM terrain mesh with smooth normals & 0..1 satellite UVs.
- * Rasterizes road-corridor depressions directly into the 25x25 grid (touching only cells overlapping each
- * ground road segment) so tile builds take <0.3ms and terrain NEVER pokes through asphalt.
+/* Build seamless DEM terrain mesh with smooth normals & 0..1 satellite UVs.
+ * - On DSMT_FLAG_CONFORMED_DEM tiles, renders directly at native DEMH grid resolution (33x33)
+ *   using the globally road-conformed DEMH heights (0.000mm tile seams, zero grass on asphalt).
+ * - On legacy archive tiles, keeps 25x25 O(segments) road-corridor depression fallback.
  */
 static void emit_terrain(ds_vbuf_t *vb, const ds_tile_data_t *tile, const ds_road_aabb_t *road_aabbs) {
     float min_x = tile->header.min_x;
@@ -182,8 +186,10 @@ static void emit_terrain(ds_vbuf_t *vb, const ds_tile_data_t *tile, const ds_roa
         min_z = -390.0f; max_z = 390.0f;
     }
 
-    const uint32_t gw = (tile->dem_w >= 2U && tile->dem_heights != nullptr) ? 25U : 9U;
-    const uint32_t gh = (tile->dem_h >= 2U && tile->dem_heights != nullptr) ? 25U : 9U;
+    bool has_dem = (tile->dem_w >= 2U && tile->dem_h >= 2U && tile->dem_heights != nullptr);
+    bool conformed = has_dem && ((tile->header.flags & DSMT_FLAG_CONFORMED_DEM) != 0U);
+    const uint32_t gw = conformed ? (uint32_t)tile->dem_w : (has_dem ? 25U : 9U);
+    const uint32_t gh = conformed ? (uint32_t)tile->dem_h : (has_dem ? 25U : 9U);
     float span_x = max_x - min_x;
     float span_z = max_z - min_z;
     float dx = span_x / (float)(gw - 1U);
@@ -202,90 +208,110 @@ static void emit_terrain(ds_vbuf_t *vb, const ds_tile_data_t *tile, const ds_roa
         return;
     }
 
-    for (uint32_t iz = 0; iz < gh; ++iz) {
-        float z = min_z + (float)iz * dz;
-        for (uint32_t ix = 0; ix < gw; ++ix) {
-            float x = min_x + (float)ix * dx;
-            float hx = 0.0f, hz = 0.0f;
-            size_t idx = (size_t)iz * gw + ix;
-            ys[idx] = ds_tile_sample_elev(tile, x, z, &hx, &hz);
-            ns[idx] = ds_vec3_norm((ds_vec3_t){-hx, 1.0f, -hz});
+    if (conformed) {
+        /* Exact 1:1 native DEMH vertices -> matches Map Builder validator & tile borders bit-for-bit. */
+        for (size_t i = 0; i < vcnt; ++i) {
+            ys[i] = tile->dem_heights[i];
         }
-    }
+        for (uint32_t iz = 0; iz < gh; ++iz) {
+            uint32_t iz0 = (iz > 0U) ? (iz - 1U) : 0U;
+            uint32_t iz1 = (iz + 1U < gh) ? (iz + 1U) : (gh - 1U);
+            float span_nz = (float)(iz1 - iz0) * dz;
+            for (uint32_t ix = 0; ix < gw; ++ix) {
+                uint32_t ix0 = (ix > 0U) ? (ix - 1U) : 0U;
+                uint32_t ix1 = (ix + 1U < gw) ? (ix + 1U) : (gw - 1U);
+                float span_nx = (float)(ix1 - ix0) * dx;
+                float hx = (ys[(size_t)iz * gw + ix1] - ys[(size_t)iz * gw + ix0]) / fmaxf(span_nx, 1e-3f);
+                float hz = (ys[(size_t)iz1 * gw + ix] - ys[(size_t)iz0 * gw + ix]) / fmaxf(span_nz, 1e-3f);
+                ns[(size_t)iz * gw + ix] = ds_vec3_norm((ds_vec3_t){-hx, 1.0f, -hz});
+            }
+        }
+    } else {
+        for (uint32_t iz = 0; iz < gh; ++iz) {
+            float z = min_z + (float)iz * dz;
+            for (uint32_t ix = 0; ix < gw; ++ix) {
+                float x = min_x + (float)ix * dx;
+                float hx = 0.0f, hz = 0.0f;
+                size_t idx = (size_t)iz * gw + ix;
+                ys[idx] = ds_tile_sample_elev(tile, x, z, &hx, &hz);
+                ns[idx] = ds_vec3_norm((ds_vec3_t){-hx, 1.0f, -hz});
+            }
+        }
 
-    /* Rasterize ground road corridors directly into deps[] in O(road segments). */
-    const float max_dep = 0.34f;
-    if (road_aabbs != nullptr) {
-        for (uint32_t ri = 0; ri < tile->road_count; ++ri) {
-            if (road_aabbs[ri].is_bridge) continue;
-            const ds_dsmt_road_t *r = &tile->roads[ri];
-            if (r->pt_count < 2U) continue;
-            float hw = road_aabbs[ri].half_w;
-            float inner = hw + 3.0f;
-            float outer = hw + 11.5f;
-            float outer_sq = outer * outer;
-            bool is_ramp = (r->flags & DS_ROAD_FLAG_RAMP) != 0U;
+        /* Legacy fallback: rasterize ground road corridors directly into deps[] in O(road segments). */
+        const float max_dep = 0.34f;
+        if (road_aabbs != nullptr) {
+            for (uint32_t ri = 0; ri < tile->road_count; ++ri) {
+                if (road_aabbs[ri].is_bridge) continue;
+                const ds_dsmt_road_t *r = &tile->roads[ri];
+                if (r->pt_count < 2U) continue;
+                float hw = road_aabbs[ri].half_w;
+                float inner = hw + 3.0f;
+                float outer = hw + 11.5f;
+                float outer_sq = outer * outer;
+                bool is_ramp = (r->flags & DS_ROAD_FLAG_RAMP) != 0U;
 
-            for (uint32_t k = 0; k + 1U < r->pt_count; ++k) {
-                ds_dsmt_pt3_t pa = tile->road_pts[r->first_pt + k];
-                ds_dsmt_pt3_t pb = tile->road_pts[r->first_pt + k + 1U];
-                if (is_ramp) {
-                    float mx = 0.5f * (pa.x + pb.x);
-                    float mz = 0.5f * (pa.z + pb.z);
-                    if (0.5f * (pa.y + pb.y) > dem_y(tile, mx, mz) + 0.65f) continue;
-                }
-                float sdx = pb.x - pa.x;
-                float sdz = pb.z - pa.z;
-                float l2 = sdx * sdx + sdz * sdz;
-                if (l2 < 1e-4f) continue;
+                for (uint32_t k = 0; k + 1U < r->pt_count; ++k) {
+                    ds_dsmt_pt3_t pa = tile->road_pts[r->first_pt + k];
+                    ds_dsmt_pt3_t pb = tile->road_pts[r->first_pt + k + 1U];
+                    if (is_ramp) {
+                        float mx = 0.5f * (pa.x + pb.x);
+                        float mz = 0.5f * (pa.z + pb.z);
+                        if (0.5f * (pa.y + pb.y) > dem_y(tile, mx, mz) + 0.65f) continue;
+                    }
+                    float sdx = pb.x - pa.x;
+                    float sdz = pb.z - pa.z;
+                    float l2 = sdx * sdx + sdz * sdz;
+                    if (l2 < 1e-4f) continue;
 
-                float s_min_x = fminf(pa.x, pb.x) - outer;
-                float s_max_x = fmaxf(pa.x, pb.x) + outer;
-                float s_min_z = fminf(pa.z, pb.z) - outer;
-                float s_max_z = fmaxf(pa.z, pb.z) + outer;
-                if (s_max_x < min_x || s_min_x > max_x || s_max_z < min_z || s_min_z > max_z) continue;
+                    float s_min_x = fminf(pa.x, pb.x) - outer;
+                    float s_max_x = fmaxf(pa.x, pb.x) + outer;
+                    float s_min_z = fminf(pa.z, pb.z) - outer;
+                    float s_max_z = fmaxf(pa.z, pb.z) + outer;
+                    if (s_max_x < min_x || s_min_x > max_x || s_max_z < min_z || s_min_z > max_z) continue;
 
-                int ix0 = (int)floorf((s_min_x - min_x) * inv_dx);
-                int ix1 = (int)ceilf((s_max_x - min_x) * inv_dx);
-                int iz0 = (int)floorf((s_min_z - min_z) * inv_dz);
-                int iz1 = (int)ceilf((s_max_z - min_z) * inv_dz);
-                if (ix0 < 0) ix0 = 0;
-                if (ix1 >= (int)gw) ix1 = (int)gw - 1;
-                if (iz0 < 0) iz0 = 0;
-                if (iz1 >= (int)gh) iz1 = (int)gh - 1;
+                    int ix0 = (int)floorf((s_min_x - min_x) * inv_dx);
+                    int ix1 = (int)ceilf((s_max_x - min_x) * inv_dx);
+                    int iz0 = (int)floorf((s_min_z - min_z) * inv_dz);
+                    int iz1 = (int)ceilf((s_max_z - min_z) * inv_dz);
+                    if (ix0 < 0) ix0 = 0;
+                    if (ix1 >= (int)gw) ix1 = (int)gw - 1;
+                    if (iz0 < 0) iz0 = 0;
+                    if (iz1 >= (int)gh) iz1 = (int)gh - 1;
 
-                for (int iz = iz0; iz <= iz1; ++iz) {
-                    float vz = min_z + (float)iz * dz;
-                    bool bz = (iz == 0 || iz == (int)gh - 1);
-                    for (int ix = ix0; ix <= ix1; ++ix) {
-                        float vx = min_x + (float)ix * dx;
-                        float t = ds_clampf(((vx - pa.x) * sdx + (vz - pa.z) * sdz) / l2, 0.0f, 1.0f);
-                        float cx = pa.x + sdx * t;
-                        float cz = pa.z + sdz * t;
-                        float d2 = (vx - cx) * (vx - cx) + (vz - cz) * (vz - cz);
-                        if (d2 >= outer_sq) continue;
+                    for (int iz = iz0; iz <= iz1; ++iz) {
+                        float vz = min_z + (float)iz * dz;
+                        bool bz = (iz == 0 || iz == (int)gh - 1);
+                        for (int ix = ix0; ix <= ix1; ++ix) {
+                            float vx = min_x + (float)ix * dx;
+                            float t = ds_clampf(((vx - pa.x) * sdx + (vz - pa.z) * sdz) / l2, 0.0f, 1.0f);
+                            float cx = pa.x + sdx * t;
+                            float cz = pa.z + sdz * t;
+                            float d2 = (vx - cx) * (vx - cx) + (vz - cz) * (vz - cz);
+                            if (d2 >= outer_sq) continue;
 
-                        bool is_border = bz || (ix == 0 || ix == (int)gw - 1);
-                        float d = sqrtf(d2);
-                        float eff_inner = is_border ? (hw + 1.0f) : inner;
-                        float eff_outer = is_border ? (hw + 2.4f) : outer;
-                        if (d >= eff_outer) continue;
+                            bool is_border = bz || (ix == 0 || ix == (int)gw - 1);
+                            float d = sqrtf(d2);
+                            float eff_inner = is_border ? (hw + 1.0f) : inner;
+                            float eff_outer = is_border ? (hw + 2.4f) : outer;
+                            if (d >= eff_outer) continue;
 
-                        float dep = max_dep;
-                        if (d > eff_inner) {
-                            float frac = (d - eff_inner) / fmaxf(eff_outer - eff_inner, 0.1f);
-                            dep = max_dep * 0.5f * (1.0f + cosf(frac * DS_PI_F));
+                            float dep = max_dep;
+                            if (d > eff_inner) {
+                                float frac = (d - eff_inner) / fmaxf(eff_outer - eff_inner, 0.1f);
+                                dep = max_dep * 0.5f * (1.0f + cosf(frac * DS_PI_F));
+                            }
+                            size_t idx = (size_t)iz * gw + (size_t)ix;
+                            if (dep > deps[idx]) deps[idx] = dep;
                         }
-                        size_t idx = (size_t)iz * gw + (size_t)ix;
-                        if (dep > deps[idx]) deps[idx] = dep;
                     }
                 }
             }
         }
-    }
 
-    for (size_t i = 0; i < vcnt; ++i) {
-        ys[i] -= deps[i];
+        for (size_t i = 0; i < vcnt; ++i) {
+            ys[i] -= deps[i];
+        }
     }
 
     ds_vec4_t white = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -1098,7 +1124,7 @@ static void emit_crossing(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds
     float rz = sinf(x->yaw_rad);
 
     float dem_c = dem_y(tile, x->x, x->z);
-    bool elevated = (x->y > dem_c + 0.35f);
+    bool use_stored = ((tile->header.flags & DSMT_FLAG_CONFORMED_DEM) != 0U) || (x->y > dem_c + 0.35f);
     float y_off = 0.232f; /* Safely above highest arterial asphalt layer */
     ds_vec2_t z = {0, 0};
 
@@ -1110,10 +1136,10 @@ static void emit_crossing(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds
         float x2 = x->x + rx * hw + fx * hl, z2 = x->z + rz * hw + fz * hl;
         float x3 = x->x - rx * hw + fx * hl, z3 = x->z - rz * hw + fz * hl;
         vb_quad(solid,
-            (ds_vec3_t){x0, (elevated ? x->y : dem_y(tile, x0, z0)) + y_off, z0},
-            (ds_vec3_t){x1, (elevated ? x->y : dem_y(tile, x1, z1)) + y_off, z1},
-            (ds_vec3_t){x2, (elevated ? x->y : dem_y(tile, x2, z2)) + y_off, z2},
-            (ds_vec3_t){x3, (elevated ? x->y : dem_y(tile, x3, z3)) + y_off, z3},
+            (ds_vec3_t){x0, (use_stored ? x->y : dem_y(tile, x0, z0)) + y_off, z0},
+            (ds_vec3_t){x1, (use_stored ? x->y : dem_y(tile, x1, z1)) + y_off, z1},
+            (ds_vec3_t){x2, (use_stored ? x->y : dem_y(tile, x2, z2)) + y_off, z2},
+            (ds_vec3_t){x3, (use_stored ? x->y : dem_y(tile, x3, z3)) + y_off, z3},
             z, z, z, z, white);
     } else {
         float hw = x->width_m * 0.45f;
@@ -1124,10 +1150,10 @@ static void emit_crossing(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds
             float x2 = x->x + rx * (u + 0.24f) + fx * hl, z2 = x->z + rz * (u + 0.24f) + fz * hl;
             float x3 = x->x + rx * (u - 0.24f) + fx * hl, z3 = x->z + rz * (u - 0.24f) + fz * hl;
             vb_quad(solid,
-                (ds_vec3_t){x0, (elevated ? x->y : dem_y(tile, x0, z0)) + y_off, z0},
-                (ds_vec3_t){x1, (elevated ? x->y : dem_y(tile, x1, z1)) + y_off, z1},
-                (ds_vec3_t){x2, (elevated ? x->y : dem_y(tile, x2, z2)) + y_off, z2},
-                (ds_vec3_t){x3, (elevated ? x->y : dem_y(tile, x3, z3)) + y_off, z3},
+                (ds_vec3_t){x0, (use_stored ? x->y : dem_y(tile, x0, z0)) + y_off, z0},
+                (ds_vec3_t){x1, (use_stored ? x->y : dem_y(tile, x1, z1)) + y_off, z1},
+                (ds_vec3_t){x2, (use_stored ? x->y : dem_y(tile, x2, z2)) + y_off, z2},
+                (ds_vec3_t){x3, (use_stored ? x->y : dem_y(tile, x3, z3)) + y_off, z3},
                 z, z, z, z, white);
         }
     }
@@ -1136,6 +1162,7 @@ static void emit_crossing(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds
 /* Twin 1.435 m standard-gauge steel tram rails & sleepers from PTST railway=tram polylines. */
 static void emit_tram_track(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsmt_pt_route_t *rt) {
     if (rt->pt_count < 2U) return;
+    bool conformed = (tile->header.flags & DSMT_FLAG_CONFORMED_DEM) != 0U;
     ds_vec4_t rail_steel = {0.62f, 0.65f, 0.70f, 1.0f};
     ds_vec4_t ballast_col = {0.42f, 0.40f, 0.38f, 1.0f};
     ds_vec4_t sleeper_col = {0.30f, 0.27f, 0.24f, 1.0f};
@@ -1158,7 +1185,7 @@ static void emit_tram_track(ds_vbuf_t *solid, const ds_tile_data_t *tile, const 
         float rz = ux;
         float yaw = -atan2f(ux, -uz);
 
-        int steps = (int)ceilf(len / 8.0f);
+        int steps = conformed ? 1 : (int)ceilf(len / 8.0f);
         if (steps < 1) steps = 1;
         if (steps > 32) steps = 32;
 
@@ -1319,13 +1346,29 @@ void ds_tile_gpu_build(
             bool seg_elev = ds_road_seg_is_elevated(tile, r, pa, pb, &seg_clear);
             bool emit_bridge = is_bridge_road || (seg_elev && seg_clear > 1.85f);
             bool emit_ramp = !emit_bridge && seg_elev && seg_clear > 0.22f;
+            bool conformed_tile = (tile->header.flags & DSMT_FLAG_CONFORMED_DEM) != 0U;
 
-            /* Smooth slope tessellation (8m on bridges/ramps, 10m on ground roads) keeps chords tight & fast. */
-            float step_m = (emit_bridge || emit_ramp) ? 8.0f : 10.0f;
-            int road_steps = (int)ceilf(seg_len / step_m);
-            if (road_steps < 1) road_steps = 1;
-            if (road_steps > 48) road_steps = 48;
-            float cap = emit_bridge ? fminf(hw * 0.12f, 0.35f) : fminf(hw * 0.35f, 1.4f);
+            /* Conformed v0.6.1+ ground road segments are exact planar quads (0.000mm chord error);
+             * keep 8m subdivision on bridges/ramps for piers, stanchions & embankments.
+             */
+            int road_steps = 1;
+            if (emit_bridge || emit_ramp || !conformed_tile) {
+                float step_m = (emit_bridge || emit_ramp) ? 8.0f : 10.0f;
+                road_steps = (int)ceilf(seg_len / step_m);
+                if (road_steps < 1) road_steps = 1;
+                if (road_steps > 48) road_steps = 48;
+            }
+            float cap_std = emit_bridge ? fminf(hw * 0.12f, 0.35f) : fminf(hw * 0.35f, 1.4f);
+            bool pa_on_border = (pi == 0U) && (
+                fabsf(pa.x - tile->header.min_x) < 0.20f || fabsf(pa.x - tile->header.max_x) < 0.20f ||
+                fabsf(pa.z - tile->header.min_z) < 0.20f || fabsf(pa.z - tile->header.max_z) < 0.20f
+            );
+            bool pb_on_border = (pi + 2U == r->pt_count) && (
+                fabsf(pb.x - tile->header.min_x) < 0.20f || fabsf(pb.x - tile->header.max_x) < 0.20f ||
+                fabsf(pb.z - tile->header.min_z) < 0.20f || fabsf(pb.z - tile->header.max_z) < 0.20f
+            );
+            float cap_a = pa_on_border ? 0.05f : cap_std;
+            float cap_b = pb_on_border ? 0.05f : cap_std;
 
             for (int si = 0; si < road_steps; ++si) {
                 float t0 = (float)si / (float)road_steps;
@@ -1334,8 +1377,8 @@ void ds_tile_gpu_build(
                 ds_vec3_t sb = {pa.x + dx * t1, 0.0f, pa.z + dz * t1};
                 ds_vec3_t sa_asph = sa;
                 ds_vec3_t sb_asph = sb;
-                if (si == 0) { sa_asph.x -= ux * cap; sa_asph.z -= uz * cap; }
-                if (si + 1 == road_steps) { sb_asph.x += ux * cap; sb_asph.z += uz * cap; }
+                if (si == 0) { sa_asph.x -= ux * cap_a; sa_asph.z -= uz * cap_a; }
+                if (si + 1 == road_steps) { sb_asph.x += ux * cap_b; sb_asph.z += uz * cap_b; }
 
                 emit_road_ribbon(
                     &asphalt, tile, r, pa, pb, t0, t1, sa_asph, sb_asph, rx, rz, -hw, hw, 0.0f,

@@ -108,8 +108,26 @@ static ds_chassis_sample_t sample_vehicle_chassis(
     const ds_vehicle_def_t *def,
     bool has_ref_y
 ) {
-    float half_wb = fmaxf((def && def->wheelbase_m > 0.8f ? def->wheelbase_m : 2.63f) * 0.5f, 1.0f);
+    float fwd_front = fmaxf((def && def->wheelbase_m > 0.8f ? def->wheelbase_m : 2.63f) * 0.5f, 1.0f);
+    float fwd_rear = -fwd_front;
     float half_tr = fmaxf((def && def->width_m > 0.8f ? def->width_m : 1.80f) * 0.42f, 0.65f);
+
+    /* Use exact GLB wheel axle & track coordinates from vehicle_def when defined (-Z is forward). */
+    if (def != nullptr && def->wheel_count >= 4U) {
+        float min_z = 1e9f, max_z = -1e9f, max_abs_x = 0.0f;
+        for (uint8_t i = 0; i < def->wheel_count; ++i) {
+            if (def->wheels[i].pos.z < min_z) min_z = def->wheels[i].pos.z;
+            if (def->wheels[i].pos.z > max_z) max_z = def->wheels[i].pos.z;
+            float ax = fabsf(def->wheels[i].pos.x);
+            if (ax > max_abs_x) max_abs_x = ax;
+        }
+        if (max_z - min_z > 0.8f && max_abs_x > 0.4f) {
+            fwd_front = -min_z; /* Local -Z is +forward */
+            fwd_rear = -max_z;  /* Local +Z is -forward */
+            half_tr = max_abs_x;
+        }
+    }
+    float wb = fmaxf(fwd_front - fwd_rear, 1.0f);
 
     float fwd_x = -sinf(yaw_rad);
     float fwd_z = -cosf(yaw_rad);
@@ -120,17 +138,19 @@ static ds_chassis_sample_t sample_vehicle_chassis(
     float y_c = ds_tile_mgr_sample_surface(tiles, pos, pos.y, has_ref_y, &c_road, &c_bridge);
     float ref_w = y_c;
 
-    ds_vec3_t p_fl = {pos.x + fwd_x * half_wb - right_x * half_tr, ref_w, pos.z + fwd_z * half_wb - right_z * half_tr};
-    ds_vec3_t p_fr = {pos.x + fwd_x * half_wb + right_x * half_tr, ref_w, pos.z + fwd_z * half_wb + right_z * half_tr};
-    ds_vec3_t p_rl = {pos.x - fwd_x * half_wb - right_x * half_tr, ref_w, pos.z - fwd_z * half_wb - right_z * half_tr};
-    ds_vec3_t p_rr = {pos.x - fwd_x * half_wb + right_x * half_tr, ref_w, pos.z - fwd_z * half_wb + right_z * half_tr};
+    ds_vec3_t p_fl = {pos.x + fwd_x * fwd_front - right_x * half_tr, ref_w, pos.z + fwd_z * fwd_front - right_z * half_tr};
+    ds_vec3_t p_fr = {pos.x + fwd_x * fwd_front + right_x * half_tr, ref_w, pos.z + fwd_z * fwd_front + right_z * half_tr};
+    ds_vec3_t p_rl = {pos.x + fwd_x * fwd_rear  - right_x * half_tr, ref_w, pos.z + fwd_z * fwd_rear  - right_z * half_tr};
+    ds_vec3_t p_rr = {pos.x + fwd_x * fwd_rear  + right_x * half_tr, ref_w, pos.z + fwd_z * fwd_rear  + right_z * half_tr};
 
     float y_fl = ds_tile_mgr_sample_surface(tiles, p_fl, ref_w, true, nullptr, nullptr);
     float y_fr = ds_tile_mgr_sample_surface(tiles, p_fr, ref_w, true, nullptr, nullptr);
     float y_rl = ds_tile_mgr_sample_surface(tiles, p_rl, ref_w, true, nullptr, nullptr);
     float y_rr = ds_tile_mgr_sample_surface(tiles, p_rr, ref_w, true, nullptr, nullptr);
 
-    return ds_chassis_from_wheels(y_fl, y_fr, y_rl, y_rr, y_c, half_wb * 2.0f, half_tr * 2.0f, c_road, c_bridge);
+    ds_chassis_sample_t cs = ds_chassis_from_wheels(y_fl, y_fr, y_rl, y_rr, y_c, wb, half_tr * 2.0f, c_road, c_bridge);
+    cs.ground_y += DS_TIRE_SURFACE_BIAS_M;
+    return cs;
 }
 
 static void try_snap_to_road(ds_app_t *app) {
@@ -152,13 +172,14 @@ static void try_snap_to_road(ds_app_t *app) {
         const ds_tile_slot_t *slot = &app->tiles.slots[i];
         if (slot->state != DS_TILE_READY) continue;
         ds_vec3_t toff = ds_tile_mgr_slot_offset(&app->tiles, slot);
-        if (target_local.x < toff.x + slot->data.header.min_x - 160.0f ||
-            target_local.x > toff.x + slot->data.header.max_x + 160.0f ||
-            target_local.z < toff.z + slot->data.header.min_z - 160.0f ||
-            target_local.z > toff.z + slot->data.header.max_z + 160.0f) {
+        ds_vec3_t tsc = ds_tile_mgr_slot_scale(&app->tiles, slot);
+        if (target_local.x < toff.x + slot->data.header.min_x * tsc.x - 160.0f ||
+            target_local.x > toff.x + slot->data.header.max_x * tsc.x + 160.0f ||
+            target_local.z < toff.z + slot->data.header.min_z * tsc.z - 160.0f ||
+            target_local.z > toff.z + slot->data.header.max_z * tsc.z + 160.0f) {
             continue;
         }
-        ds_snap_query_tile(&slot->data, toff, target_local, &app->country, &best);
+        ds_snap_query_tile_scaled(&slot->data, toff, tsc, target_local, &app->country, &best);
     }
 
     if (best.found && best.dist_m <= 160.0f) {
@@ -180,7 +201,7 @@ static void try_snap_to_road(ds_app_t *app) {
         app->snapped_once = true;
     } else {
         /* Destination tile is ready but has no road within 160m: place cleanly on terrain surface. */
-        float gy = ds_tile_mgr_sample_surface(&app->tiles, target_local, 0.0f, false, nullptr, nullptr);
+        float gy = ds_tile_mgr_sample_surface(&app->tiles, target_local, 0.0f, false, nullptr, nullptr) + DS_TIRE_SURFACE_BIAS_M;
         app->vehicle.pos = (ds_vec3_t){target_local.x, gy, target_local.z};
         app->vehicle.speed_mps = 0.0f;
         ds_vehicle_reset_trailer(&app->vehicle, &app->vehicle_def);
@@ -214,11 +235,11 @@ void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
     ds_vehicle_reset_trailer(&app->vehicle, &app->vehicle_def);
 
     char cfg_url[160];
-    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.6.0-1", app->settings.selected_vehicle);
+    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.6.1-1", app->settings.selected_vehicle);
     fetch_asset(cfg_url, on_vehicle_json_fetched, app);
 
     char glb_url[192];
-    snprintf(glb_url, sizeof(glb_url), "%s?v=0.6.0-1", app->vehicle_def.model_path);
+    snprintf(glb_url, sizeof(glb_url), "%s?v=0.6.1-1", app->vehicle_def.model_path);
     fetch_asset(glb_url, on_vehicle_glb_fetched, app);
 }
 
@@ -383,13 +404,13 @@ ds_result_t ds_app_init(ds_app_t *app) {
     app->pending_snap = true;
 
     /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb). */
-    fetch_asset("assets/rules/DE/profile.json?v=0.6.0-1", on_profile_fetched, app);
-    fetch_asset("assets/signs/DE/atlas.png?v=0.6.0-1", on_signs_atlas_fetched, app);
-    fetch_asset("assets/textures/facade_de.png?v=0.6.0-1", on_facade_tex_fetched, app);
-    fetch_asset("assets/textures/roof_tiles_de.png?v=0.6.0-1", on_roof_tex_fetched, app);
+    fetch_asset("assets/rules/DE/profile.json?v=0.6.1-1", on_profile_fetched, app);
+    fetch_asset("assets/signs/DE/atlas.png?v=0.6.1-1", on_signs_atlas_fetched, app);
+    fetch_asset("assets/textures/facade_de.png?v=0.6.1-1", on_facade_tex_fetched, app);
+    fetch_asset("assets/textures/roof_tiles_de.png?v=0.6.1-1", on_roof_tex_fetched, app);
 
     char rg_url[256];
-    snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg?v=0.6.0", DS_TILES_BASE_URL);
+    snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg?v=0.6.1", DS_TILES_BASE_URL);
     fetch_asset(rg_url, on_routing_graph_fetched, app);
 
     ds_app_select_vehicle(app, app->settings.selected_vehicle);
@@ -424,13 +445,14 @@ static void update_current_street(ds_app_t *app) {
         const ds_tile_slot_t *slot = &app->tiles.slots[i];
         if (slot->state != DS_TILE_READY) continue;
         ds_vec3_t toff = ds_tile_mgr_slot_offset(&app->tiles, slot);
-        if (app->vehicle.pos.x < toff.x + slot->data.header.min_x - 80.0f ||
-            app->vehicle.pos.x > toff.x + slot->data.header.max_x + 80.0f ||
-            app->vehicle.pos.z < toff.z + slot->data.header.min_z - 80.0f ||
-            app->vehicle.pos.z > toff.z + slot->data.header.max_z + 80.0f) {
+        ds_vec3_t tsc = ds_tile_mgr_slot_scale(&app->tiles, slot);
+        if (app->vehicle.pos.x < toff.x + slot->data.header.min_x * tsc.x - 80.0f ||
+            app->vehicle.pos.x > toff.x + slot->data.header.max_x * tsc.x + 80.0f ||
+            app->vehicle.pos.z < toff.z + slot->data.header.min_z * tsc.z - 80.0f ||
+            app->vehicle.pos.z > toff.z + slot->data.header.max_z * tsc.z + 80.0f) {
             continue;
         }
-        ds_snap_query_tile(&slot->data, toff, app->vehicle.pos, &app->country, &best);
+        ds_snap_query_tile_scaled(&slot->data, toff, tsc, app->vehicle.pos, &app->country, &best);
     }
     if (best.found && best.dist_m <= 55.0f) {
         if (best.street_name[0] != '\0') {
@@ -525,30 +547,39 @@ void ds_app_frame(ds_app_t *app) {
                 &app->vehicle, &app->vehicle_def, &app->input,
                 cs.ground_y, cs.slope_fwd, cs.slope_right, dt
             );
-            /* Fast single-point post-step anti-sink clamp at new position for high-speed ramp entries. */
-            if (fabsf(app->vehicle.speed_mps) > 0.05f) {
-                float post_y = ds_tile_mgr_sample_surface(
-                    &app->tiles, app->vehicle.pos, app->vehicle.pos.y, true, nullptr, nullptr
-                );
-                if (app->vehicle.pos.y < post_y) {
-                    app->vehicle.pos.y = post_y;
-                }
-            }
-            if (app->vehicle.trailer_active) {
-                float ty = ds_tile_mgr_sample_surface(
-                    &app->tiles, app->vehicle.trailer_pos, app->vehicle.pos.y, true, nullptr, nullptr
-                );
-                ds_vehicle_update_trailer_ground(&app->vehicle, &app->vehicle_def, ty);
-            }
-            ds_maneuvers_step(&app->maneuvers, &app->vehicle, &app->vehicle_def, &app->input, dt);
-            if (app->vehicle.lights.click_pulse) {
-                app->pending_click_audio = true;
-            }
             for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
                 const ds_tile_slot_t *slot = &app->tiles.slots[i];
                 if (slot->state != DS_TILE_READY) continue;
                 ds_vec3_t toff = ds_tile_mgr_slot_offset(&app->tiles, slot);
                 ds_vehicle_collide_tile_buildings(&app->vehicle, &app->vehicle_def, &slot->data, toff);
+            }
+            /* Post-step 4-wheel re-sample at the exact NEW (x, z, yaw): eliminates 1-frame height/pitch lag
+             * and guarantees tires NEVER dip below the rendered asphalt/bridge plane at any speed!
+             */
+            ds_chassis_sample_t cs_post = sample_vehicle_chassis(
+                &app->tiles, app->vehicle.pos, app->vehicle.yaw_rad, &app->vehicle_def, true
+            );
+            if (cs_post.ground_y >= app->vehicle.pos.y) {
+                app->vehicle.pos.y = cs_post.ground_y;
+            } else {
+                float ny = ds_lerpf(app->vehicle.pos.y, cs_post.ground_y, ds_clampf(dt * 24.0f, 0.0f, 1.0f));
+                if (ny > cs_post.ground_y + 0.08f) ny = cs_post.ground_y + 0.08f;
+                app->vehicle.pos.y = ny;
+            }
+            float post_align = ds_clampf(dt * 12.0f, 0.0f, 1.0f);
+            app->vehicle.pitch_rad = ds_lerpf(app->vehicle.pitch_rad, atanf(cs_post.slope_fwd), post_align);
+            app->vehicle.roll_rad = ds_lerpf(app->vehicle.roll_rad, atanf(cs_post.slope_right), post_align);
+            app->vehicle.slope_grade = cs_post.slope_fwd;
+
+            if (app->vehicle.trailer_active) {
+                float ty = ds_tile_mgr_sample_surface(
+                    &app->tiles, app->vehicle.trailer_pos, app->vehicle.pos.y, true, nullptr, nullptr
+                ) + DS_TIRE_SURFACE_BIAS_M;
+                ds_vehicle_update_trailer_ground(&app->vehicle, &app->vehicle_def, ty);
+            }
+            ds_maneuvers_step(&app->maneuvers, &app->vehicle, &app->vehicle_def, &app->input, dt);
+            if (app->vehicle.lights.click_pulse) {
+                app->pending_click_audio = true;
             }
 
             /* Step pedestrians/cyclists, RSA 21 roadworks, AI road traffic, public transit & StVO rules. */
