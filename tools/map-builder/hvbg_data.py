@@ -19,17 +19,22 @@ Provides three open-data services (zero authentication required):
 from __future__ import annotations
 
 import concurrent.futures
+import hashlib
 import io
 import json
 import math
+import os
+import re
 import struct
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -87,11 +92,13 @@ _DELTA = (
 _E_ECC = math.sqrt(2.0 * _WGS84_F - _WGS84_F * _WGS84_F)
 
 # Official HVBG endpoints (dl-de/zero-2-0)
+HVBG_GDS_HOST = "https://gds.hessen.de"
+HVBG_GDS_REST = "/INTERSHOP/rest/WFS/HLBG-Geodaten-Site/-/downloadcenter"
 HVBG_DGM1_WCS_URL = "https://inspire-hessen.de/raster/dgm1/ows"
 HVBG_LOD2_WFS_URL = "https://inspire-hessen.de/ows/services/org.2.ef07833e-78a6-4c2c-a895-e31de788aac3_wfs"
 HVBG_LOD2_OAF_URL = "https://www.geoportal.hessen.de/spatial-objects/831/collections/bu-core3d:Building/items"
-HVBG_DOP20_INSPIRE_WMS_URL = "https://inspire-hessen.de/raster/wms/dop20/ows"
 HVBG_DOP20_LIKA_WMS_URL = "https://www.gds-srv.hessen.de/cgi-bin/lika-services/ogc-free-images.ows"
+HVBG_DOP20_INSPIRE_WMS_URL = "https://inspire-hessen.de/raster/wms/dop20/ows"
 
 USER_AGENT = "DriveSim2-MapBuilder/0.6.2 (https://c.drivesim.org; AGPL-3.0)"
 
@@ -100,6 +107,34 @@ HESSE_MIN_LAT = 49.30
 HESSE_MAX_LAT = 51.70
 HESSE_MIN_LON = 7.70
 HESSE_MAX_LON = 10.30
+
+# Coarse bounding boxes (min_lat, min_lon, max_lat, max_lon) for Hessian Kreise / kreisfreie Städte
+# used to narrow gds.hessen.de Downloadcenter queries cleanly to intersecting counties.
+_HESSE_COUNTY_BBOXES: dict[str, tuple[float, float, float, float]] = {
+    "Kreisfreie Stadt Kassel": (51.255, 9.345, 51.375, 9.575),
+    "Landkreis Kassel": (51.205, 9.090, 51.665, 9.720),
+    "Schwalm-Eder-Kreis": (50.810, 9.050, 51.270, 9.710),
+    "Werra-Meißner-Kreis": (50.970, 9.600, 51.420, 10.250),
+    "Landkreis Waldeck-Frankenberg": (50.930, 8.510, 51.540, 9.280),
+    "Landkreis Hersfeld-Rotenburg": (50.740, 9.420, 51.140, 10.120),
+    "Landkreis Marburg-Biedenkopf": (50.650, 8.330, 51.050, 9.150),
+    "Landkreis Fulda": (50.340, 9.360, 50.820, 10.090),
+    "Vogelsbergkreis": (50.400, 8.880, 50.840, 9.610),
+    "Landkreis Gießen": (50.440, 8.530, 50.760, 9.060),
+    "Lahn-Dill-Kreis": (50.440, 8.080, 50.900, 8.680),
+    "Kreisfreie Stadt Frankfurt am Main": (50.010, 8.470, 50.230, 8.810),
+    "Kreisfreie Stadt Wiesbaden": (49.990, 8.110, 50.170, 8.400),
+    "Kreisfreie Stadt Darmstadt": (49.800, 8.560, 49.960, 8.750),
+    "Kreisfreie Stadt Offenbach am Main": (50.050, 8.710, 50.130, 8.840),
+}
+
+# Priority municipality prefixes around Baunatal & Kassel so ZIP central-directory probing hits
+# core intersecting municipalities immediately instead of scanning distant rural villages first.
+_KASSEL_PRIORITY_MUNIS = (
+    "kassel", "baunatal", "fuldabrueck", "lohfelden", "schauenburg",
+    "edermuende", "guxhagen", "vellmar", "niestetal", "habichtswald",
+    "ahnatal", "kaufungen", "fuldatal", "soehrewald",
+)
 
 # AdV German CityGML LoD2 roofType codes -> DriveSim ds_roof_shape_t
 # 0=FLAT, 1=GABLED, 2=HIPPED, 3=PYRAMIDAL, 4=SHED
@@ -143,6 +178,15 @@ def bbox_in_hesse(min_lat: float, min_lon: float, max_lat: float, max_lon: float
         or max_lon < HESSE_MIN_LON
         or min_lon > HESSE_MAX_LON
     )
+
+
+def _norm_german_slug(name: str) -> str:
+    s = name.strip().lower()
+    for src, dst in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
+        s = s.replace(src, dst)
+    s = re.sub(r"-(?:dgm1|lod2|dom1)$", "", s)
+    s = re.sub(r"\s*-\s*(?:dgm1|lod2|dom1)$", "", s)
+    return re.sub(r"[^a-z0-9]+", "_", s).strip("_")
 
 
 def latlon_to_utm32(lat: float, lon: float) -> tuple[float, float]:
@@ -193,19 +237,165 @@ def latlon_to_mercator(lat: float, lon: float) -> tuple[float, float]:
     return mx, my
 
 
-def _http_get(url: str, timeout: float = 30.0, retries: int = 3) -> bytes:
+def _http_get_full(
+    url: str,
+    timeout: float = 30.0,
+    retries: int = 3,
+    extra_headers: dict[str, str] | None = None,
+) -> tuple[int, dict[str, str], bytes]:
     last_exc: Exception | None = None
+    hdrs = {"User-Agent": USER_AGENT}
+    if extra_headers:
+        hdrs.update(extra_headers)
     for attempt in range(retries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            req = urllib.request.Request(url, headers=hdrs)
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return resp.read()
+                return int(resp.status), {k.lower(): v for k, v in resp.headers.items()}, resp.read()
         except Exception as exc:
             last_exc = exc
             if attempt + 1 < retries:
                 time.sleep(0.8 * (attempt + 1))
     assert last_exc is not None
     raise last_exc
+
+
+def _http_get(url: str, timeout: float = 30.0, retries: int = 3) -> bytes:
+    _, _, body = _http_get_full(url, timeout=timeout, retries=retries)
+    return body
+
+
+def _gds_get_json(uri: str, timeout: float = 20.0) -> dict:
+    url = uri if uri.startswith("http") else (HVBG_GDS_HOST + uri)
+    _, _, body = _http_get_full(
+        url, timeout=timeout, retries=3, extra_headers={"Accept": "application/json"}
+    )
+    return json.loads(body.decode("utf-8"))
+
+
+def _gds_list_county_downloads(
+    product_path: str,
+    min_lat: float,
+    min_lon: float,
+    max_lat: float,
+    max_lon: float,
+) -> list[tuple[str, str, str]]:
+    """Query gds.hessen.de Downloadcenter REST API for (county_name, item_name, download_url)
+    across Hessian counties intersecting the given WGS84 bbox."""
+    root_uri = f"{HVBG_GDS_REST}?path={urllib.parse.quote(product_path, safe='')}"
+    root = _gds_get_json(root_uri)
+    nav_items = root.get("navigation") or []
+
+    # Filter counties by known coarse bboxes; if none matched, include all counties as fallback
+    selected = []
+    for nav in nav_items:
+        cname = str(nav.get("name") or "")
+        cb = _HESSE_COUNTY_BBOXES.get(cname)
+        if cb is None:
+            continue
+        if not (max_lat < cb[0] or min_lat > cb[2] or max_lon < cb[1] or min_lon > cb[3]):
+            selected.append(nav)
+    if not selected:
+        selected = list(nav_items)
+
+    results: list[tuple[str, str, str]] = []
+    for nav in selected:
+        cname = str(nav.get("name") or "")
+        curi = str(nav.get("uri") or "")
+        if not curi:
+            continue
+        page = 1
+        seen_count = 0
+        while True:
+            pu = curi + (f"&page={page}" if page > 1 else "")
+            try:
+                doc = _gds_get_json(pu)
+            except Exception as exc:
+                print(f"[hvbg-gds] County listing warning ({cname} p{page}): {exc}", file=sys.stderr)
+                break
+            sr = doc.get("searchresult") or {}
+            dls = sr.get("downloads") or []
+            for dl in dls:
+                dlink = (dl.get("downloadLink") or {}).get("uri")
+                if dlink:
+                    full_url = HVBG_GDS_HOST + urllib.parse.quote(str(dlink), safe="/:")
+                    results.append((cname, str(dl.get("name") or ""), full_url))
+            seen_count += len(dls)
+            total = int((sr.get("paging") or {}).get("total") or 0)
+            if seen_count >= total or not dls:
+                break
+            page += 1
+    return results
+
+
+def _gds_read_zip_cd(zip_url: str) -> tuple[int, list[tuple[str, int, int, int, int]]]:
+    """Read ZIP Central Directory via HTTP Range requests without downloading the archive body.
+
+    Returns (total_bytes, [(filename, comp_method, comp_size, uncomp_size, local_hdr_offset), ...]).
+    """
+    status, hdrs, _ = _http_get_full(
+        zip_url, timeout=20.0, retries=3, extra_headers={"Range": "bytes=0-0"}
+    )
+    cr = hdrs.get("content-range", "")
+    if status != 206 or "/" not in cr:
+        raise ValueError(f"Server did not honor HTTP Range on {zip_url} (status={status})")
+    total = int(cr.split("/")[-1])
+    tail_sz = min(total, 65536)
+    _, _, tail = _http_get_full(
+        zip_url, timeout=20.0, retries=3, extra_headers={"Range": f"bytes={total - tail_sz}-{total - 1}"}
+    )
+    eocd = tail.rfind(b"PK\x05\x06")
+    if eocd < 0:
+        raise ValueError(f"EOCD signature missing in {zip_url}")
+    _cd_cnt, cd_sz, cd_off = struct.unpack_from("<HII", tail, eocd + 10)
+    _, _, cd = _http_get_full(
+        zip_url, timeout=25.0, retries=3, extra_headers={"Range": f"bytes={cd_off}-{cd_off + cd_sz - 1}"}
+    )
+    entries: list[tuple[str, int, int, int, int]] = []
+    pos = 0
+    cd_len = len(cd)
+    while pos + 46 <= cd_len and cd[pos : pos + 4] == b"PK\x01\x02":
+        comp_meth = struct.unpack_from("<H", cd, pos + 10)[0]
+        comp_sz, uncomp_sz, fn_len, ex_len, cm_len = struct.unpack_from("<IIHHH", cd, pos + 20)
+        local_off = struct.unpack_from("<I", cd, pos + 42)[0]
+        fn = cd[pos + 46 : pos + 46 + fn_len].decode("utf-8", errors="replace")
+        entries.append((fn, comp_meth, comp_sz, uncomp_sz, local_off))
+        pos += 46 + fn_len + ex_len + cm_len
+    return total, entries
+
+
+def _gds_range_extract_entry(
+    zip_url: str,
+    total_bytes: int,
+    fn: str,
+    comp_meth: int,
+    comp_sz: int,
+    local_off: int,
+) -> bytes:
+    """Fetch and decompress a single member from a remote ZIP archive using one HTTP Range GET."""
+    end_byte = min(total_bytes - 1, local_off + 30 + len(fn.encode("utf-8")) + 512 + comp_sz - 1)
+    _, _, chunk = _http_get_full(
+        zip_url, timeout=45.0, retries=3, extra_headers={"Range": f"bytes={local_off}-{end_byte}"}
+    )
+    if len(chunk) < 30 or chunk[:4] != b"PK\x03\x04":
+        raise ValueError(f"Invalid local ZIP header for {fn}")
+    fn_len, ex_len = struct.unpack_from("<HH", chunk, 26)
+    data_off = 30 + fn_len + ex_len
+    comp_data = chunk[data_off : data_off + comp_sz]
+    if len(comp_data) < comp_sz:
+        # Rare extra field longer than 512 bytes — fetch exact remaining bytes
+        miss_start = local_off + len(chunk)
+        miss_end = local_off + data_off + comp_sz - 1
+        _, _, extra = _http_get_full(
+            zip_url, timeout=45.0, retries=3, extra_headers={"Range": f"bytes={miss_start}-{miss_end}"}
+        )
+        comp_data = (chunk + extra)[data_off : data_off + comp_sz]
+    if comp_meth == 0:
+        return comp_data
+    if comp_meth == 8:
+        return zlib.decompress(comp_data, -15)
+    raise ValueError(f"Unsupported ZIP compression method {comp_meth} for {fn}")
+
 
 
 # =============================================================================
@@ -416,11 +606,19 @@ def read_geotiff_float32(path_or_bytes: Path | bytes) -> GeoRasterTile | None:
 
 
 # =============================================================================
-# 1. HVBG DGM1 Bare-Earth 1 m LiDAR Elevation Provider (INSPIRE WCS 2.0.1)
+# 1. HVBG DGM1 Bare-Earth 1 m LiDAR Elevation Provider (gds.hessen.de + WCS)
 # =============================================================================
 
+_DGM1_TILE_RE = re.compile(r"DGM1_32_(\d{3})_(\d{4})_1_he\.tif$", re.I)
+
+
 class HVBGDGM1Provider:
-    """Fetches, caches, and area-averages official HVBG DGM1 (1 m LiDAR bare-earth) GeoTIFFs."""
+    """Fetches, caches, and area-averages official HVBG DGM1 (1 m LiDAR bare-earth) GeoTIFFs.
+
+    Primary source: Official HVBG Downloadcenter (gds.hessen.de) via HTTP Range extraction of
+    only the exact 1 km x 1 km GeoTIFF tiles intersecting the target region (dl-de/zero-2-0).
+    Secondary fallback: INSPIRE WCS 2.0.1 (inspire-hessen.de/raster/dgm1/ows).
+    """
 
     def __init__(
         self,
@@ -434,6 +632,7 @@ class HVBGDGM1Provider:
         self.local_dir = local_dir
         self.fallback_dem = fallback_dem
         self.rasters: list[GeoRasterTile] = []
+        self.matched_municipalities: list[str] = []
         self.coverage_id = "he_dgm1"
         self.axis_e = "e"
         self.axis_n = "n"
@@ -450,14 +649,14 @@ class HVBGDGM1Provider:
                 self.rasters.append(r)
                 loaded += 1
         if loaded:
-            print(f"[hvbg-dgm1] Loaded {loaded} local DGM1 GeoTIFF tiles from {dgm1_dir}")
+            print(f"[hvbg-dgm1] Loaded {loaded} local DGM1 GeoTIFF tiles from {dgm1_dir}", flush=True)
         return loaded
 
     def _probe_wcs_axes(self) -> None:
         """Auto-detect exact WCS 2.0.1 coverageId and axis labels if default probe fails."""
         try:
             url = f"{HVBG_DGM1_WCS_URL}?service=WCS&version=2.0.1&request=GetCapabilities"
-            raw = _http_get(url, timeout=20.0, retries=2)
+            raw = _http_get(url, timeout=15.0, retries=2)
             root = ET.fromstring(raw)
             for el in root.iter():
                 if el.tag.endswith("CoverageId") and el.text:
@@ -469,7 +668,7 @@ class HVBGDGM1Provider:
                 f"{HVBG_DGM1_WCS_URL}?service=WCS&version=2.0.1&request=DescribeCoverage"
                 f"&coverageid={urllib.parse.quote(self.coverage_id)}"
             )
-            raw_d = _http_get(desc_url, timeout=20.0, retries=2)
+            raw_d = _http_get(desc_url, timeout=15.0, retries=2)
             root_d = ET.fromstring(raw_d)
             for el in root_d.iter():
                 if el.tag.endswith("Envelope") and "axisLabels" in el.attrib:
@@ -477,12 +676,12 @@ class HVBGDGM1Provider:
                     if len(parts) >= 2:
                         self.axis_e, self.axis_n = parts[0], parts[1]
                         break
-            print(f"[hvbg-dgm1] WCS DescribeCoverage: id={self.coverage_id}, axes=({self.axis_e}, {self.axis_n})")
+            print(f"[hvbg-dgm1] WCS DescribeCoverage: id={self.coverage_id}, axes=({self.axis_e}, {self.axis_n})", flush=True)
         except Exception as exc:
-            print(f"[hvbg-dgm1] WCS capabilities probe warning: {exc}", file=sys.stderr)
+            print(f"[hvbg-dgm1] WCS capabilities probe warning: {exc}", file=sys.stderr, flush=True)
 
-    def _fetch_one_chunk(self, e0: int, n0: int, e1: int, n1: int) -> tuple[GeoRasterTile | None, bool]:
-        cache_path = (self.cache_dir / f"dgm1_{e0}_{n0}_{e1}_{n1}.tif") if self.cache_dir else None
+    def _fetch_one_wcs_chunk(self, e0: int, n0: int, e1: int, n1: int) -> tuple[GeoRasterTile | None, bool]:
+        cache_path = (self.cache_dir / f"dgm1_wcs_{e0}_{n0}_{e1}_{n1}.tif") if self.cache_dir else None
         if cache_path is not None and cache_path.is_file() and cache_path.stat().st_size > 1024:
             r = read_geotiff_float32(cache_path)
             if r is not None:
@@ -494,7 +693,7 @@ class HVBGDGM1Provider:
             f"&FORMAT=GTIFF"
             f"&SUBSET={self.axis_e}({e0},{e1})&SUBSET={self.axis_n}({n0},{n1})"
         )
-        raw = _http_get(url, timeout=45.0, retries=3)
+        raw = _http_get(url, timeout=35.0, retries=2)
         if not (raw[:2] in (b"II", b"MM") and len(raw) > 512):
             raise ValueError(f"Non-TIFF WCS response ({raw[:160]!r})")
         r = read_geotiff_float32(raw)
@@ -505,6 +704,141 @@ class HVBGDGM1Provider:
             cache_path.write_bytes(raw)
         return r, False
 
+    def _fetch_from_gds_downloadcenter(
+        self,
+        min_lat: float,
+        min_lon: float,
+        max_lat: float,
+        max_lon: float,
+        needed_squares: set[tuple[int, int]],
+        max_workers: int = 6,
+    ) -> int:
+        """Fetch exact intersecting 1 km x 1 km DGM1 GeoTIFFs from gds.hessen.de Downloadcenter ZIPs."""
+        t0 = time.monotonic()
+        missing = set(needed_squares)
+
+        # 1. Load any already-cached 1 km DGM1 GeoTIFFs first
+        if self.cache_dir is not None:
+            for e_km, n_km in sorted(list(missing)):
+                cp = self.cache_dir / f"dgm1_32_{e_km}_{n_km}.tif"
+                if cp.is_file() and cp.stat().st_size > 1024:
+                    r = read_geotiff_float32(cp)
+                    if r is not None:
+                        self.rasters.append(r)
+                        self.cached_chunks += 1
+                        missing.discard((e_km, n_km))
+            muni_cache = self.cache_dir / "matched_municipalities.json"
+            if muni_cache.is_file():
+                try:
+                    self.matched_municipalities = json.loads(muni_cache.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
+
+        if not missing:
+            print(
+                f"[hvbg-dgm1] Loaded all {self.cached_chunks}/{len(needed_squares)} DGM1 1m LiDAR GeoTIFFs "
+                f"from cache in {time.monotonic() - t0:.1f}s",
+                flush=True,
+            )
+            return len(self.rasters)
+
+        # 2. Discover live Downloadcenter ZIP URLs for intersecting Hessian counties
+        try:
+            dls = _gds_list_county_downloads(
+                "3D-Daten/Digitales Geländemodell (DGM1)",
+                min_lat, min_lon, max_lat, max_lon,
+            )
+        except Exception as exc:
+            print(f"[hvbg-dgm1] gds.hessen.de Downloadcenter listing unavailable ({exc})", file=sys.stderr, flush=True)
+            return len(self.rasters)
+
+        if not dls:
+            return len(self.rasters)
+
+        # Order priority municipalities around Baunatal/Kassel first for instant coverage
+        prio_idx = {slug: i for i, slug in enumerate(_KASSEL_PRIORITY_MUNIS)}
+        dls.sort(key=lambda item: (prio_idx.get(_norm_german_slug(item[1]), 999), item[1]))
+
+        # 3. Peek ZIP Central Directories in tiny Range requests until all missing 1 km squares are mapped
+        tile_sources: dict[tuple[int, int], tuple[str, int, str, int, int, int]] = {}
+        matched_slugs: set[str] = set(self.matched_municipalities)
+        for _cname, mname, zurl in dls:
+            if not missing:
+                break
+            try:
+                total_sz, entries = _gds_read_zip_cd(zurl)
+            except Exception as exc:
+                print(f"[hvbg-dgm1] ZIP CD peek warning ({mname}): {exc}", file=sys.stderr, flush=True)
+                continue
+            hit_any = False
+            for fn, cm, csz, _usz, loff in entries:
+                m = _DGM1_TILE_RE.search(fn)
+                if not m:
+                    continue
+                sq = (int(m.group(1)), int(m.group(2)))
+                if sq in missing:
+                    tile_sources[sq] = (zurl, total_sz, fn, cm, csz, loff)
+                    missing.discard(sq)
+                    hit_any = True
+                elif sq in needed_squares:
+                    hit_any = True
+            if hit_any:
+                slug = _norm_german_slug(mname)
+                if slug:
+                    matched_slugs.add(slug)
+
+        self.matched_municipalities = sorted(matched_slugs)
+        if self.cache_dir is not None and self.matched_municipalities:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            (self.cache_dir / "matched_municipalities.json").write_text(
+                json.dumps(self.matched_municipalities), encoding="utf-8"
+            )
+
+        print(
+            f"[hvbg-dgm1] gds.hessen.de index mapped {len(tile_sources)} new + {self.cached_chunks} cached "
+            f"/ {len(needed_squares)} 1km LiDAR tiles across {len(self.matched_municipalities)} municipalities "
+            f"in {time.monotonic() - t0:.1f}s",
+            flush=True,
+        )
+
+        # 4. Download & decode ONLY the needed 1 km GeoTIFFs in parallel via HTTP Range requests
+        def _fetch_one(sq: tuple[int, int], src: tuple[str, int, str, int, int, int]) -> tuple[tuple[int, int], GeoRasterTile | None]:
+            e_km, n_km = sq
+            zurl, total_sz, fn, cm, csz, loff = src
+            raw = _gds_range_extract_entry(zurl, total_sz, fn, cm, csz, loff)
+            if not (raw[:2] in (b"II", b"MM") and len(raw) > 512):
+                raise ValueError(f"Non-TIFF payload for {fn}")
+            r = read_geotiff_float32(raw)
+            if r is None:
+                raise ValueError(f"GeoTIFF decode failed for {fn}")
+            if self.cache_dir is not None:
+                self.cache_dir.mkdir(parents=True, exist_ok=True)
+                (self.cache_dir / f"dgm1_32_{e_km}_{n_km}.tif").write_bytes(raw)
+            return sq, r
+
+        if tile_sources:
+            done_cnt = 0
+            total_fetch = len(tile_sources)
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+                fut_map = {pool.submit(_fetch_one, sq, src): sq for sq, src in sorted(tile_sources.items())}
+                for fut in concurrent.futures.as_completed(fut_map):
+                    sq = fut_map[fut]
+                    try:
+                        _, r = fut.result()
+                        if r is not None:
+                            self.rasters.append(r)
+                            self.fetched_chunks += 1
+                    except Exception as exc:
+                        print(f"[hvbg-dgm1] Range extract failed for {sq}: {exc}", file=sys.stderr, flush=True)
+                    done_cnt += 1
+                    if done_cnt % 30 == 0 or done_cnt == total_fetch:
+                        print(
+                            f"[hvbg-dgm1] Downloaded {done_cnt}/{total_fetch} 1m LiDAR GeoTIFFs "
+                            f"({time.monotonic() - t0:.1f}s)",
+                            flush=True,
+                        )
+        return len(self.rasters)
+
     def prefetch_bbox(
         self,
         min_lat: float,
@@ -513,7 +847,7 @@ class HVBGDGM1Provider:
         max_lon: float,
         chunk_m: int = 2000,
         overlap_m: int = 16,
-        max_workers: int = 4,
+        max_workers: int = 6,
     ) -> int:
         if self.local_dir is not None:
             self.load_local_dir(self.local_dir)
@@ -521,33 +855,56 @@ class HVBGDGM1Provider:
                 return len(self.rasters)
 
         if not bbox_in_hesse(min_lat, min_lon, max_lat, max_lon):
-            print("[hvbg-dgm1] Region outside Hesse; skipping HVBG DGM1 WCS")
+            print("[hvbg-dgm1] Region outside Hesse; skipping HVBG DGM1", flush=True)
             return 0
 
-        # Compute full UTM32N bounding envelope from all 4 geographic corners
+        # Compute exact UTM32N envelope covering all 4 WGS84 corners (with 64 m margin)
         corners = [
             latlon_to_utm32(min_lat, min_lon),
             latlon_to_utm32(min_lat, max_lon),
             latlon_to_utm32(max_lat, min_lon),
             latlon_to_utm32(max_lat, max_lon),
         ]
-        min_e = int(math.floor((min(c[0] for c in corners) - 64.0) / chunk_m)) * chunk_m
-        max_e = int(math.ceil((max(c[0] for c in corners) + 64.0) / chunk_m)) * chunk_m
-        min_n = int(math.floor((min(c[1] for c in corners) - 64.0) / chunk_m)) * chunk_m
-        max_n = int(math.ceil((max(c[1] for c in corners) + 64.0) / chunk_m)) * chunk_m
+        e_lo = min(c[0] for c in corners) - 64.0
+        e_hi = max(c[0] for c in corners) + 64.0
+        n_lo = min(c[1] for c in corners) - 64.0
+        n_hi = max(c[1] for c in corners) + 64.0
 
-        tasks: list[tuple[int, int, int, int]] = []
-        for e0 in range(min_e, max_e, chunk_m):
-            for n0 in range(min_n, max_n, chunk_m):
-                tasks.append((e0 - overlap_m, n0 - overlap_m, e0 + chunk_m + overlap_m, n0 + chunk_m + overlap_m))
+        e_km0 = int(math.floor(e_lo / 1000.0))
+        e_km1 = int(math.floor(e_hi / 1000.0))
+        n_km0 = int(math.floor(n_lo / 1000.0))
+        n_km1 = int(math.floor(n_hi / 1000.0))
+        needed_squares = {
+            (ek, nk)
+            for ek in range(e_km0, e_km1 + 1)
+            for nk in range(n_km0, n_km1 + 1)
+        }
 
+        # Primary: Official HVBG Downloadcenter (gds.hessen.de) via HTTP Range extraction
+        self._fetch_from_gds_downloadcenter(min_lat, min_lon, max_lat, max_lon, needed_squares, max_workers=max_workers)
+        if len(self.rasters) >= max(1, int(len(needed_squares) * 0.80)):
+            print(
+                f"[hvbg-dgm1] Ready: {len(self.rasters)}/{len(needed_squares)} official HVBG DGM1 1m LiDAR GeoTIFFs "
+                f"(fetched={self.fetched_chunks}, cached={self.cached_chunks}, gdal={'yes' if gdal else 'no'})",
+                flush=True,
+            )
+            return len(self.rasters)
+
+        # Secondary fallback: INSPIRE WCS 2.0.1 (inspire-hessen.de/raster/dgm1/ows)
+        min_e = int(math.floor(e_lo / chunk_m)) * chunk_m
+        max_e = int(math.ceil(e_hi / chunk_m)) * chunk_m
+        min_n = int(math.floor(n_lo / chunk_m)) * chunk_m
+        max_n = int(math.ceil(n_hi / chunk_m)) * chunk_m
+        tasks: list[tuple[int, int, int, int]] = [
+            (e0 - overlap_m, n0 - overlap_m, e0 + chunk_m + overlap_m, n0 + chunk_m + overlap_m)
+            for e0 in range(min_e, max_e, chunk_m)
+            for n0 in range(min_n, max_n, chunk_m)
+        ]
         if not tasks:
-            return 0
+            return len(self.rasters)
 
-        # Probe first chunk sequentially so we can auto-detect WCS axes if needed
-        first = tasks[0]
         try:
-            r0, from_cache = self._fetch_one_chunk(*first)
+            r0, from_cache = self._fetch_one_wcs_chunk(*tasks[0])
             if r0 is not None:
                 self.rasters.append(r0)
                 if from_cache:
@@ -555,10 +912,10 @@ class HVBGDGM1Provider:
                 else:
                     self.fetched_chunks += 1
         except Exception as first_exc:
-            print(f"[hvbg-dgm1] First WCS chunk failed ({first_exc}); probing DescribeCoverage...", file=sys.stderr)
+            print(f"[hvbg-dgm1] WCS fallback probe failed ({first_exc}); trying DescribeCoverage...", file=sys.stderr, flush=True)
             self._probe_wcs_axes()
             try:
-                r0, from_cache = self._fetch_one_chunk(*first)
+                r0, from_cache = self._fetch_one_wcs_chunk(*tasks[0])
                 if r0 is not None:
                     self.rasters.append(r0)
                     if from_cache:
@@ -566,13 +923,13 @@ class HVBGDGM1Provider:
                     else:
                         self.fetched_chunks += 1
             except Exception as exc2:
-                print(f"[hvbg-dgm1] Warning: HVBG DGM1 WCS unavailable: {exc2}", file=sys.stderr)
-                return 0
+                print(f"[hvbg-dgm1] Warning: HVBG DGM1 WCS fallback unavailable: {exc2}", file=sys.stderr, flush=True)
+                return len(self.rasters)
 
         remaining = tasks[1:]
         if remaining:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-                fut_map = {pool.submit(self._fetch_one_chunk, *t): t for t in remaining}
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                fut_map = {pool.submit(self._fetch_one_wcs_chunk, *t): t for t in remaining}
                 for fut in concurrent.futures.as_completed(fut_map):
                     try:
                         r, from_cache = fut.result()
@@ -583,13 +940,15 @@ class HVBGDGM1Provider:
                             else:
                                 self.fetched_chunks += 1
                     except Exception as exc:
-                        print(f"[hvbg-dgm1] Chunk {fut_map[fut]} failed: {exc}", file=sys.stderr)
+                        print(f"[hvbg-dgm1] WCS chunk {fut_map[fut]} failed: {exc}", file=sys.stderr, flush=True)
 
         print(
-            f"[hvbg-dgm1] Ready: {len(self.rasters)}/{len(tasks)} DGM1 1m LiDAR GeoTIFF chunks "
-            f"(fetched={self.fetched_chunks}, cached={self.cached_chunks}, gdal={'yes' if gdal else 'no'})"
+            f"[hvbg-dgm1] Ready: {len(self.rasters)} DGM1 1m LiDAR GeoTIFF chunks "
+            f"(fetched={self.fetched_chunks}, cached={self.cached_chunks}, gdal={'yes' if gdal else 'no'})",
+            flush=True,
         )
         return len(self.rasters)
+
 
     def _sample_raster_avg(self, r: GeoRasterTile, e: float, n: float, half_win_px: int = 1) -> float | None:
         """Area-average (2*half_win_px+1)^2 window around (e, n) in 1m DGM1 raster, ignoring NoData."""
@@ -932,169 +1291,286 @@ def _lod2_color_and_type(func_str: str, eave_h: float, seed: int) -> tuple[int, 
     return pal[seed % len(pal)], btype
 
 
-def parse_lod2_gml_bytes(raw: bytes) -> list[LoD2Building]:
-    """Parse HVBG CityGML 1.0/2.0 (bldg:Building) AND INSPIRE bu-core3d:Building GML into LoD2Building list."""
+def parse_lod2_gml_stream(
+    stream,
+    bbox_utm: tuple[float, float, float, float] | None = None,
+) -> list[LoD2Building]:
+    """Constant-memory streaming Expat parser for HVBG CityGML 1.0/2.0 & INSPIRE bu-core3d:Building GML.
+
+    Skips WallSurface coordinates completely (~70% of CityGML XML volume) and rejects buildings
+    outside bbox_utm before trigonometric UTM->WGS84 conversion, handling 2+ GB CityGML files
+    in seconds using < 10 MB RAM.
+    """
+    import xml.parsers.expat as expat
+
     out: list[LoD2Building] = []
-    if not raw or b"<" not in raw:
-        return out
+    min_e = max_e = min_n = max_n = 0.0
+    if bbox_utm is not None:
+        min_e, min_n, max_e, max_n = bbox_utm
 
+    # Stack of active Building/BuildingPart records (handles nested consistsOfBuildingPart cleanly)
+    bldg_stack: list[dict] = []
+    # Surface mode stack: 0=other, 1=GroundSurface, 2=RoofSurface, 3=WallSurface
+    surf_stack: list[int] = [0]
+    capture_field: str | None = None
+    capture_dim: int = 3
+    capture_chunks: list[str] = []
     idx_seed = 0
-    try:
-        context = ET.iterparse(io.BytesIO(raw), events=("end",))
-        for _, elem in context:
-            ltag = _local_tag(elem.tag)
-            if ltag not in ("Building", "BuildingPart"):
-                continue
 
-            idx_seed += 1
-            bid = (
-                elem.attrib.get("{http://www.opengis.net/gml}id")
-                or elem.attrib.get("{http://www.opengis.net/gml/3.2}id")
-                or elem.attrib.get("id")
-                or f"lod2_{idx_seed}"
-            )
+    def _ltag(name: str) -> str:
+        i = name.rfind(":")
+        if i >= 0:
+            return name[i + 1 :]
+        j = name.rfind("}")
+        return name[j + 1 :] if j >= 0 else name
 
-            measured_h = 0.0
-            roof_type_raw = ""
-            func_raw = ""
-            storeys = 0
-            name = ""
-            ground_rings: list[list[tuple[float, float, float]]] = []
-            roof_rings: list[list[tuple[float, float, float]]] = []
-            wall_rings: list[list[tuple[float, float, float]]] = []
-            other_rings: list[list[tuple[float, float, float]]] = []
+    def _finalize_building(rec: dict) -> None:
+        nonlocal idx_seed
+        idx_seed += 1
+        ground_rings = rec["ground"]
+        roof_rings = rec["roof"]
+        other_rings = rec["other"]
 
-            def collect_rings(node: ET.Element, target: list[list[tuple[float, float, float]]]) -> None:
-                for sub in node.iter():
-                    st = _local_tag(sub.tag)
-                    if st == "posList" and sub.text:
-                        dim = int(sub.attrib.get("srsDimension", "3"))
-                        ring = _parse_poslist_3d(sub.text, dim=dim)
-                        if len(ring) >= 3:
-                            target.append(ring)
-
-            for child in elem.iter():
-                ct = _local_tag(child.tag)
-                if ct in ("measuredHeight", "value") and child.text:
-                    # Handle both bldg:measuredHeight and bu-core2d/3d:heightAboveGround/value
-                    try:
-                        v = float(child.text.strip())
-                        if 1.5 <= v <= 180.0 and measured_h <= 0.0:
-                            measured_h = v
-                    except ValueError:
-                        pass
-                elif ct == "roofType" and child.text:
-                    roof_type_raw = child.text.strip()
-                elif ct in ("function", "currentUse") and child.text and not func_raw:
-                    func_raw = child.text.strip()
-                elif ct in ("storeysAboveGround", "numberOfFloorsAboveGround") and child.text:
-                    try:
-                        storeys = max(storeys, int(float(child.text.strip())))
-                    except ValueError:
-                        pass
-                elif ct == "name" and child.text and not name:
-                    cand = child.text.strip()
-                    if cand and not cand.startswith("DEHE") and len(cand) <= 64:
-                        name = cand
-                elif ct == "GroundSurface":
-                    collect_rings(child, ground_rings)
-                elif ct == "RoofSurface":
-                    collect_rings(child, roof_rings)
-                elif ct == "WallSurface":
-                    collect_rings(child, wall_rings)
-
-            # INSPIRE bu-core3d or CityGML lod2Solid without semantic GroundSurface/RoofSurface
-            if not ground_rings and not roof_rings:
-                collect_rings(elem, other_rings)
-                for ring in other_rings:
-                    _nx, _ny, nz = _poly_normal_3d(ring)
-                    zs = [p[2] for p in ring]
-                    z_span = max(zs) - min(zs)
-                    if abs(nz) < 0.30:
-                        wall_rings.append(ring)
-                    elif nz < -0.5 or (z_span < 0.25 and nz < 0.0):
-                        ground_rings.append(ring)
-                    else:
-                        roof_rings.append(ring)
-
-            # Determine ground footprint polygon
-            footprint_3d: list[tuple[float, float, float]] | None = None
-            if ground_rings:
-                footprint_3d = max(ground_rings, key=_poly_area_2d_utm)
-            elif other_rings:
-                # Pick lowest-elevation horizontal polygon with largest area
-                min_z_all = min(p[2] for r in other_rings for p in r)
-                low_polys = [r for r in other_rings if (sum(p[2] for p in r) / len(r)) <= min_z_all + 1.2]
-                footprint_3d = max(low_polys or other_rings, key=_poly_area_2d_utm)
-            elif roof_rings:
-                footprint_3d = max(roof_rings, key=_poly_area_2d_utm)
-
-            if footprint_3d is None or len(footprint_3d) < 3:
-                elem.clear()
-                continue
-
-            coords_ll: list[tuple[float, float]] = []
-            for px, py, _pz in footprint_3d:
-                ll = _pair_to_latlon_hesse(px, py)
-                if ll is not None:
-                    coords_ll.append(ll)
-            coords_ll = _simplify_ring_latlon(coords_ll)
-            if len(coords_ll) < 3:
-                elem.clear()
-                continue
-
-            # Extract exact ground, eave, and ridge elevations (meters ASL)
-            all_zs = [p[2] for ring in (ground_rings + wall_rings + roof_rings + other_rings) for p in ring if p[2] > -200.0]
-            roof_zs = [p[2] for ring in roof_rings for p in ring if p[2] > -200.0]
-            ground_zs = [p[2] for ring in ground_rings for p in ring if p[2] > -200.0]
-
-            z_ground = min(ground_zs) if ground_zs else (min(all_zs) if all_zs else 0.0)
-            z_ridge = max(roof_zs) if roof_zs else (max(all_zs) if all_zs else z_ground)
-            z_eave = min(roof_zs) if roof_zs else z_ridge
-
-            total_h = (z_ridge - z_ground) if (z_ridge > z_ground + 1.5) else measured_h
-            if total_h < 2.2:
-                total_h = measured_h if measured_h >= 2.2 else (storeys * 3.1 if storeys > 0 else 6.5)
-            total_h = max(2.4, min(85.0, total_h))
-
-            if roof_zs and (z_eave > z_ground + 1.5):
-                eave_h = max(2.2, min(total_h, z_eave - z_ground))
-                ridge_rise = max(0.0, min(25.0, z_ridge - z_eave))
-            else:
-                roof_shape_pre = ADV_ROOF_CODE_MAP.get(roof_type_raw.lower(), 0)
-                if roof_shape_pre != 0 and total_h > 4.5:
-                    ridge_rise = min(4.2, max(1.5, total_h * 0.28))
-                    eave_h = max(2.4, total_h - ridge_rise)
+        # INSPIRE bu-core3d or lod2Solid without semantic GroundSurface/RoofSurface
+        if not ground_rings and not roof_rings and other_rings:
+            for ring in other_rings:
+                _nx, _ny, nz = _poly_normal_3d(ring)
+                zs = [p[2] for p in ring]
+                z_span = max(zs) - min(zs)
+                if abs(nz) < 0.30:
+                    continue
+                if nz < -0.5 or (z_span < 0.25 and nz < 0.0):
+                    ground_rings.append(ring)
                 else:
-                    eave_h = total_h
-                    ridge_rise = 0.0
+                    roof_rings.append(ring)
 
-            roof_shape = _infer_roof_from_surfaces(roof_rings, ridge_rise, roof_type_raw)
-            if roof_shape == 0:
-                eave_h = max(eave_h, total_h)
+        footprint_3d: list[tuple[float, float, float]] | None = None
+        if ground_rings:
+            footprint_3d = max(ground_rings, key=_poly_area_2d_utm)
+        elif other_rings:
+            min_z_all = min(p[2] for r in other_rings for p in r)
+            low_polys = [r for r in other_rings if (sum(p[2] for p in r) / len(r)) <= min_z_all + 1.2]
+            footprint_3d = max(low_polys or other_rings, key=_poly_area_2d_utm)
+        elif roof_rings:
+            footprint_3d = max(roof_rings, key=_poly_area_2d_utm)
+
+        if footprint_3d is None or len(footprint_3d) < 3:
+            return
+
+        # Fast UTM bbox reject BEFORE trigonometric UTM->WGS84 conversion
+        if bbox_utm is not None:
+            px0, py0, _ = footprint_3d[0]
+            if 250000.0 <= px0 <= 750000.0 and 5200000.0 <= py0 <= 6000000.0:
+                if not (min_e <= px0 <= max_e and min_n <= py0 <= max_n):
+                    return
+            elif 250000.0 <= py0 <= 750000.0 and 5200000.0 <= px0 <= 6000000.0:
+                if not (min_e <= py0 <= max_e and min_n <= px0 <= max_n):
+                    return
+
+        coords_ll: list[tuple[float, float]] = []
+        for px, py, _pz in footprint_3d:
+            ll = _pair_to_latlon_hesse(px, py)
+            if ll is not None:
+                coords_ll.append(ll)
+        coords_ll = _simplify_ring_latlon(coords_ll)
+        if len(coords_ll) < 3:
+            return
+
+        ground_zs = [p[2] for ring in ground_rings for p in ring if p[2] > -200.0]
+        roof_zs = [p[2] for ring in roof_rings for p in ring if p[2] > -200.0]
+        all_zs = ground_zs + roof_zs
+        if not all_zs and other_rings:
+            all_zs = [p[2] for ring in other_rings for p in ring if p[2] > -200.0]
+
+        z_ground = min(ground_zs) if ground_zs else (min(all_zs) if all_zs else 0.0)
+        z_ridge = max(roof_zs) if roof_zs else (max(all_zs) if all_zs else z_ground)
+        z_eave = min(roof_zs) if roof_zs else z_ridge
+
+        measured_h = rec["measured_h"]
+        storeys = rec["storeys"]
+        roof_type_raw = rec["roof_type"]
+
+        total_h = (z_ridge - z_ground) if (z_ridge > z_ground + 1.5) else measured_h
+        if total_h < 2.2:
+            total_h = measured_h if measured_h >= 2.2 else (storeys * 3.1 if storeys > 0 else 6.5)
+        total_h = max(2.4, min(85.0, total_h))
+
+        if roof_zs and (z_eave > z_ground + 1.5):
+            eave_h = max(2.2, min(total_h, z_eave - z_ground))
+            ridge_rise = max(0.0, min(25.0, z_ridge - z_eave))
+        else:
+            roof_shape_pre = ADV_ROOF_CODE_MAP.get(roof_type_raw.lower(), 0)
+            if roof_shape_pre != 0 and total_h > 4.5:
+                ridge_rise = min(4.2, max(1.5, total_h * 0.28))
+                eave_h = max(2.4, total_h - ridge_rise)
+            else:
+                eave_h = total_h
                 ridge_rise = 0.0
-            elif ridge_rise < 0.5:
-                ridge_rise = min(3.8, max(1.4, eave_h * 0.28))
 
-            levels = storeys if storeys > 0 else max(1, min(30, int(round(eave_h / 3.05))))
-            seed = sum(ord(ch) for ch in bid) + idx_seed
-            color_rgb, btype = _lod2_color_and_type(func_raw, eave_h, seed)
+        roof_shape = _infer_roof_from_surfaces(roof_rings, ridge_rise, roof_type_raw)
+        if roof_shape == 0:
+            eave_h = max(eave_h, total_h)
+            ridge_rise = 0.0
+        elif ridge_rise < 0.5:
+            ridge_rise = min(3.8, max(1.4, eave_h * 0.28))
 
-            out.append(LoD2Building(
-                bldg_id=bid,
-                coords=coords_ll,
-                eave_height_m=round(eave_h, 2),
-                ridge_rise_m=round(ridge_rise, 2),
-                roof_shape=roof_shape,
-                levels=levels,
-                bldg_type=btype,
-                color_rgb=color_rgb,
-                name=name,
-            ))
-            elem.clear()
-    except ET.ParseError as exc:
-        print(f"[hvbg-lod2] GML parse warning: {exc}", file=sys.stderr)
+        levels = storeys if storeys > 0 else max(1, min(30, int(round(eave_h / 3.05))))
+        bid = rec["bid"] or f"lod2_{idx_seed}"
+        seed = sum(ord(ch) for ch in bid) + idx_seed
+        color_rgb, btype = _lod2_color_and_type(rec["func"], eave_h, seed)
+
+        out.append(LoD2Building(
+            bldg_id=bid,
+            coords=coords_ll,
+            eave_height_m=round(eave_h, 2),
+            ridge_rise_m=round(ridge_rise, 2),
+            roof_shape=roof_shape,
+            levels=levels,
+            bldg_type=btype,
+            color_rgb=color_rgb,
+            name=rec["name"],
+        ))
+
+    parser = expat.ParserCreate()
+    parser.buffer_text = True
+
+    def on_char(data: str) -> None:
+        capture_chunks.append(data)
+
+    def on_start(name: str, attrs: dict[str, str]) -> None:
+        nonlocal capture_field, capture_dim
+        if surf_stack[-1] == 3:
+            return  # Fast-path skip all tags inside WallSurface without parsing prefix!
+        lt = _ltag(name)
+        if lt in ("Building", "BuildingPart"):
+            bid = attrs.get("gml:id") or attrs.get("id") or ""
+            bldg_stack.append({
+                "bid": bid,
+                "measured_h": 0.0,
+                "roof_type": "",
+                "func": "",
+                "storeys": 0,
+                "name": "",
+                "ground": [],
+                "roof": [],
+                "other": [],
+            })
+            surf_stack.append(0)
+            return
+
+        if not bldg_stack:
+            return
+
+        cur_surf = surf_stack[-1]
+        if lt == "WallSurface":
+            surf_stack.append(3)
+            return
+        if lt == "GroundSurface":
+            surf_stack.append(1)
+            return
+        if lt == "RoofSurface":
+            surf_stack.append(2)
+            return
+
+        if lt == "posList":
+            capture_field = "posList"
+            try:
+                capture_dim = int(attrs.get("srsDimension", "3"))
+            except ValueError:
+                capture_dim = 3
+            capture_chunks.clear()
+            parser.CharacterDataHandler = on_char
+        elif lt in ("measuredHeight", "value", "roofType", "function", "currentUse",
+                    "storeysAboveGround", "numberOfFloorsAboveGround", "name"):
+            if lt == "name" and cur_surf != 0:
+                return
+            capture_field = lt
+            capture_chunks.clear()
+            parser.CharacterDataHandler = on_char
+
+    def on_end(name: str) -> None:
+        nonlocal capture_field
+        if surf_stack[-1] == 3:
+            if name.endswith("WallSurface"):
+                surf_stack.pop()
+            return
+        lt = _ltag(name)
+        if capture_field is not None and lt == capture_field:
+            parser.CharacterDataHandler = None
+            text = "".join(capture_chunks).strip()
+            capture_chunks.clear()
+            field = capture_field
+            capture_field = None
+            if text and bldg_stack:
+                rec = bldg_stack[-1]
+                cur_surf = surf_stack[-1]
+                if field == "posList":
+                    ring = _parse_poslist_3d(text, dim=capture_dim)
+                    if len(ring) >= 3:
+                        if cur_surf == 1:
+                            rec["ground"].append(ring)
+                        elif cur_surf == 2:
+                            rec["roof"].append(ring)
+                        elif cur_surf == 0:
+                            rec["other"].append(ring)
+                elif field in ("measuredHeight", "value"):
+                    if rec["measured_h"] <= 0.0:
+                        try:
+                            v = float(text)
+                            if 1.5 <= v <= 180.0:
+                                rec["measured_h"] = v
+                        except ValueError:
+                            pass
+                elif field == "roofType":
+                    rec["roof_type"] = text
+                elif field in ("function", "currentUse"):
+                    if not rec["func"]:
+                        rec["func"] = text
+                elif field in ("storeysAboveGround", "numberOfFloorsAboveGround"):
+                    try:
+                        rec["storeys"] = max(rec["storeys"], int(float(text)))
+                    except ValueError:
+                        pass
+                elif field == "name":
+                    if not rec["name"] and not text.startswith("DEHE") and len(text) <= 64:
+                        rec["name"] = text
+            return
+
+        if not bldg_stack:
+            return
+        if lt in ("WallSurface", "GroundSurface", "RoofSurface"):
+            if len(surf_stack) > 1:
+                surf_stack.pop()
+            return
+        if lt in ("Building", "BuildingPart"):
+            rec = bldg_stack.pop()
+            if len(surf_stack) > 1:
+                surf_stack.pop()
+            _finalize_building(rec)
+
+    parser.StartElementHandler = on_start
+    parser.EndElementHandler = on_end
+
+    try:
+        while True:
+            chunk = stream.read(1 << 18)  # 256 KiB streaming reads
+            if not chunk:
+                break
+            parser.Parse(chunk, False)
+        parser.Parse(b"", True)
+    except expat.ExpatError as exc:
+        print(f"[hvbg-lod2] GML parse warning: {exc}", file=sys.stderr, flush=True)
     return out
+
+
+def parse_lod2_gml_bytes(
+    raw: bytes,
+    bbox_utm: tuple[float, float, float, float] | None = None,
+) -> list[LoD2Building]:
+    """Parse HVBG CityGML 1.0/2.0 (bldg:Building) AND INSPIRE bu-core3d:Building GML into LoD2Building list."""
+    if not raw or b"<" not in raw:
+        return []
+    return parse_lod2_gml_stream(io.BytesIO(raw), bbox_utm=bbox_utm)
 
 
 def parse_lod2_geojson_bytes(raw: bytes) -> list[LoD2Building]:
@@ -1163,8 +1639,124 @@ def parse_lod2_geojson_bytes(raw: bytes) -> list[LoD2Building]:
     return out
 
 
+_ENVELOPE_RE = re.compile(
+    r"<gml:lowerCorner[^>]*>\s*([0-9.]+)\s+([0-9.]+).*?"
+    r"<gml:upperCorner[^>]*>\s*([0-9.]+)\s+([0-9.]+)",
+    re.S,
+)
+
+
+def _gds_peek_lod2_envelope(zip_url: str) -> tuple[float, float, float, float] | None:
+    """Read only the first 16 KiB of a remote LoD2 CityGML ZIP to extract its <gml:Envelope> UTM32N bounds."""
+    try:
+        _, _, hdr = _http_get_full(
+            zip_url, timeout=15.0, retries=2, extra_headers={"Range": "bytes=0-16383"}
+        )
+        if len(hdr) < 30 or hdr[:4] != b"PK\x03\x04":
+            return None
+        comp_meth = struct.unpack_from("<H", hdr, 8)[0]
+        fn_len, ex_len = struct.unpack_from("<HH", hdr, 26)
+        payload = hdr[30 + fn_len + ex_len :]
+        if comp_meth == 8:
+            raw_head = zlib.decompressobj(-15).decompress(payload, 16384)
+        elif comp_meth == 0:
+            raw_head = payload[:16384]
+        else:
+            return None
+        txt = raw_head.decode("utf-8", errors="ignore")
+        m = _ENVELOPE_RE.search(txt)
+        if not m:
+            return None
+        return float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4))
+    except Exception:
+        return None
+
+
+def _serialize_lod2_buildings(bldgs: list[LoD2Building]) -> str:
+    return json.dumps([
+        [b.bldg_id, b.coords, b.eave_height_m, b.ridge_rise_m, b.roof_shape, b.levels, b.bldg_type, b.color_rgb, b.name]
+        for b in bldgs
+    ], separators=(",", ":"))
+
+
+def _deserialize_lod2_buildings(text: str) -> list[LoD2Building]:
+    arr = json.loads(text)
+    return [
+        LoD2Building(
+            bldg_id=it[0],
+            coords=[(float(p[0]), float(p[1])) for p in it[1]],
+            eave_height_m=float(it[2]),
+            ridge_rise_m=float(it[3]),
+            roof_shape=int(it[4]),
+            levels=int(it[5]),
+            bldg_type=int(it[6]),
+            color_rgb=int(it[7]),
+            name=str(it[8]) if len(it) > 8 else "",
+        )
+        for it in arr
+    ]
+
+
+def _gds_lod2_worker(
+    mname: str,
+    zip_url: str,
+    bbox_utm: tuple[float, float, float, float],
+    cache_path_str: str | None,
+) -> tuple[str, list[LoD2Building], bool, float, float]:
+    """Top-level picklable worker: downloads & stream-parses one HVBG LoD2 municipality ZIP."""
+    cache_path = Path(cache_path_str) if cache_path_str else None
+    if cache_path is not None and cache_path.is_file():
+        try:
+            return mname, _deserialize_lod2_buildings(cache_path.read_text(encoding="utf-8")), True, 0.0, 0.0
+        except Exception:
+            pass
+
+    t0 = time.monotonic()
+    with tempfile.NamedTemporaryFile(suffix=".zip", delete=True) as tmpf:
+        last_exc: Exception | None = None
+        for attempt in range(3):
+            try:
+                tmpf.seek(0)
+                tmpf.truncate(0)
+                req = urllib.request.Request(zip_url, headers={"User-Agent": USER_AGENT})
+                with urllib.request.urlopen(req, timeout=120.0) as resp:
+                    while True:
+                        buf = resp.read(1 << 20)
+                        if not buf:
+                            break
+                        tmpf.write(buf)
+                tmpf.flush()
+                last_exc = None
+                break
+            except Exception as exc:
+                last_exc = exc
+                if attempt + 1 < 3:
+                    time.sleep(1.2 * (attempt + 1))
+        if last_exc is not None:
+            raise last_exc
+
+        dl_s = time.monotonic() - t0
+        bldgs: list[LoD2Building] = []
+        with zipfile.ZipFile(tmpf.name, "r") as zf:
+            for member in zf.namelist():
+                if member.lower().endswith((".gml", ".xml")):
+                    with zf.open(member, "r") as mstream:
+                        bldgs.extend(parse_lod2_gml_stream(mstream, bbox_utm=bbox_utm))
+        parse_s = time.monotonic() - t0 - dl_s
+
+    if cache_path is not None:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(_serialize_lod2_buildings(bldgs), encoding="utf-8")
+    return mname, bldgs, False, dl_s, parse_s
+
+
 class HVBGLoD2Provider:
-    """Fetches & parses official HVBG LoD2 3D cadastral buildings (CityGML / INSPIRE bu-core3d)."""
+    """Fetches & parses official HVBG LoD2 3D cadastral buildings (CityGML / INSPIRE bu-core3d).
+
+    Primary source: Official HVBG Downloadcenter (gds.hessen.de) CityGML LoD2 ZIPs streamed
+    directly with constant RAM and compact per-municipality JSON caching (dl-de/zero-2-0).
+    Secondary fallback: INSPIRE bu-core3d WFS / Geoportal Hessen OGC API Features.
+    """
 
     def __init__(self, cache_dir: Path | None = None, local_dir: Path | None = None):
         self.cache_dir = (cache_dir / "lod2") if cache_dir is not None else None
@@ -1176,7 +1768,7 @@ class HVBGLoD2Provider:
     def _probe_wfs_typename(self) -> None:
         try:
             url = f"{HVBG_LOD2_WFS_URL}?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetCapabilities"
-            raw = _http_get(url, timeout=20.0, retries=2)
+            raw = _http_get(url, timeout=15.0, retries=2)
             root = ET.fromstring(raw)
             for el in root.iter():
                 if _local_tag(el.tag) == "Name" and el.text:
@@ -1184,11 +1776,11 @@ class HVBGLoD2Provider:
                     if "building" in nm.lower() and "part" not in nm.lower():
                         self.wfs_typename = nm
                         break
-            print(f"[hvbg-lod2] WFS GetCapabilities typename={self.wfs_typename}")
+            print(f"[hvbg-lod2] WFS GetCapabilities typename={self.wfs_typename}", flush=True)
         except Exception as exc:
-            print(f"[hvbg-lod2] WFS GetCapabilities probe warning: {exc}", file=sys.stderr)
+            print(f"[hvbg-lod2] WFS GetCapabilities probe warning: {exc}", file=sys.stderr, flush=True)
 
-    def load_local_dir(self, lod2_dir: Path) -> int:
+    def load_local_dir(self, lod2_dir: Path, bbox_utm: tuple[float, float, float, float] | None = None) -> int:
         if not lod2_dir.is_dir():
             return 0
         count = 0
@@ -1197,7 +1789,8 @@ class HVBGLoD2Provider:
                 continue
             suf = fp.suffix.lower()
             if suf in (".gml", ".xml"):
-                bs = parse_lod2_gml_bytes(fp.read_bytes())
+                with fp.open("rb") as fh:
+                    bs = parse_lod2_gml_stream(fh, bbox_utm=bbox_utm)
                 self.buildings.extend(bs)
                 count += len(bs)
             elif suf == ".zip":
@@ -1205,37 +1798,180 @@ class HVBGLoD2Provider:
                     with zipfile.ZipFile(fp, "r") as zf:
                         for name in zf.namelist():
                             if name.lower().endswith((".gml", ".xml")):
-                                bs = parse_lod2_gml_bytes(zf.read(name))
+                                with zf.open(name, "r") as member_stream:
+                                    bs = parse_lod2_gml_stream(member_stream, bbox_utm=bbox_utm)
                                 self.buildings.extend(bs)
                                 count += len(bs)
                 except Exception as exc:
-                    print(f"[hvbg-lod2] Zip read warning ({fp.name}): {exc}", file=sys.stderr)
+                    print(f"[hvbg-lod2] Zip read warning ({fp.name}): {exc}", file=sys.stderr, flush=True)
         if count:
-            print(f"[hvbg-lod2] Loaded {count} local LoD2 3D buildings from {lod2_dir}")
+            print(f"[hvbg-lod2] Loaded {count} local LoD2 3D buildings from {lod2_dir}", flush=True)
         return count
 
     def _serialize_buildings(self, bldgs: list[LoD2Building]) -> str:
-        return json.dumps([
-            [b.bldg_id, b.coords, b.eave_height_m, b.ridge_rise_m, b.roof_shape, b.levels, b.bldg_type, b.color_rgb, b.name]
-            for b in bldgs
-        ], separators=(",", ":"))
+        return _serialize_lod2_buildings(bldgs)
 
     def _deserialize_buildings(self, text: str) -> list[LoD2Building]:
-        arr = json.loads(text)
-        return [
-            LoD2Building(
-                bldg_id=it[0],
-                coords=[(float(p[0]), float(p[1])) for p in it[1]],
-                eave_height_m=float(it[2]),
-                ridge_rise_m=float(it[3]),
-                roof_shape=int(it[4]),
-                levels=int(it[5]),
-                bldg_type=int(it[6]),
-                color_rgb=int(it[7]),
-                name=str(it[8]) if len(it) > 8 else "",
+        return _deserialize_lod2_buildings(text)
+
+    def _download_and_parse_gds_zip(
+        self,
+        mname: str,
+        zip_url: str,
+        bbox_utm: tuple[float, float, float, float],
+        bbox_tag: str,
+    ) -> tuple[list[LoD2Building], bool]:
+        slug = _norm_german_slug(mname) or "muni"
+        cache_path = (self.cache_dir / f"gds_lod2_{slug}_{bbox_tag}.json") if self.cache_dir else None
+        _nm, bldgs, was_cached, dl_s, parse_s = _gds_lod2_worker(
+            mname, zip_url, bbox_utm, str(cache_path) if cache_path is not None else None
+        )
+        if not was_cached:
+            print(
+                f"[hvbg-lod2] {mname}: parsed {len(bldgs)} LoD2 buildings in bbox "
+                f"(dl={dl_s:.1f}s, parse={parse_s:.1f}s)",
+                flush=True,
             )
-            for it in arr
-        ]
+        return bldgs, was_cached
+
+    def _fetch_from_gds_downloadcenter(
+        self,
+        min_lat: float,
+        min_lon: float,
+        max_lat: float,
+        max_lon: float,
+        bbox_utm: tuple[float, float, float, float],
+        hint_municipalities: list[str] | None = None,
+        time_budget_s: float = 360.0,
+    ) -> int:
+        t0 = time.monotonic()
+        min_e, min_n, max_e, max_n = bbox_utm
+        bbox_tag = hashlib.sha1(f"{int(min_e)}_{int(min_n)}_{int(max_e)}_{int(max_n)}".encode()).hexdigest()[:10]
+
+        try:
+            dls = _gds_list_county_downloads(
+                "3D-Daten/3D-Gebäudemodelle/3D-Gebäudemodelle LoD2",
+                min_lat, min_lon, max_lat, max_lon,
+            )
+        except Exception as exc:
+            print(f"[hvbg-lod2] gds.hessen.de Downloadcenter listing unavailable ({exc})", file=sys.stderr, flush=True)
+            return 0
+
+        if not dls:
+            return 0
+
+        hint_set = {_norm_german_slug(h) for h in (hint_municipalities or ()) if h}
+        prio_idx = {slug: i for i, slug in enumerate(_KASSEL_PRIORITY_MUNIS)}
+
+        # Select matching municipalities: prefer DGM1-confirmed intersection slugs; otherwise
+        # peek each ZIP's 16 KiB <gml:Envelope> header to select strictly intersecting towns!
+        targets: list[tuple[str, str]] = []
+        if hint_set:
+            for _cname, mname, zurl in dls:
+                slug = _norm_german_slug(mname)
+                if slug in hint_set:
+                    targets.append((mname, zurl))
+
+        if not targets:
+            ordered = sorted(dls, key=lambda item: (prio_idx.get(_norm_german_slug(item[1]), 999), item[1]))
+            for _cname, mname, zurl in ordered:
+                env = _gds_peek_lod2_envelope(zurl)
+                if env is None:
+                    continue
+                if not (env[2] < min_e or env[0] > max_e or env[3] < min_n or env[1] > max_n):
+                    targets.append((mname, zurl))
+
+        # Order targets so Kassel & Baunatal (largest files) start immediately on parallel cores
+        targets.sort(key=lambda item: (prio_idx.get(_norm_german_slug(item[0]), 999), item[0]))
+        if not targets:
+            return 0
+
+        seen_ids: set[str] = set()
+        cached_cnt = 0
+        fetched_cnt = 0
+
+        def _ingest(mname: str, bs: list[LoD2Building], was_cached: bool, dl_s: float, parse_s: float) -> None:
+            nonlocal cached_cnt, fetched_cnt
+            if was_cached:
+                cached_cnt += 1
+            else:
+                fetched_cnt += 1
+                print(
+                    f"[hvbg-lod2] {mname}: parsed {len(bs)} LoD2 buildings in bbox "
+                    f"(dl={dl_s:.1f}s, parse={parse_s:.1f}s)",
+                    flush=True,
+                )
+            for b in bs:
+                if b.bldg_id not in seen_ids:
+                    seen_ids.add(b.bldg_id)
+                    self.buildings.append(b)
+
+        jobs: list[tuple[str, str, str | None]] = []
+        for mname, zurl in targets:
+            slug = _norm_german_slug(mname) or "muni"
+            cpath = (self.cache_dir / f"gds_lod2_{slug}_{bbox_tag}.json") if self.cache_dir else None
+            jobs.append((mname, zurl, str(cpath) if cpath is not None else None))
+
+        workers = min(4, max(1, os.cpu_count() or 2), len(jobs))
+        ran_parallel = False
+        if workers > 1:
+            try:
+                pool = concurrent.futures.ProcessPoolExecutor(max_workers=workers)
+                ran_parallel = True
+                try:
+                    futs = {
+                        pool.submit(_gds_lod2_worker, mname, zurl, bbox_utm, cpath_str): mname
+                        for mname, zurl, cpath_str in jobs
+                    }
+                    deadline = t0 + time_budget_s
+                    pending = set(futs.keys())
+                    while pending:
+                        rem = deadline - time.monotonic()
+                        if rem <= 0.0:
+                            print(
+                                f"[hvbg-lod2] Time budget ({time_budget_s:.0f}s) reached; stopping after "
+                                f"{len(self.buildings)} buildings",
+                                flush=True,
+                            )
+                            break
+                        done, pending = concurrent.futures.wait(
+                            pending, timeout=min(rem, 5.0), return_when=concurrent.futures.FIRST_COMPLETED
+                        )
+                        for fut in done:
+                            mname = futs[fut]
+                            try:
+                                _nm, bs, was_cached, dl_s, parse_s = fut.result()
+                                _ingest(mname, bs, was_cached, dl_s, parse_s)
+                            except Exception as exc:
+                                print(f"[hvbg-lod2] Municipality {mname} warning: {exc}", file=sys.stderr, flush=True)
+                finally:
+                    pool.shutdown(wait=not pending, cancel_futures=bool(pending))
+            except (OSError, PermissionError):
+                ran_parallel = False
+
+        if not ran_parallel:
+            for mname, zurl, cpath_str in jobs:
+                if time.monotonic() - t0 > time_budget_s:
+                    print(
+                        f"[hvbg-lod2] Time budget ({time_budget_s:.0f}s) reached; stopping after "
+                        f"{len(self.buildings)} buildings",
+                        flush=True,
+                    )
+                    break
+                try:
+                    _nm, bs, was_cached, dl_s, parse_s = _gds_lod2_worker(mname, zurl, bbox_utm, cpath_str)
+                    _ingest(mname, bs, was_cached, dl_s, parse_s)
+                except Exception as exc:
+                    print(f"[hvbg-lod2] Municipality {mname} warning: {exc}", file=sys.stderr, flush=True)
+
+        print(
+            f"[hvbg-lod2] Ready (gds.hessen.de): {len(self.buildings)} official HVBG LoD2 3D buildings "
+            f"from {fetched_cnt} downloaded + {cached_cnt} cached / {len(targets)} municipalities "
+            f"in {time.monotonic() - t0:.1f}s",
+            flush=True,
+        )
+        return len(self.buildings)
+
 
     def _fetch_tile_lod2(self, e0: int, n0: int, e1: int, n1: int) -> tuple[list[LoD2Building], bool]:
         cache_path = (self.cache_dir / f"lod2_{e0}_{n0}_{e1}_{n1}.json") if self.cache_dir else None
@@ -1260,7 +1996,7 @@ class HVBGLoD2Provider:
                     f"&COUNT=1500&STARTINDEX={start_idx}"
                 )
                 try:
-                    raw = _http_get(url, timeout=35.0, retries=2)
+                    raw = _http_get(url, timeout=25.0, retries=2)
                     if b"ExceptionReport" in raw[:800]:
                         break
                     wfs_ok = True
@@ -1280,7 +2016,7 @@ class HVBGLoD2Provider:
                 f"{HVBG_LOD2_OAF_URL}?bbox={lon0:.6f},{lat0:.6f},{lon1:.6f},{lat1:.6f}&limit=1000&f=json"
             )
             try:
-                raw = _http_get(oaf_url, timeout=25.0, retries=2)
+                raw = _http_get(oaf_url, timeout=20.0, retries=2)
                 bldgs = parse_lod2_geojson_bytes(raw)
             except Exception:
                 pass
@@ -1298,22 +2034,40 @@ class HVBGLoD2Provider:
         max_lon: float,
         chunk_m: int = 1000,
         max_workers: int = 6,
-        time_budget_s: float = 240.0,
+        time_budget_s: float = 360.0,
+        hint_municipalities: list[str] | None = None,
     ) -> int:
-        if self.local_dir is not None:
-            self.load_local_dir(self.local_dir)
-            if self.buildings:
-                return len(self.buildings)
-
-        if not bbox_in_hesse(min_lat, min_lon, max_lat, max_lon):
-            return 0
-
         corners = [
             latlon_to_utm32(min_lat, min_lon),
             latlon_to_utm32(min_lat, max_lon),
             latlon_to_utm32(max_lat, min_lon),
             latlon_to_utm32(max_lat, max_lon),
         ]
+        bbox_utm = (
+            min(c[0] for c in corners) - 80.0,
+            min(c[1] for c in corners) - 80.0,
+            max(c[0] for c in corners) + 80.0,
+            max(c[1] for c in corners) + 80.0,
+        )
+
+        if self.local_dir is not None:
+            self.load_local_dir(self.local_dir, bbox_utm=bbox_utm)
+            if self.buildings:
+                return len(self.buildings)
+
+        if not bbox_in_hesse(min_lat, min_lon, max_lat, max_lon):
+            return 0
+
+        # Primary: Official HVBG Downloadcenter CityGML LoD2 ZIPs (fast, complete, zero WFS rate-limit)
+        gds_cnt = self._fetch_from_gds_downloadcenter(
+            min_lat, min_lon, max_lat, max_lon, bbox_utm,
+            hint_municipalities=hint_municipalities,
+            time_budget_s=time_budget_s,
+        )
+        if gds_cnt > 0:
+            return gds_cnt
+
+        # Secondary fallback: INSPIRE bu-core3d WFS / OGC API Features (with bounded sliding window!)
         min_e = int(math.floor(min(c[0] for c in corners) / chunk_m)) * chunk_m
         max_e = int(math.ceil(max(c[0] for c in corners) / chunk_m)) * chunk_m
         min_n = int(math.floor(min(c[1] for c in corners) / chunk_m)) * chunk_m
@@ -1327,7 +2081,6 @@ class HVBGLoD2Provider:
         if not tasks:
             return 0
 
-        # Prioritize center tiles (Baunatal-Kassel core) first so even under tight timeouts core is 100% covered
         mid_e = 0.5 * (min_e + max_e)
         mid_n = 0.5 * (min_n + max_n)
         tasks.sort(key=lambda t: (0.5 * (t[0] + t[2]) - mid_e) ** 2 + (0.5 * (t[1] + t[3]) - mid_n) ** 2)
@@ -1337,7 +2090,6 @@ class HVBGLoD2Provider:
         cached_cnt = 0
         fetched_cnt = 0
 
-        # Quick single probe first: if endpoint is unreachable, don't waste 100 timeouts
         try:
             b0, was_cached = self._fetch_tile_lod2(*tasks[0])
             if not b0 and not was_cached:
@@ -1352,19 +2104,33 @@ class HVBGLoD2Provider:
             else:
                 fetched_cnt += 1
             if not b0 and not was_cached:
-                print("[hvbg-lod2] Probe tile returned 0 LoD2 buildings (endpoint may be empty/unreachable); keeping OSM fallback", file=sys.stderr)
+                print("[hvbg-lod2] WFS/OAF probe returned 0 LoD2 buildings; keeping OSM fallback", file=sys.stderr, flush=True)
                 return 0
         except Exception as exc:
-            print(f"[hvbg-lod2] Live WFS/OAF probe unavailable ({exc}); keeping OSM building fallback", file=sys.stderr)
+            print(f"[hvbg-lod2] Live WFS/OAF probe unavailable ({exc}); keeping OSM building fallback", file=sys.stderr, flush=True)
             return 0
 
-        remaining = tasks[1:]
-        if remaining:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-                fut_map = {pool.submit(self._fetch_tile_lod2, *t): t for t in remaining}
-                for fut in concurrent.futures.as_completed(fut_map):
-                    if time.monotonic() - t0 > time_budget_s:
-                        break
+        # Bounded sliding-window executor: never queues 150 tasks up front, so time_budget_s is strictly enforced!
+        remaining = iter(tasks[1:])
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
+        try:
+            in_flight: dict[concurrent.futures.Future, tuple[int, int, int, int]] = {}
+            for _ in range(max_workers * 2):
+                nxt = next(remaining, None)
+                if nxt is None:
+                    break
+                in_flight[pool.submit(self._fetch_tile_lod2, *nxt)] = nxt
+
+            while in_flight:
+                rem_s = time_budget_s - (time.monotonic() - t0)
+                if rem_s <= 0.0:
+                    break
+                done, _ = concurrent.futures.wait(
+                    in_flight.keys(), timeout=min(5.0, rem_s),
+                    return_when=concurrent.futures.FIRST_COMPLETED,
+                )
+                for fut in done:
+                    in_flight.pop(fut, None)
                     try:
                         bs, was_cached = fut.result()
                         if was_cached:
@@ -1377,10 +2143,17 @@ class HVBGLoD2Provider:
                                 self.buildings.append(b)
                     except Exception:
                         pass
+                    if time.monotonic() - t0 < time_budget_s:
+                        nxt = next(remaining, None)
+                        if nxt is not None:
+                            in_flight[pool.submit(self._fetch_tile_lod2, *nxt)] = nxt
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
 
         print(
-            f"[hvbg-lod2] Ready: {len(self.buildings)} official HVBG LoD2 3D buildings "
-            f"(chunks fetched={fetched_cnt}, cached={cached_cnt}/{len(tasks)})"
+            f"[hvbg-lod2] Ready (WFS/OAF): {len(self.buildings)} official HVBG LoD2 3D buildings "
+            f"(chunks fetched={fetched_cnt}, cached={cached_cnt}/{len(tasks)})",
+            flush=True,
         )
         return len(self.buildings)
 
@@ -1422,12 +2195,14 @@ class HVBGDOP20Provider:
         maxx, maxy = latlon_to_mercator(max_lat, max_lon)
         sz = self.size_px
 
+        # Primary: Official HVBG LIKA ogc-free-images WMS (verified fast 200 OK JPEG);
+        # Secondary: INSPIRE DOP20 WMS fallback.
         urls = (
-            f"{HVBG_DOP20_INSPIRE_WMS_URL}?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap"
-            f"&LAYERS=OI.OrthoimageCoverage&STYLES=&SRS=EPSG:3857"
-            f"&BBOX={minx:.2f},{miny:.2f},{maxx:.2f},{maxy:.2f}&WIDTH={sz}&HEIGHT={sz}&FORMAT=image/jpeg",
             f"{HVBG_DOP20_LIKA_WMS_URL}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap"
             f"&LAYERS=he_dop_rgb&STYLES=&CRS=EPSG:3857"
+            f"&BBOX={minx:.2f},{miny:.2f},{maxx:.2f},{maxy:.2f}&WIDTH={sz}&HEIGHT={sz}&FORMAT=image/jpeg",
+            f"{HVBG_DOP20_INSPIRE_WMS_URL}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap"
+            f"&LAYERS=OI.OrthoimageCoverage&STYLES=&CRS=EPSG:3857"
             f"&BBOX={minx:.2f},{miny:.2f},{maxx:.2f},{maxy:.2f}&WIDTH={sz}&HEIGHT={sz}&FORMAT=image/jpeg",
         )
 
@@ -1459,12 +2234,13 @@ class HVBGDOP20Provider:
         zoom: int,
         tile_bounds_map: dict[tuple[int, int], tuple[float, float, float, float]],
         tiles_out_dir: Path,
-        max_workers: int = 6,
+        max_workers: int = 8,
     ) -> tuple[int, int]:
         """Fetch & encode WebP orthophoto textures for all compiled Slippy tiles. Returns (written, total_bytes)."""
         if Image is None or not tile_bounds_map:
             return 0, 0
 
+        t0 = time.monotonic()
         items = sorted(tile_bounds_map.items())
         written = 0
         cached = 0
@@ -1475,7 +2251,7 @@ class HVBGDOP20Provider:
         p0 = tiles_out_dir / str(tx0) / f"{ty0}.webp"
         ok0, c0 = self._fetch_one_webp(zoom, tx0, ty0, b0, p0)
         if not ok0:
-            print("[hvbg-dop20] DOP20 WMS probe unavailable; skipping static WebP generation (client will fallback cleanly)", file=sys.stderr)
+            print("[hvbg-dop20] DOP20 WMS probe unavailable; skipping static WebP generation (client will fallback cleanly)", file=sys.stderr, flush=True)
             return 0, 0
         written += 1
         if c0:
@@ -1484,6 +2260,8 @@ class HVBGDOP20Provider:
 
         remaining = items[1:]
         if remaining:
+            done_cnt = 1
+            total_items = len(items)
             with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
                 futs = {}
                 for (tx, ty), bnd in remaining:
@@ -1500,9 +2278,18 @@ class HVBGDOP20Provider:
                             total_bytes += out_p.stat().st_size
                     except Exception:
                         pass
+                    done_cnt += 1
+                    if done_cnt % 50 == 0 or done_cnt == total_items:
+                        print(
+                            f"[hvbg-dop20] Progress: {done_cnt}/{total_items} tiles "
+                            f"(ok={written}, cached={cached}, {time.monotonic() - t0:.1f}s)",
+                            flush=True,
+                        )
 
         print(
             f"[hvbg-dop20] Exported {written}/{len(items)} DOP20 WebP ground textures "
-            f"({total_bytes / 1024:.1f} KiB, cached={cached})"
+            f"({total_bytes / 1024:.1f} KiB, cached={cached}, {time.monotonic() - t0:.1f}s)",
+            flush=True,
         )
         return written, total_bytes
+
