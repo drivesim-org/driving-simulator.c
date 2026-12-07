@@ -102,6 +102,7 @@ int main(int argc, char **argv) {
     uint32_t bldg_cap = 0, bldg_pt_cap = 0;
     uint32_t sign_cap = 0, tlight_cap = 0, xing_cap = 0;
     uint32_t vegt_cap = 0, prop_cap = 0, poi_cap = 0;
+    uint32_t pt_route_cap = 0, pt_pt_cap = 0, pt_stop_cap = 0;
 
     static char line[262144];
     while (fgets(line, (int)sizeof(line), fp) != nullptr) {
@@ -252,6 +253,43 @@ int main(int argc, char **argv) {
             po.category = (ds_poi_cat_t)strtoul(next_field(&cur), nullptr, 10);
             po.name_off = str_pool_add(&pool, next_field(&cur));
             DS_VEC_PUSH(tile.pois, tile.poi_count, poi_cap, po);
+        } else if (strcmp(tag, "PTROUTE") == 0) {
+            ds_dsmt_pt_route_t rt = {};
+            rt.kind = (ds_pt_kind_t)strtoul(next_field(&cur), nullptr, 10);
+            rt.flags = (uint8_t)strtoul(next_field(&cur), nullptr, 10);
+            rt.headway_s = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
+            rt.color_rgb = (uint32_t)strtoul(next_field(&cur), nullptr, 16);
+            rt.ref_off = str_pool_add(&pool, next_field(&cur));
+            rt.dest_off = str_pool_add(&pool, next_field(&cur));
+            uint32_t npts = (uint32_t)strtoul(next_field(&cur), nullptr, 10);
+            rt.first_pt = tile.pt_pt_count;
+            char *p = next_field(&cur);
+            uint32_t parsed = 0;
+            while (parsed < npts && p != nullptr && *p != '\0') {
+                ds_dsmt_pt3_t pt = {};
+                pt.x = strtof(p, &p);
+                if (*p == ',') p++;
+                pt.y = strtof(p, &p);
+                if (*p == ',') p++;
+                pt.z = strtof(p, &p);
+                if (*p == ';') p++;
+                DS_VEC_PUSH(tile.pt_pts, tile.pt_pt_count, pt_pt_cap, pt);
+                parsed++;
+            }
+            rt.pt_count = parsed;
+            if (parsed >= 2U) {
+                DS_VEC_PUSH(tile.pt_routes, tile.pt_route_count, pt_route_cap, rt);
+            }
+        } else if (strcmp(tag, "PTSTOP") == 0) {
+            ds_dsmt_pt_stop_t st = {};
+            st.x = strtof(next_field(&cur), nullptr);
+            st.y = strtof(next_field(&cur), nullptr);
+            st.z = strtof(next_field(&cur), nullptr);
+            st.yaw_rad = strtof(next_field(&cur), nullptr);
+            st.kind = (ds_pt_kind_t)strtoul(next_field(&cur), nullptr, 10);
+            st.flags = (uint8_t)strtoul(next_field(&cur), nullptr, 10);
+            st.name_off = str_pool_add(&pool, next_field(&cur));
+            DS_VEC_PUSH(tile.pt_stops, tile.pt_stop_count, pt_stop_cap, st);
         }
     }
     fclose(fp);
@@ -272,7 +310,8 @@ int main(int argc, char **argv) {
     res = ds_tile_parse(bin, bin_len, &verify);
     if (res != DS_OK || verify.road_count != tile.road_count || verify.bldg_count != tile.bldg_count ||
         verify.vegt_count != tile.vegt_count || verify.prop_count != tile.prop_count ||
-        verify.poi_count != tile.poi_count) {
+        verify.poi_count != tile.poi_count || verify.pt_route_count != tile.pt_route_count ||
+        verify.pt_stop_count != tile.pt_stop_count) {
         fprintf(stderr, "Round-trip verification failed (%d)\n", (int)res);
         free(bin);
         ds_tile_free(&verify);

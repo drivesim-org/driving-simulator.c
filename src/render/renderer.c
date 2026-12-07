@@ -6,9 +6,12 @@
 #ifdef __EMSCRIPTEN__
 
 #include "map/traffic_lights.h"
+#include "render/led_font.h"
 #include <math.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct {
     float px, py, pz;
@@ -587,6 +590,64 @@ static void init_ai_and_ped_prototypes(ds_renderer_t *r) {
     glBindVertexArray(0);
 }
 
+static void init_led_atlas(ds_renderer_t *r) {
+    glGenTextures(1, &r->led_atlas_tex);
+    glBindTexture(GL_TEXTURE_2D, r->led_atlas_tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    uint8_t *blank = calloc((size_t)DS_LED_ATLAS_W * (size_t)DS_LED_ATLAS_H * 4U, 1U);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, DS_LED_ATLAS_W, DS_LED_ATLAS_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, blank);
+    free(blank);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    glGenVertexArrays(1, &r->led_quad_vao);
+    glGenBuffers(1, &r->led_quad_vbo);
+    glBindVertexArray(r->led_quad_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, r->led_quad_vbo);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, px));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, nx));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, u));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(ds_rvtx_t), (void *)offsetof(ds_rvtx_t, r));
+    glBindVertexArray(0);
+}
+
+static void update_transit_led_atlas(ds_renderer_t *r, const ds_transit_t *tr) {
+    if (r == nullptr || tr == nullptr || r->led_atlas_tex == 0) return;
+    static uint8_t front_buf[DS_LED_FRONT_W * DS_LED_SLOT_H * 4];
+    static uint8_t rear_buf[DS_LED_REAR_W * DS_LED_SLOT_H * 4];
+    bool bound = false;
+
+    for (int i = 0; i < DS_MAX_TRANSIT; ++i) {
+        const ds_transit_veh_t *v = &tr->vehs[i];
+        if (!v->active) continue;
+        char key[64];
+        snprintf(key, sizeof(key), "%u|%s|%s", (unsigned)v->kind, v->line_ref, v->destination);
+        if (strcmp(r->led_cache_key[i], key) == 0) continue;
+
+        memcpy(r->led_cache_key[i], key, sizeof(r->led_cache_key[i]));
+        bool is_tram = (v->kind == DS_TRANSIT_TRAM);
+        ds_led_rasterize_front(v->line_ref, v->destination, is_tram, front_buf, DS_LED_FRONT_W, DS_LED_SLOT_H);
+        ds_led_rasterize_rear(v->line_ref, is_tram, rear_buf, DS_LED_REAR_W, DS_LED_SLOT_H);
+
+        if (!bound) {
+            glBindTexture(GL_TEXTURE_2D, r->led_atlas_tex);
+            bound = true;
+        }
+        int y_off = i * DS_LED_SLOT_H;
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y_off, DS_LED_FRONT_W, DS_LED_SLOT_H, GL_RGBA, GL_UNSIGNED_BYTE, front_buf);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, DS_LED_FRONT_W, y_off, DS_LED_REAR_W, DS_LED_SLOT_H, GL_RGBA, GL_UNSIGNED_BYTE, rear_buf);
+    }
+    if (bound) {
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+}
+
 ds_result_t ds_renderer_init(ds_renderer_t *r) {
     if (r == nullptr) return DS_ERR_INVALID_ARG;
     *r = (ds_renderer_t){};
@@ -596,6 +657,7 @@ ds_result_t ds_renderer_init(ds_renderer_t *r) {
     init_ground_quad_and_poi(r);
     init_vegetation_prototypes(r);
     init_ai_and_ped_prototypes(r);
+    init_led_atlas(r);
     init_shadow_fbo(r, 1024);
     init_mirror_fbos(r);
     r->initialized = true;
@@ -1544,6 +1606,71 @@ static void draw_roadworks(
     glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
 }
 
+static void draw_transit_led_board(
+    const ds_renderer_t *r,
+    const ds_camera_t *cam,
+    ds_mat4_t vm,
+    int slot,
+    bool is_rear,
+    float cy,
+    float cz,
+    float w,
+    float h
+) {
+    if (r->led_atlas_tex == 0 || r->led_quad_vao == 0 || slot < 0 || slot >= DS_MAX_TRANSIT) return;
+    const ds_shaders_t *sh = &r->shaders;
+
+    float hw = w * 0.5f;
+    float hh = h * 0.5f;
+    float yb = cy - hh;
+    float yt = cy + hh;
+
+    float u0 = is_rear ? ((float)DS_LED_FRONT_W / (float)DS_LED_ATLAS_W) : 0.0f;
+    float u1 = is_rear ? 1.0f : ((float)DS_LED_FRONT_W / (float)DS_LED_ATLAS_W);
+    float v0 = ((float)(slot * DS_LED_SLOT_H) + 0.5f) / (float)DS_LED_ATLAS_H;
+    float v1 = ((float)((slot + 1) * DS_LED_SLOT_H) - 0.5f) / (float)DS_LED_ATLAS_H;
+
+    ds_rvtx_t q[6];
+    if (!is_rear) {
+        /* Front board at -Z: viewer looks along +Z so viewer's left is +X and right is -X; CCW normal = (0,0,-1) */
+        q[0] = (ds_rvtx_t){ hw, yb, cz, 0, 0, -1, u0, v1, 1, 1, 1, 1};
+        q[1] = (ds_rvtx_t){-hw, yb, cz, 0, 0, -1, u1, v1, 1, 1, 1, 1};
+        q[2] = (ds_rvtx_t){-hw, yt, cz, 0, 0, -1, u1, v0, 1, 1, 1, 1};
+        q[3] = (ds_rvtx_t){ hw, yb, cz, 0, 0, -1, u0, v1, 1, 1, 1, 1};
+        q[4] = (ds_rvtx_t){-hw, yt, cz, 0, 0, -1, u1, v0, 1, 1, 1, 1};
+        q[5] = (ds_rvtx_t){ hw, yt, cz, 0, 0, -1, u0, v0, 1, 1, 1, 1};
+    } else {
+        /* Rear board at +Z: viewer looks along -Z so viewer's left is -X and right is +X; CCW normal = (0,0,+1) */
+        q[0] = (ds_rvtx_t){-hw, yb, cz, 0, 0, 1, u0, v1, 1, 1, 1, 1};
+        q[1] = (ds_rvtx_t){ hw, yb, cz, 0, 0, 1, u1, v1, 1, 1, 1, 1};
+        q[2] = (ds_rvtx_t){ hw, yt, cz, 0, 0, 1, u1, v0, 1, 1, 1, 1};
+        q[3] = (ds_rvtx_t){-hw, yb, cz, 0, 0, 1, u0, v1, 1, 1, 1, 1};
+        q[4] = (ds_rvtx_t){ hw, yt, cz, 0, 0, 1, u1, v0, 1, 1, 1, 1};
+        q[5] = (ds_rvtx_t){-hw, yt, cz, 0, 0, 1, u0, v0, 1, 1, 1, 1};
+    }
+
+    ds_mat4_t mvp = ds_mat4_mul(cam->vp, vm);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, r->led_atlas_tex);
+    glUniform1i(sh->u_use_tex, 1);
+    glUniform1i(sh->u_alpha_cutout, 0);
+    glUniform1i(sh->u_asphalt_mode, 5);
+    glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+    glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+    glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, vm.m);
+    glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
+
+    glBindVertexArray(r->led_quad_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, r->led_quad_vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(q), q, GL_DYNAMIC_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+
+    glUniform1i(sh->u_use_tex, 0);
+    glUniform1i(sh->u_asphalt_mode, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glBindVertexArray(r->box_vao);
+}
+
 static void draw_transit(
     const ds_renderer_t *r,
     const ds_camera_t *cam,
@@ -1552,7 +1679,7 @@ static void draw_transit(
 ) {
     if (tr == nullptr || tr->active_count == 0U || r->box_vao == 0) return;
     const ds_shaders_t *sh = &r->shaders;
-    float max_d2 = is_mirror_pass ? (180.0f * 180.0f) : (255.0f * 255.0f);
+    float max_d2 = is_mirror_pass ? (180.0f * 180.0f) : (320.0f * 320.0f);
 
     glUniform1i(sh->u_use_tex, 0);
     glUniform1i(sh->u_alpha_cutout, 0);
@@ -1566,7 +1693,6 @@ static void draw_transit(
     ds_vec4_t kvg_yel = {0.96f, 0.76f, 0.08f, 1.0f};
     ds_vec4_t kvg_slate = {0.22f, 0.25f, 0.30f, 1.0f};
     ds_vec4_t led_amb = {1.0f, 0.72f, 0.12f, 1.0f};
-    ds_vec3_t led_em = {1.15f, 0.62f, 0.05f};
     ds_vec4_t h_green = {0.08f, 0.56f, 0.24f, 1.0f};
 
     for (int i = 0; i < DS_MAX_TRANSIT; ++i) {
@@ -1616,33 +1742,45 @@ static void draw_transit(
         float hw = v->width_m * 0.5f;
 
         if (v->kind == DS_TRANSIT_TRAM) {
-            /* KVG Kassel RegioTram / Line 5: bright yellow lower body, slate upper glass band, rooftop pantograph */
+            /* KVG Kassel Tram: bright yellow lower body, slate upper glass band, rooftop pantograph */
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 0.78f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m, 1.12f, v->length_m}, kvg_yel, zero_em);
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.02f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m * 0.98f, 1.38f, v->length_m * 0.97f}, kvg_slate, zero_em);
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.84f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m * 0.90f, 0.28f, v->length_m * 0.94f}, white, zero_em);
             /* Articulated center bellows & panoramic window strip */
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.60f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.04f, 2.55f, 0.65f}, dark, zero_em);
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.98f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.02f, 1.05f, v->length_m * 0.88f}, glass, zero_em);
+            /* Front & rear cab panoramic glass */
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.72f, -hl + 0.02f}, 0.0f, (ds_vec3_t){v->width_m * 0.88f, 1.24f, 0.08f}, glass, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.72f,  hl - 0.02f}, 0.0f, (ds_vec3_t){v->width_m * 0.88f, 1.24f, 0.08f}, glass, zero_em);
             /* Rooftop pantograph diamond arm */
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.32f, -2.2f}, 0.45f, (ds_vec3_t){0.08f, 0.95f, 0.08f}, dark, zero_em);
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.32f, -1.6f}, -0.45f, (ds_vec3_t){0.08f, 0.95f, 0.08f}, dark, zero_em);
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.76f, -1.9f}, 0.0f, (ds_vec3_t){1.45f, 0.07f, 0.14f}, dark, zero_em);
-            /* Glowing front destination LED ("5") */
+
+            /* Matte dark LED housings + Glowing Front Destination & Rear Route-Number LED Matrix Displays! */
             glUniform1i(sh->u_asphalt_mode, 0);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.52f, -hl + 0.02f}, 0.0f, (ds_vec3_t){1.25f, 0.24f, 0.08f}, led_amb, led_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.54f, -hl + 0.01f}, 0.0f, (ds_vec3_t){1.96f, 0.34f, 0.09f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.52f,  hl - 0.01f}, 0.0f, (ds_vec3_t){0.98f, 0.38f, 0.09f}, dark, zero_em);
+            draw_transit_led_board(r, cam, vm, i, false, 2.54f, -hl - 0.045f, 1.86f, 0.28f);
+            draw_transit_led_board(r, cam, vm, i, true,  2.52f,  hl + 0.045f, 0.88f, 0.32f);
         } else {
             /* NVV Stadtbus (Baunatal-Kassel): crisp white upper body, blue/cyan livery skirt, roof HVAC, panoramic windows */
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 0.72f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m, 0.92f, v->length_m}, nvv_blue, zero_em);
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.24f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.02f, 0.18f, v->length_m * 0.99f}, nvv_cyan, zero_em);
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.08f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m * 0.98f, 1.54f, v->length_m * 0.98f}, white, zero_em);
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.98f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.02f, 1.08f, v->length_m * 0.88f}, glass, zero_em);
-            /* Front panoramic windshield + roof HVAC pods */
+            /* Front panoramic windshield, rear upper glass & roof HVAC pods */
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.78f, -hl + 0.02f}, 0.0f, (ds_vec3_t){v->width_m * 0.92f, 1.42f, 0.08f}, glass, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.08f,  hl - 0.02f}, 0.0f, (ds_vec3_t){v->width_m * 0.86f, 0.98f, 0.08f}, glass, zero_em);
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.98f, -1.2f}, 0.0f, (ds_vec3_t){1.70f, 0.28f, 2.80f}, white, zero_em);
             draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.96f, 2.8f}, 0.0f, (ds_vec3_t){1.55f, 0.22f, 1.90f}, white, zero_em);
-            /* Glowing front destination LED ("61") */
+
+            /* Matte dark LED housings + Glowing Front Destination & Rear Route-Number LED Matrix Displays! */
             glUniform1i(sh->u_asphalt_mode, 0);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.64f, -hl + 0.01f}, 0.0f, (ds_vec3_t){1.42f, 0.24f, 0.08f}, led_amb, led_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.66f, -hl + 0.01f}, 0.0f, (ds_vec3_t){2.04f, 0.34f, 0.09f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.58f,  hl - 0.01f}, 0.0f, (ds_vec3_t){0.98f, 0.38f, 0.09f}, dark, zero_em);
+            draw_transit_led_board(r, cam, vm, i, false, 2.66f, -hl - 0.045f, 1.94f, 0.28f);
+            draw_transit_led_board(r, cam, vm, i, true,  2.58f,  hl + 0.045f, 0.88f, 0.32f);
 
             /* Spinning heavy bus wheels */
             if (r->ai_wheel_vao != 0 && d2 < 170.0f * 170.0f) {
@@ -1665,8 +1803,8 @@ static void draw_transit(
                 glBindVertexArray(r->box_vao);
             }
 
-            /* When bus stops at Haltestelle, render crisp German green-yellow "H" bus stop pole on right curb! */
-            if (v->at_stop && !is_mirror_pass) {
+            /* Fallback German "H" sign next to stopped bus only if running on legacy tiles without PTST stops */
+            if (v->at_stop && !v->using_pt_route && !is_mirror_pass) {
                 glUniform1i(sh->u_asphalt_mode, 0);
                 draw_box_part(r, cam, vm, (ds_vec3_t){hw + 1.05f, 1.35f, -hl + 1.2f}, 0.0f, (ds_vec3_t){0.08f, 2.70f, 0.08f}, dark, zero_em);
                 draw_box_part(r, cam, vm, (ds_vec3_t){hw + 1.05f, 2.48f, -hl + 1.2f}, 0.0f, (ds_vec3_t){0.54f, 0.54f, 0.08f}, h_green, zero_em);
@@ -2324,6 +2462,9 @@ void ds_renderer_draw_frame(
     if (r == nullptr || !r->initialized || gl == nullptr || cam == nullptr || sun == nullptr) return;
     r->frame_idx++;
 
+    /* Update procedural C23 emissive LED destination matrix atlas for active buses & trams. */
+    update_transit_led_atlas(r, transit);
+
     /* Keep start/vehicle menus crisp and lightweight; render full directional sun shadows while driving. */
     bool shadows_on = show_hud && (settings == nullptr || settings->shadows_enabled) && sun->direction.y > 0.05f;
     ds_mat4_t light_vp = ds_mat4_identity();
@@ -2381,6 +2522,9 @@ void ds_renderer_destroy(ds_renderer_t *r) {
     if (r->signs_atlas_tex) glDeleteTextures(1, &r->signs_atlas_tex);
     if (r->facade_tex) glDeleteTextures(1, &r->facade_tex);
     if (r->roof_tex) glDeleteTextures(1, &r->roof_tex);
+    if (r->led_atlas_tex) glDeleteTextures(1, &r->led_atlas_tex);
+    if (r->led_quad_vao) glDeleteVertexArrays(1, &r->led_quad_vao);
+    if (r->led_quad_vbo) glDeleteBuffers(1, &r->led_quad_vbo);
     if (r->shadow_tex) glDeleteTextures(1, &r->shadow_tex);
     if (r->shadow_fbo) glDeleteFramebuffers(1, &r->shadow_fbo);
     if (r->mirror_tex_l) glDeleteTextures(1, &r->mirror_tex_l);

@@ -214,11 +214,11 @@ void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
     ds_vehicle_reset_trailer(&app->vehicle, &app->vehicle_def);
 
     char cfg_url[160];
-    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.5.0-1", app->settings.selected_vehicle);
+    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.6.0-1", app->settings.selected_vehicle);
     fetch_asset(cfg_url, on_vehicle_json_fetched, app);
 
     char glb_url[192];
-    snprintf(glb_url, sizeof(glb_url), "%s?v=0.5.0-1", app->vehicle_def.model_path);
+    snprintf(glb_url, sizeof(glb_url), "%s?v=0.6.0-1", app->vehicle_def.model_path);
     fetch_asset(glb_url, on_vehicle_glb_fetched, app);
 }
 
@@ -383,13 +383,13 @@ ds_result_t ds_app_init(ds_app_t *app) {
     app->pending_snap = true;
 
     /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb). */
-    fetch_asset("assets/rules/DE/profile.json?v=0.5.0-1", on_profile_fetched, app);
-    fetch_asset("assets/signs/DE/atlas.png?v=0.5.0-1", on_signs_atlas_fetched, app);
-    fetch_asset("assets/textures/facade_de.png?v=0.5.0-1", on_facade_tex_fetched, app);
-    fetch_asset("assets/textures/roof_tiles_de.png?v=0.5.0-1", on_roof_tex_fetched, app);
+    fetch_asset("assets/rules/DE/profile.json?v=0.6.0-1", on_profile_fetched, app);
+    fetch_asset("assets/signs/DE/atlas.png?v=0.6.0-1", on_signs_atlas_fetched, app);
+    fetch_asset("assets/textures/facade_de.png?v=0.6.0-1", on_facade_tex_fetched, app);
+    fetch_asset("assets/textures/roof_tiles_de.png?v=0.6.0-1", on_roof_tex_fetched, app);
 
     char rg_url[256];
-    snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg", DS_TILES_BASE_URL);
+    snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg?v=0.6.0", DS_TILES_BASE_URL);
     fetch_asset(rg_url, on_routing_graph_fetched, app);
 
     ds_app_select_vehicle(app, app->settings.selected_vehicle);
@@ -759,7 +759,7 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
         "\"toast_on\":%s,\"v_id\":%u,\"v_sev\":%u,\"v_pts\":%u,"
         "\"v_ref\":\"%s\",\"v_url\":\"%s\",\"v_title\":\"%s\",\"v_tip\":\"%s\","
         "\"weather_mode\":%u,\"weather\":%u,\"temp_c\":%.0f,\"grip\":%.2f,"
-        "\"in_wz\":%s,\"wz_cnt\":%u,\"tr_cnt\":%u,\"hl_req\":%s,"
+        "\"in_wz\":%s,\"wz_cnt\":%u,\"tr_cnt\":%u,\"pt_real\":%s,\"hl_req\":%s,"
         "\"lic_cat\":\"%s\",\"has_trailer\":%s,\"hitch_deg\":%.1f,\"jackknife\":%s,"
         "\"man_kind\":%u,\"man_state\":%u,\"man_pct\":%u,\"man_dist\":%.1f,"
         "\"man_target\":%.1f,\"man_spd\":%.0f,\"man_react\":%.2f,\"man_done\":%u}",
@@ -829,6 +829,7 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
         app->roadworks.player_in_workzone ? "true" : "false",
         (unsigned)app->roadworks.active_count,
         (unsigned)app->transit.active_count,
+        app->transit.real_routes_loaded ? "true" : "false",
         app->weather.headlights_required ? "true" : "false",
         cat_code,
         app->vehicle.trailer_active ? "true" : "false",
@@ -950,10 +951,14 @@ const char *ds_app_build_traffic_json(ds_app_t *app) {
 }
 
 const char *ds_app_build_env_json(ds_app_t *app) {
-    if (app == nullptr) return "{\"roadworks\":[],\"transit\":[]}";
+    if (app == nullptr) return "{\"pt_real\":false,\"roadworks\":[],\"transit\":[],\"pt_stops\":[]}";
     size_t pos = 0U;
     size_t cap = sizeof(app->env_json);
-    pos += (size_t)snprintf(app->env_json + pos, cap - pos, "{\"roadworks\":[");
+    pos += (size_t)snprintf(
+        app->env_json + pos, cap - pos,
+        "{\"pt_real\":%s,\"roadworks\":[",
+        app->transit.real_routes_loaded ? "true" : "false"
+    );
     bool first = true;
     for (int i = 0; i < DS_MAX_ROADWORKS && pos + 48U < cap; ++i) {
         const ds_roadwork_t *z = &app->roadworks.zones[i];
@@ -969,21 +974,48 @@ const char *ds_app_build_env_json(ds_app_t *app) {
     }
     pos += (size_t)snprintf(app->env_json + pos, cap - pos, "],\"transit\":[");
     first = true;
-    for (int i = 0; i < DS_MAX_TRANSIT && pos + 80U < cap; ++i) {
+    for (int i = 0; i < DS_MAX_TRANSIT && pos + 200U < cap; ++i) {
         const ds_transit_veh_t *v = &app->transit.vehs[i];
         if (!v->active) continue;
         ds_latlon_t ll = ds_local_to_geo(&app->tiles.world_origin, v->pos);
-        char line_esc[24];
+        char line_esc[24], ref_esc[20], dest_esc[64], stop_esc[64];
         json_escape(v->line_code, line_esc, sizeof(line_esc));
+        json_escape(v->line_ref, ref_esc, sizeof(ref_esc));
+        json_escape(v->destination, dest_esc, sizeof(dest_esc));
+        json_escape(v->stop_name, stop_esc, sizeof(stop_esc));
         pos += (size_t)snprintf(
             app->env_json + pos, cap - pos,
-            "%s[%.5f,%.5f,%.2f,%u,\"%s\",%s]",
+            "%s[%.5f,%.5f,%.2f,%u,\"%s\",%s,\"%s\",\"%s\",\"%s\"]",
             first ? "" : ",",
             ll.lat, ll.lon, (double)v->yaw_rad,
             (unsigned)v->kind, line_esc,
-            v->at_stop ? "true" : "false"
+            v->at_stop ? "true" : "false",
+            ref_esc, dest_esc, stop_esc
         );
         first = false;
+    }
+    pos += (size_t)snprintf(app->env_json + pos, cap - pos, "],\"pt_stops\":[");
+    first = true;
+    uint32_t stops_emitted = 0U;
+    for (int si = 0; si < DS_TILE_CACHE_SLOTS && stops_emitted < 80U && pos + 128U < cap; ++si) {
+        const ds_tile_slot_t *slot = &app->tiles.slots[si];
+        if (slot->state != DS_TILE_READY) continue;
+        ds_vec3_t toff = ds_tile_mgr_slot_offset(&app->tiles, slot);
+        for (uint32_t pi = 0; pi < slot->data.pt_stop_count && stops_emitted < 80U && pos + 128U < cap; ++pi) {
+            const ds_dsmt_pt_stop_t *st = &slot->data.pt_stops[pi];
+            ds_vec3_t wp = {st->x + toff.x, st->y + toff.y, st->z + toff.z};
+            ds_latlon_t ll = ds_local_to_geo(&app->tiles.world_origin, wp);
+            char name_esc[64];
+            json_escape(ds_tile_str(&slot->data, st->name_off), name_esc, sizeof(name_esc));
+            pos += (size_t)snprintf(
+                app->env_json + pos, cap - pos,
+                "%s[%.5f,%.5f,%u,\"%s\"]",
+                first ? "" : ",",
+                ll.lat, ll.lon, (unsigned)st->kind, name_esc
+            );
+            first = false;
+            stops_emitted++;
+        }
     }
     snprintf(app->env_json + pos, cap - pos, "]}");
     return app->env_json;

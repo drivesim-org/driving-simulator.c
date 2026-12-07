@@ -4,7 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>DriveSim 2: Your Streets</title>
-  <link rel="stylesheet" href="style.css?v=0.5.0-1">
+  <meta name="theme-color" content="#1463ff">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css?v=0.6.0-1">
 </head>
 <body>
   <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
@@ -99,6 +101,7 @@
           <span id="hud-wz-pill" class="hud-pill wz-pill hidden">🚧 30</span>
           <button id="hud-hl-pill" class="hud-pill hl-pill hidden" type="button" title="Headlights (L)">💡 L</button>
           <span id="hud-trailer-pill" class="hud-pill trailer-pill hidden">🚛 ∠ 0°</span>
+          <span id="hud-offline-pill" class="hud-pill offline-pill hidden">📡 Offline · Cached</span>
         </div>
       </div>
 
@@ -587,7 +590,7 @@
     </div>
   </div>
 
-  <script src="glue.js?v=0.5.0-1"></script>
-  <script async src="drivesim.js?v=0.5.0-1"></script>
+  <script src="glue.js?v=0.6.0-1"></script>
+  <script async src="drivesim.js?v=0.6.0-1"></script>
 </body>
 </html>

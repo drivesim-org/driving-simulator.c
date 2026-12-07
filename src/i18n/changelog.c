@@ -5,6 +5,44 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.6.0",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.6.0 — Real OSM/GTFS Public Transit Routes, Glowing Front & Rear LED Matrix Displays & Offline PWA Resilience",
+            [DS_LANG_DE] = "v0.6.0 — Echte OSM/GTFS-ÖPNV-Linien, leuchtende Front-/Heck-LED-Anzeigen & vollständige Offline-PWA-Fähigkeit",
+            [DS_LANG_RU] = "v0.6.0 — Живой общественный транспорт по реальным маршрутам OSM/GTFS, светящиеся LED-табло спереди и сзади и офлайн-режим PWA",
+            [DS_LANG_ES] = "v0.6.0 — Rutas reales OSM/GTFS de transporte público, paneles LED luminosos delanteros/traseros y modo sin conexión PWA",
+            [DS_LANG_FR] = "v0.6.0 — Lignes réelles OSM/GTFS de transports publics, girouettes LED lumineuses avant/arrière et mode hors ligne PWA",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Real Regional Transit Corridors (OSM + GTFS -> .dsmt PTST): Map Builder now extracts real OpenStreetMap transit relations (type=route, route=bus/tram/light_rail with ref, to, interval, and colour) plus optional GTFS headsign enrichment into the binary PTST tile chunk. KVG trams (e.g. Line 5) ride strictly on real 3D standard-gauge 1.435 m steel tram rails (railway=tram), while NVV buses (e.g. Lines 51, 61, 62) follow authentic street routes and stop at real OSM Haltestellen with German Zeichen 224 H poles, glass passenger shelters, and StVO § 20 flashing Warnblinker.\n"
+                "- Glowing Front & Rear Emissive LED Matrix Boards: pure-C23 procedural 5×7 dot-matrix bitmap font with full German UTF-8 support (ÄÖÜäöüß) renders crisp self-illuminating amber Mobitec/Lawo LED destination displays on every bus and tram — large route number + real destination above the windshield (e.g. '5 BAUNATAL', '61 GROßENRITTE') and a high-visibility rear route-number board clearly legible from behind both day and night.\n"
+                "- Full Offline Resilience (PWA Service Worker + Local Simulation): added web/sw.js and Web App Manifest caching the app shell, WASM engine, vehicle assets, and loaded .dsmt tiles so driving, real PTST routes, stops, and glowing LED boards keep working seamlessly without internet connectivity.\n"
+                "- Upgraded Minimap & 2D Interactive Map: displays real tram rail corridors, Haltestellen (H) stop markers, and live route + destination badges (e.g. '5 → Baunatal', '61 → Großenritte').",
+            [DS_LANG_DE] =
+                "- Echte regionale ÖPNV-Linien (OSM + GTFS -> .dsmt PTST): Der Map Builder extrahiert jetzt reale OpenStreetMap-Linienrelationen (type=route, route=bus/tram/light_rail inkl. ref, to, interval und colour) sowie optionale GTFS-Daten in den binären PTST-Kachel-Chunk. KVG-Straßenbahnen (z. B. Linie 5) fahren exakt auf echten 3D-Normalspurgleisen (1,435 m, railway=tram), während NVV-Busse (z. B. Linien 51, 61, 62) ihren realen Linienwegen folgen und an echten OSM-Haltestellen (Zeichen 224 H-Schild, Wartehäuschen) mit StVO-§-20-Warnblinker halten.\n"
+                "- Leuchtende Front- und Heck-LED-Matrixanzeigen: Eine reine C23-5×7-Punktmatrix-Schriftart mit voller deutscher UTF-8-Unterstützung (ÄÖÜäöüß) erzeugt selbstleuchtende bernsteinfarbene LED-Zielanzeigen an jedem Bus und jeder Tram — große Liniennummer + reales Fahrziel über der Frontscheibe (z. B. '5 BAUNATAL', '61 GROßENRITTE') sowie eine gut lesbare Liniennummer am Heck bei Tag und Nacht.\n"
+                "- Volle Offline-Fähigkeit (PWA Service Worker & lokale Simulation): Neuer Service Worker (web/sw.js) und Web-App-Manifest cachen App-Shell, WASM-Engine, Fahrzeuge und geladene .dsmt-Kacheln — Fahren, echte ÖPNV-Linien und leuchtende LED-Anzeigen laufen auch komplett ohne Internetverbindung flüssig weiter.\n"
+                "- Verbesserte Minikarte & 2D-Vollbildkarte: Zeigt reale Straßenbahngleise, grüngelbe H-Haltestellen sowie Live-Liniennummern samt Fahrziel (z. B. '5 → Baunatal', '61 → Großenritte').",
+            [DS_LANG_RU] =
+                "- Реальные маршруты общественного транспорта (OSM + GTFS -> чанк PTST в .dsmt): Map Builder извлекает настоящие маршрутные отношения OpenStreetMap (type=route, route=bus/tram/light_rail с тегами ref, to, interval, colour) и поддерживает обогащение из GTFS. Трамваи KVG (например, линия 5) движутся строго по реальным 3D-трамвайным путям колеи 1,435 м (railway=tram), а автобусы NVV (51, 61, 62 и др.) — по своим маршрутным улицам с остановками на реальных пунктах Haltestellen (знаки 224 H, стеклянные павильоны) и включённой аварийкой по StVO § 20.\n"
+                "- Светящиеся светодиодные LED-табло спереди и сзади: процедурный пиксельный шрифт 5×7 на чистом C23 с полной поддержкой немецкого UTF-8 (ÄÖÜäöüß) формирует самосветящиеся янтарные матричные табло на каждом автобусе и трамвае — крупный номер маршрута и конечная остановка спереди над лобовым стеклом (например, '5 BAUNATAL', '61 GROßENRITTE') и крупный чёткий номер маршрута сзади, отлично читаемый днём и ночью.\n"
+                "- Полная офлайн-устойчивость (PWA Service Worker + автономная локальная симуляция): добавлены web/sw.js и PWA-манифест с кешированием оболочки, WASM-ядра, 3D-моделей и загруженных тайлов .dsmt; при потере сети транспорт с маршрутами и светящимися табло продолжает работать без сбоев.\n"
+                "- Обновлённая мини-карта и большая 2D-карта: отображаются реальные трамвайные пути, остановки H (Haltestellen) и подписи маршрутов с конечной остановкой ('5 → Baunatal', '61 → Großenritte').",
+            [DS_LANG_ES] =
+                "- Rutas reales de transporte público (OSM + GTFS -> .dsmt PTST): Map Builder extrae las relaciones reales de OpenStreetMap (route=bus/tram/light_rail con ref, to, interval y colour) y paradas Haltestellen. Los tranvías circulan estrictamente sobre vías 3D reales (railway=tram) y los autobuses recorren sus calles reales deteniéndose en paradas con luces de emergencia StVO § 20.\n"
+                "- Paneles LED matriciales luminosos delante y detrás: fuente matricial 5×7 en C23 puro con soporte UTF-8 alemán (ÄÖÜäöüß) que renderiza letreros ámbar autoiluminados con número de línea + destino delante y número grande detrás, legibles de día y de noche.\n"
+                "- Modo sin conexión completo (PWA Service Worker): web/sw.js y manifiesto almacenan en caché la aplicación y las teselas .dsmt cargadas para mantener la simulación y los paneles LED activos sin Internet.\n"
+                "- Minimapa y mapa 2D mejorados con vías de tranvía, paradas H y etiquetas de línea + destino.",
+            [DS_LANG_FR] =
+                "- Lignes réelles de transports publics (OSM + GTFS -> .dsmt PTST) : Map Builder extrait les relations réelles OpenStreetMap (route=bus/tram/light_rail avec ref, to, interval, colour) et les arrêts Haltestellen. Les tramways roulent strictement sur des rails 3D réels (railway=tram) et les bus suivent leurs itinéraires avec arrêts et feux de détresse StVO § 20.\n"
+                "- Girouettes LED matricielles lumineuses avant et arrière : police matricielle 5×7 en C23 pur (avec UTF-8 allemand ÄÖÜäöüß) affichant en ambre auto-éclairé le numéro de ligne et la destination à l'avant ainsi que le numéro de ligne en grand à l'arrière, lisible jour et nuit.\n"
+                "- Mode hors ligne complet (PWA Service Worker) : web/sw.js et le manifeste mettent en cache l'application et les tuiles .dsmt chargées pour une simulation autonome sans connexion.\n"
+                "- Minicarte et carte 2D enrichies avec les voies de tramway, arrêts H et étiquettes ligne + destination.",
+        },
+    },
+    {
         .version = "0.5.0",
         .date = "2026-12",
         .title = {

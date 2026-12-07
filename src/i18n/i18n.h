@@ -159,6 +159,9 @@ typedef enum : uint16_t {
     DS_STR_MAN_FAILED,
     DS_STR_RETRY,
     DS_STR_JACKKNIFE_WARN,
+    /* v0.6.0 Living Public Transit (Real OSM/GTFS Routes, LED Matrix Displays & Offline PWA) */
+    DS_STR_OFFLINE_CACHED,
+    DS_STR_PT_REAL_ROUTES,
     DS_STR_COUNT,
 } ds_str_id_t;
 

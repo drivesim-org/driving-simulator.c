@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.5.0)
+// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.6.0)
 // Strictly restricted to browser APIs unavailable directly from WASM:
 // Geolocation, localStorage (settings & favorites), history.pushState/popstate,
 // multi-touch, Web Audio API, Web Speech API, Web Gamepad API, Open-Meteo Live Weather,
-// and reflecting C23 simulation state onto the light-theme HTML shell & 2D interactive map.
+// offline PWA Service Worker registration, and reflecting C23 simulation state onto the
+// light-theme HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.5.0-1';
+  const ASSET_VER = '0.6.0-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
   const TILES_BASE = 'https://drivesim-org.github.io/driving-simulator.c';
@@ -54,6 +55,7 @@
     MAN_UTURN: 129, MAN_HINT_PARALLEL: 130, MAN_HINT_BAY: 131,
     MAN_HINT_EBRAKE: 132, MAN_HINT_UTURN: 133, MAN_STOP_NOW: 134,
     MAN_PASSED: 135, MAN_FAILED: 136, RETRY: 137, JACKKNIFE_WARN: 138,
+    OFFLINE_CACHED: 139, PT_REAL_ROUTES: 140,
   };
 
   const POI_COLORS = [
@@ -507,6 +509,8 @@
     $('hud-wz-pill').textContent = `🚧 ${t(STR.WORKZONE_BADGE)}`;
     $('hud-hl-pill').textContent = `💡 ${t(STR.HEADLIGHTS_HINT)}`;
     $('hud-hl-pill').title = t(STR.HEADLIGHTS_HINT);
+    $('hud-offline-pill').textContent = `📡 ${t(STR.OFFLINE_CACHED)}`;
+    $('hud-offline-pill').title = t(STR.OFFLINE_CACHED);
     $('lbl-shadows').textContent = t(STR.SHADOWS);
     $('lbl-aa').textContent = t(STR.ANTIALIAS);
     $('lbl-sat').textContent = t(STR.SATELLITE_LAYER);
@@ -1233,6 +1237,30 @@
               ctx.restore();
             }
           }
+          if (Array.isArray(env.pt_stops) && this.zoom >= 13.5) {
+            ctx.textAlign = 'center';
+            for (const st of env.pt_stops) {
+              const s = this.llToScreen(st[0], st[1], w, h);
+              if (s.x < -16 || s.x > w + 16 || s.y < -16 || s.y > h + 16) continue;
+              ctx.beginPath();
+              ctx.arc(s.x, s.y, 7, 0, Math.PI * 2);
+              ctx.fillStyle = '#facc15';
+              ctx.fill();
+              ctx.lineWidth = 2;
+              ctx.strokeStyle = '#15803d';
+              ctx.stroke();
+              ctx.fillStyle = '#14532d';
+              ctx.font = '900 8px -apple-system, BlinkMacSystemFont, sans-serif';
+              ctx.fillText('H', s.x, s.y + 3);
+              if (this.zoom >= 15.6 && st[3]) {
+                ctx.textAlign = 'left';
+                ctx.font = '600 10px -apple-system, BlinkMacSystemFont, sans-serif';
+                ctx.fillStyle = satelliteEnabled ? '#fef08a' : '#14532d';
+                ctx.fillText(st[3], s.x + 10, s.y + 3);
+                ctx.textAlign = 'center';
+              }
+            }
+          }
           if (Array.isArray(env.transit)) {
             ctx.font = '700 10px -apple-system, BlinkMacSystemFont, sans-serif';
             ctx.textAlign = 'left';
@@ -1259,9 +1287,14 @@
               ctx.fill();
               ctx.stroke();
               ctx.restore();
-              if (this.zoom >= 14 && tr[4]) {
-                ctx.fillStyle = satelliteEnabled ? '#ffffff' : '#0f172a';
-                ctx.fillText(tr[4], s.x + 11, s.y + 4);
+              if (this.zoom >= 13.5) {
+                const ref = tr[6] || '';
+                const dest = tr[7] || '';
+                const badge = ref ? (dest ? `${ref} → ${dest}` : (tr[4] || ref)) : (tr[4] || '');
+                if (badge) {
+                  ctx.fillStyle = satelliteEnabled ? '#fef08a' : '#0f172a';
+                  ctx.fillText(badge, s.x + 11, s.y + 4);
+                }
               }
             }
           }
@@ -2455,7 +2488,7 @@
         }
       } catch (_) {}
 
-      fetch(`${TILES_BASE}/search_index.json`)
+      fetch(`${TILES_BASE}/search_index.json?v=0.6.0`)
         .then((r) => (r.ok ? r.json() : null))
         .then((idx) => {
           if (idx) {
@@ -2464,6 +2497,14 @@
           }
         })
         .catch(() => {});
+
+      const syncOnlinePill = () => {
+        const pill = $('hud-offline-pill');
+        if (pill) pill.classList.toggle('hidden', navigator.onLine !== false);
+      };
+      window.addEventListener('online', syncOnlinePill);
+      window.addEventListener('offline', syncOnlinePill);
+      syncOnlinePill();
 
       wireControlsAndUI();
       setupBackButtonGuard();
@@ -2475,4 +2516,11 @@
       startHudPollLoop();
     },
   };
+
+  // Register offline-first PWA Service Worker immediately so app shell & .dsmt tiles cache seamlessly
+  if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register(`sw.js?v=${ASSET_VER}`).catch(() => {});
+    });
+  }
 })();

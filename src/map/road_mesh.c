@@ -1133,6 +1133,112 @@ static void emit_crossing(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds
     }
 }
 
+/* Twin 1.435 m standard-gauge steel tram rails & sleepers from PTST railway=tram polylines. */
+static void emit_tram_track(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsmt_pt_route_t *rt) {
+    if (rt->pt_count < 2U) return;
+    ds_vec4_t rail_steel = {0.62f, 0.65f, 0.70f, 1.0f};
+    ds_vec4_t ballast_col = {0.42f, 0.40f, 0.38f, 1.0f};
+    ds_vec4_t sleeper_col = {0.30f, 0.27f, 0.24f, 1.0f};
+    ds_vec2_t z = {0.0f, 0.0f};
+    const float half_gauge = 0.7175f; /* 1435 mm standard gauge */
+    const float rail_hw = 0.048f;
+
+    float dist_acc = 0.0f;
+    for (uint32_t pi = 0; pi + 1U < rt->pt_count; ++pi) {
+        ds_dsmt_pt3_t a = tile->pt_pts[rt->first_pt + pi];
+        ds_dsmt_pt3_t b = tile->pt_pts[rt->first_pt + pi + 1U];
+        float dx = b.x - a.x;
+        float dz = b.z - a.z;
+        float len = hypotf(dx, dz);
+        if (len < 0.2f) continue;
+
+        float ux = dx / len;
+        float uz = dz / len;
+        float rx = -uz;
+        float rz = ux;
+        float yaw = -atan2f(ux, -uz);
+
+        int steps = (int)ceilf(len / 8.0f);
+        if (steps < 1) steps = 1;
+        if (steps > 32) steps = 32;
+
+        for (int si = 0; si < steps; ++si) {
+            float t0 = (float)si / (float)steps;
+            float t1 = (float)(si + 1) / (float)steps;
+            float ax = a.x + dx * t0, az = a.z + dz * t0;
+            float bx = a.x + dx * t1, bz = a.z + dz * t1;
+            float ya = elev_or_dem(tile, ax, a.y + (b.y - a.y) * t0, az);
+            float yb = elev_or_dem(tile, bx, a.y + (b.y - a.y) * t1, bz);
+
+            float yba = ya + 0.145f;
+            float ybb = yb + 0.145f;
+            ds_vec3_t ba0 = {ax - rx * 1.12f, yba, az - rz * 1.12f};
+            ds_vec3_t ba1 = {ax + rx * 1.12f, yba, az + rz * 1.12f};
+            ds_vec3_t bb1 = {bx + rx * 1.12f, ybb, bz + rz * 1.12f};
+            ds_vec3_t bb0 = {bx - rx * 1.12f, ybb, bz - rz * 1.12f};
+            vb_quad(solid, ba0, ba1, bb1, bb0, z, z, z, z, ballast_col);
+
+            float yra = ya + 0.238f;
+            float yrb = yb + 0.238f;
+            for (int side = -1; side <= 1; side += 2) {
+                float off = (float)side * half_gauge;
+                ds_vec3_t r0 = {ax + rx * (off - rail_hw), yra, az + rz * (off - rail_hw)};
+                ds_vec3_t r1 = {ax + rx * (off + rail_hw), yra, az + rz * (off + rail_hw)};
+                ds_vec3_t r2 = {bx + rx * (off + rail_hw), yrb, bz + rz * (off + rail_hw)};
+                ds_vec3_t r3 = {bx + rx * (off - rail_hw), yrb, bz + rz * (off - rail_hw)};
+                vb_quad(solid, r0, r1, r2, r3, z, z, z, z, rail_steel);
+            }
+        }
+
+        float pos = fmodf(dist_acc, 1.4f);
+        if (pos > 0.01f) pos = 1.4f - pos;
+        while (pos < len) {
+            float t = pos / len;
+            float sx = a.x + dx * t;
+            float sz = a.z + dz * t;
+            float sy = elev_or_dem(tile, sx, a.y + (b.y - a.y) * t, sz) + 0.175f;
+            vb_box(solid, (ds_vec3_t){sx, sy, sz}, yaw, 0.96f, 0.025f, 0.11f, sleeper_col);
+            pos += 1.4f;
+        }
+        dist_acc += len;
+    }
+}
+
+/* Real German Haltestelle (green/yellow "H" bus/tram stop sign + modern waiting shelter). */
+static void emit_pt_stop(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsmt_pt_stop_t *st) {
+    float gy = elev_or_dem(tile, st->x, st->y, st->z);
+    float box_yaw = -st->yaw_rad;
+    float fx = sinf(st->yaw_rad);
+    float fz = -cosf(st->yaw_rad);
+    float rx = cosf(st->yaw_rad);
+    float rz = sinf(st->yaw_rad);
+
+    ds_vec4_t pole_col = {0.26f, 0.29f, 0.34f, 1.0f};
+    ds_vec4_t h_green = {0.06f, 0.56f, 0.24f, 1.0f};
+    ds_vec4_t h_yel = {0.98f, 0.82f, 0.10f, 1.0f};
+    ds_vec4_t roof_col = {0.18f, 0.22f, 0.28f, 1.0f};
+    ds_vec4_t glass_col = {0.62f, 0.78f, 0.88f, 1.0f};
+    ds_vec4_t bench_col = {0.58f, 0.38f, 0.22f, 1.0f};
+
+    vb_box(solid, (ds_vec3_t){st->x, gy + 1.45f, st->z}, 0.0f, 0.045f, 1.45f, 0.045f, pole_col);
+    vb_box(solid, (ds_vec3_t){st->x, gy + 2.68f, st->z}, box_yaw, 0.27f, 0.27f, 0.04f, h_green);
+    vb_box(solid, (ds_vec3_t){st->x, gy + 2.68f, st->z}, box_yaw, 0.21f, 0.21f, 0.05f, h_yel);
+    vb_box(solid, (ds_vec3_t){st->x - rx * 0.07f, gy + 2.68f, st->z - rz * 0.07f}, box_yaw, 0.025f, 0.13f, 0.058f, h_green);
+    vb_box(solid, (ds_vec3_t){st->x + rx * 0.07f, gy + 2.68f, st->z + rz * 0.07f}, box_yaw, 0.025f, 0.13f, 0.058f, h_green);
+    vb_box(solid, (ds_vec3_t){st->x, gy + 2.68f, st->z}, box_yaw, 0.08f, 0.025f, 0.058f, h_green);
+    vb_box(solid, (ds_vec3_t){st->x, gy + 1.48f, st->z}, box_yaw, 0.18f, 0.28f, 0.06f, (ds_vec4_t){0.93f, 0.94f, 0.96f, 1.0f});
+
+    if ((st->flags & 1U) != 0U || st->kind == DS_PT_TRAM) {
+        float sx = st->x + fx * 2.2f + rx * 0.9f;
+        float sz = st->z + fz * 2.2f + rz * 0.9f;
+        vb_box(solid, (ds_vec3_t){sx, gy + 2.38f, sz}, box_yaw, 0.72f, 0.07f, 1.85f, roof_col);
+        vb_box(solid, (ds_vec3_t){sx + rx * 0.58f, gy + 1.18f, sz + rz * 0.58f}, box_yaw, 0.04f, 1.14f, 1.72f, glass_col);
+        vb_box(solid, (ds_vec3_t){sx + rx * 0.58f - fx * 1.70f, gy + 1.18f, sz + rz * 0.58f - fz * 1.70f}, box_yaw, 0.06f, 1.18f, 0.06f, pole_col);
+        vb_box(solid, (ds_vec3_t){sx + rx * 0.58f + fx * 1.70f, gy + 1.18f, sz + rz * 0.58f + fz * 1.70f}, box_yaw, 0.06f, 1.18f, 0.06f, pole_col);
+        vb_box(solid, (ds_vec3_t){sx + rx * 0.25f, gy + 0.50f, sz + rz * 0.25f}, box_yaw, 0.22f, 0.06f, 1.35f, bench_col);
+    }
+}
+
 void ds_tile_gpu_build(
     const ds_tile_data_t *tile,
     const ds_country_profile_t *profile,
@@ -1396,6 +1502,17 @@ void ds_tile_gpu_build(
     /* 6. German street furniture (Laternen, Leitpfosten, Leitplanken). */
     for (uint32_t i = 0; i < tile->prop_count; ++i) {
         emit_prop(&solid, tile, &tile->props[i]);
+    }
+
+    /* 6b. Real OSM/GTFS Public Transit steel tram tracks & German Haltestellen (PTST chunk). */
+    for (uint32_t i = 0; i < tile->pt_route_count; ++i) {
+        const ds_dsmt_pt_route_t *rt = &tile->pt_routes[i];
+        if (rt->kind == DS_PT_TRAM || (rt->flags & DS_PT_FLAG_DEDICATED_TRACK) != 0U) {
+            emit_tram_track(&solid, tile, rt);
+        }
+    }
+    for (uint32_t i = 0; i < tile->pt_stop_count; ++i) {
+        emit_pt_stop(&solid, tile, &tile->pt_stops[i]);
     }
 
     /* 7. GPU-instanced vegetation per-species buffers (exclude any tree overlapping roads or bridges). */

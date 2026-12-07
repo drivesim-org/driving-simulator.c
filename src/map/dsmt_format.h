@@ -4,7 +4,7 @@
  * Shared directly between the C23 WASM client and the native C23 Map Builder.
  * All multi-byte integers and IEEE-754 floats are stored in little-endian order.
  * Supports core v0.1.0 chunks (STRT, ROAD, BLDG, SIGN, TLGT, XING) and optional
- * v0.2.0+ chunks (DEMH, VEGT, PROP, POIS).
+ * v0.2.0+ chunks (DEMH, VEGT, PROP, POIS, PTST).
  */
 
 #ifndef DRIVESIM_MAP_DSMT_FORMAT_H
@@ -223,6 +223,37 @@ typedef struct {
     ds_prop_kind_t kind;
 } ds_dsmt_prop_t;
 
+typedef enum : uint8_t {
+    DS_PT_BUS = 0,
+    DS_PT_TRAM = 1,
+} ds_pt_kind_t;
+
+typedef enum : uint8_t {
+    DS_PT_FLAG_DEDICATED_TRACK = 1U << 0, /* Real railway=tram / light_rail steel rails */
+    DS_PT_FLAG_ONEWAY = 1U << 1,          /* Directed OSM route relation */
+} ds_pt_flags_t;
+
+typedef struct {
+    uint32_t ref_off;     /* OSM route ref ("5", "51", "61", "62") */
+    uint32_t dest_off;    /* OSM route headsign/to ("Baunatal", "Großenritte") */
+    uint32_t first_pt;    /* Index into pt_pts[] */
+    uint32_t pt_count;    /* Number of 3D polyline points */
+    uint16_t headway_s;   /* Scheduled interval in seconds */
+    ds_pt_kind_t kind;    /* Bus or Tram */
+    uint8_t flags;        /* ds_pt_flags_t */
+    uint32_t color_rgb;   /* Route livery/line color (0xRRGGBB) */
+} ds_dsmt_pt_route_t;
+
+typedef struct {
+    float x;
+    float y;
+    float z;
+    float yaw_rad;
+    uint32_t name_off;    /* OSM Haltestelle stop name */
+    ds_pt_kind_t kind;    /* Bus or Tram stop */
+    uint8_t flags;        /* bit 0: has passenger shelter */
+} ds_dsmt_pt_stop_t;
+
 typedef struct {
     float x;
     float y;
@@ -270,6 +301,14 @@ typedef struct {
 
     ds_dsmt_poi_t *pois;
     uint32_t poi_count;
+
+    /* Optional v0.6.0 Public Transit (PTST) real OSM/GTFS routes, tram tracks & stops. */
+    ds_dsmt_pt_route_t *pt_routes;
+    uint32_t pt_route_count;
+    ds_dsmt_pt3_t *pt_pts;
+    uint32_t pt_pt_count;
+    ds_dsmt_pt_stop_t *pt_stops;
+    uint32_t pt_stop_count;
 } ds_tile_data_t;
 
 uint32_t ds_crc32(const uint8_t *data, size_t len);

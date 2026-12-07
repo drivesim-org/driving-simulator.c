@@ -102,6 +102,13 @@ typedef struct {
     GLuint signs_atlas_tex;
     GLuint facade_tex;
     GLuint roof_tex;
+
+    /* Dynamic C23 procedural emissive LED destination matrix atlas for public transit */
+    GLuint led_atlas_tex;
+    GLuint led_quad_vao;
+    GLuint led_quad_vbo;
+    char led_cache_key[DS_MAX_TRANSIT][64];
+
     ds_glb_model_t vehicle_model;
     uint32_t frame_idx;
     bool initialized;

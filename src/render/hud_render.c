@@ -144,6 +144,46 @@ void ds_hud_draw_minimap(
             }
         }
 
+        /* Real OSM/GTFS tram tracks (golden rail corridor). */
+        for (uint32_t pi_r = 0; pi_r < slot->data.pt_route_count; ++pi_r) {
+            const ds_dsmt_pt_route_t *pr = &slot->data.pt_routes[pi_r];
+            if (pr->kind != DS_PT_TRAM || pr->pt_count < 2U) continue;
+            if (pr->first_pt + pr->pt_count > slot->data.pt_pt_count) continue;
+            ds_vec4_t tram_col = {0.82f, 0.58f, 0.08f, 0.94f};
+            for (uint32_t pi = 0; pi + 1U < pr->pt_count; ++pi) {
+                ds_dsmt_pt3_t a = slot->data.pt_pts[pr->first_pt + pi];
+                ds_dsmt_pt3_t b = slot->data.pt_pts[pr->first_pt + pi + 1U];
+                float ax = (a.x + toff.x) - veh->pos.x;
+                float az = (a.z + toff.z) - veh->pos.z;
+                float bx = (b.x + toff.x) - veh->pos.x;
+                float bz = (b.z + toff.z) - veh->pos.z;
+                if (fminf(fabsf(ax), fabsf(bx)) > world_radius_m * 1.6f &&
+                    fminf(fabsf(az), fabsf(bz)) > world_radius_m * 1.6f) {
+                    continue;
+                }
+                float rax = c_rot * ax + s_rot * az;
+                float raz = -s_rot * ax + c_rot * az;
+                float rbx = c_rot * bx + s_rot * bz;
+                float rbz = -s_rot * bx + c_rot * bz;
+                hb_line_thick(&buf, cx + rax * px_per_m, cy + raz * px_per_m, cx + rbx * px_per_m, cy + rbz * px_per_m, 1.5f * dpr, tram_col);
+            }
+        }
+
+        /* Real OSM Haltestellen (German green-yellow H markers). */
+        for (uint32_t si_p = 0; si_p < slot->data.pt_stop_count; ++si_p) {
+            const ds_dsmt_pt_stop_t *st = &slot->data.pt_stops[si_p];
+            float ax = (st->x + toff.x) - veh->pos.x;
+            float az = (st->z + toff.z) - veh->pos.z;
+            if (fabsf(ax) > world_radius_m * 1.3f || fabsf(az) > world_radius_m * 1.3f) continue;
+            float rax = c_rot * ax + s_rot * az;
+            float raz = -s_rot * ax + c_rot * az;
+            float sx = cx + rax * px_per_m;
+            float sy = cy + raz * px_per_m;
+            float rdot = 2.4f * dpr;
+            hb_rect(&buf, sx - rdot - 0.7f * dpr, sy - rdot - 0.7f * dpr, sx + rdot + 0.7f * dpr, sy + rdot + 0.7f * dpr, (ds_vec4_t){0.08f, 0.45f, 0.22f, 0.96f});
+            hb_rect(&buf, sx - rdot, sy - rdot, sx + rdot, sy + rdot, (ds_vec4_t){0.98f, 0.84f, 0.14f, 0.98f});
+        }
+
         for (uint32_t ti = 0; ti < slot->data.tlight_count; ++ti) {
             const ds_dsmt_tlight_t *tl = &slot->data.tlights[ti];
             float ax = (tl->x + toff.x) - veh->pos.x;

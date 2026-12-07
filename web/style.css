@@ -229,6 +229,12 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
   animation: ds-pulse 0.8s ease-in-out infinite;
 }
 
+/* Offline PWA Cache Indicator Pill (visible only when navigator.onLine is false) */
+.offline-pill {
+  display: inline-flex; align-items: center; gap: 4px; font-weight: 800; font-size: 0.78rem;
+  color: #92400e; background: rgba(254, 243, 199, 0.96); border-color: #f59e0b;
+}
+
 /* Live StVO Violation Instructor Toast */
 .stvo-toast {
   position: fixed; top: 64px; left: 50%; transform: translateX(-50%);

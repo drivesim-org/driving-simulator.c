@@ -98,7 +98,7 @@ typedef struct {
     char trail_json[16384];
     char violations_json[8192];
     char traffic_json[2048];
-    char env_json[2048];
+    char env_json[8192];
 } ds_app_t;
 
 ds_result_t ds_app_init(ds_app_t *app);

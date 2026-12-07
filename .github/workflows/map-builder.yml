@@ -75,7 +75,7 @@ jobs:
             -o map-work/region.osm
           ls -lh map-work/region.osm
 
-      - name: Compile .dsmt v1 tiles (DEMH, VEGT, PROP, POIS), routing graph & search index
+      - name: Compile .dsmt v1 tiles (DEMH, VEGT, PROP, POIS, PTST), routing graph & search index
         run: |
           mkdir -p map-pages
           REGION="${{ github.event.inputs.region || 'de-he-baunatal-kassel' }}"
@@ -136,7 +136,7 @@ jobs:
           <ul>
           {items}
           </ul>
-          <h2>Static Map Tiles (.dsmt v1 + DEM + Routing Graph)</h2>
+          <h2>Static Map Tiles (.dsmt v1 + DEM + PTST Transit + Routing Graph)</h2>
           <p>CORS-enabled static map store (Baunatal &amp; Kassel, Hesse):</p>
           <p><a href="manifest.json">manifest.json</a> · <a href="search_index.json">search_index.json</a> · <a href="routing_graph.dsrg">routing_graph.dsrg</a></p>
           </body></html>

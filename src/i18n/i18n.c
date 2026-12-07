@@ -161,6 +161,8 @@ static const char *const DS_STRINGS[DS_LANG_COUNT][DS_STR_COUNT] = {
         [DS_STR_MAN_FAILED] = "Try Again (Pylon hit or overshoot)",
         [DS_STR_RETRY] = "Retry",
         [DS_STR_JACKKNIFE_WARN] = "Trailer angle warning!",
+        [DS_STR_OFFLINE_CACHED] = "Offline · Cached",
+        [DS_STR_PT_REAL_ROUTES] = "Real OSM/GTFS Routes",
     },
     [DS_LANG_DE] = {
         [DS_STR_APP_TITLE] = "DriveSim 2: Deine Straßen",
@@ -302,6 +304,8 @@ static const char *const DS_STRINGS[DS_LANG_COUNT][DS_STR_COUNT] = {
         [DS_STR_MAN_FAILED] = "Nochmal versuchen (Pylone / Bremsweg)",
         [DS_STR_RETRY] = "Wiederholen",
         [DS_STR_JACKKNIFE_WARN] = "Anhänger-Knickwinkel-Warnung!",
+        [DS_STR_OFFLINE_CACHED] = "Offline · Gecacht",
+        [DS_STR_PT_REAL_ROUTES] = "Echte OSM/GTFS-Linien",
     },
     [DS_LANG_RU] = {
         [DS_STR_APP_TITLE] = "DriveSim 2: Твои Улицы",
@@ -443,6 +447,8 @@ static const char *const DS_STRINGS[DS_LANG_COUNT][DS_STR_COUNT] = {
         [DS_STR_MAN_FAILED] = "Попробуйте ещё раз (конус / тормозной путь)",
         [DS_STR_RETRY] = "Повторить",
         [DS_STR_JACKKNIFE_WARN] = "Опасный угол складывания прицепа!",
+        [DS_STR_OFFLINE_CACHED] = "Офлайн · Кеш",
+        [DS_STR_PT_REAL_ROUTES] = "Реальные маршруты OSM/GTFS",
     },
     [DS_LANG_ES] = {
         [DS_STR_APP_TITLE] = "DriveSim 2: Tus Calles",
@@ -584,6 +590,8 @@ static const char *const DS_STRINGS[DS_LANG_COUNT][DS_STR_COUNT] = {
         [DS_STR_MAN_FAILED] = "Reintentar (cono / distancia de frenado)",
         [DS_STR_RETRY] = "Reintentar",
         [DS_STR_JACKKNIFE_WARN] = "¡Alerta de ángulo del remolque!",
+        [DS_STR_OFFLINE_CACHED] = "Sin conexión · Caché",
+        [DS_STR_PT_REAL_ROUTES] = "Rutas reales OSM/GTFS",
     },
     [DS_LANG_FR] = {
         [DS_STR_APP_TITLE] = "DriveSim 2: Tes Rues",
@@ -725,6 +733,8 @@ static const char *const DS_STRINGS[DS_LANG_COUNT][DS_STR_COUNT] = {
         [DS_STR_MAN_FAILED] = "Réessayer (cône / distance de freinage)",
         [DS_STR_RETRY] = "Réessayer",
         [DS_STR_JACKKNIFE_WARN] = "Alerte angle de remorque !",
+        [DS_STR_OFFLINE_CACHED] = "Hors ligne · Cache",
+        [DS_STR_PT_REAL_ROUTES] = "Lignes réelles OSM/GTFS",
     },
 };
 

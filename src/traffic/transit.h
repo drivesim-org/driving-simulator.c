@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* DriveSim 2: Your Streets — Public transit simulation (NVV City Bus & KVG Tram, StVO § 20) */
+/* DriveSim 2: Your Streets — Real OSM/GTFS Public Transit Simulation (NVV Bus & KVG Tram, StVO § 20) */
 
 #ifndef DRIVESIM_TRAFFIC_TRANSIT_H
 #define DRIVESIM_TRAFFIC_TRANSIT_H
@@ -11,24 +11,31 @@
 #include "vehicle/vehicle_def.h"
 #include "vehicle/vehicle_physics.h"
 
-#define DS_MAX_TRANSIT 6
+#define DS_MAX_TRANSIT 10
 
 typedef enum : uint8_t {
-    DS_TRANSIT_BUS = 0, /* NVV Stadtbus (blue/white, 12.2 m, stops with Warnblinker) */
-    DS_TRANSIT_TRAM = 1, /* KVG Kassel RegioTram / Line 5 (yellow/slate, 16.4 m) */
+    DS_TRANSIT_BUS = 0,  /* NVV Stadtbus (blue/white, 12 m, real bus routes & StVO § 20 Warnblinker) */
+    DS_TRANSIT_TRAM = 1, /* KVG Kassel Tram (yellow/slate, 16 m, strictly on railway=tram tracks) */
 } ds_transit_kind_t;
 
 typedef struct {
     bool active;
     ds_transit_kind_t kind;
-    char line_code[12]; /* e.g. "Bus 61", "Bus 51", "Tram 5" */
+    char line_ref[12];      /* Raw route number for LED boards: "5", "51", "61", "62" */
+    char destination[40];   /* Real OSM/GTFS headsign for front LED: "Baunatal", "Großenritte" */
+    char line_code[16];     /* Human-readable map badge: "Tram 5", "Bus 61" */
+    char stop_name[40];     /* Current/last real Haltestelle name */
+    uint32_t line_color_rgb;
 
+    bool using_pt_route;    /* True when following a real .dsmt PTST route polyline */
     uint32_t tile_x;
     uint32_t tile_y;
-    uint32_t road_idx;
+    uint32_t road_idx;      /* Fallback ROAD index when !using_pt_route */
+    uint32_t pt_route_idx;  /* Real PTST route index when using_pt_route */
     uint32_t seg_idx;
     float seg_t;
     int8_t dir_sign;
+    uint16_t headway_s;
 
     ds_vec3_t pos;
     float yaw_rad;
@@ -38,10 +45,10 @@ typedef struct {
     float width_m;
     float wheel_roll_rad;
 
-    bool at_stop; /* Stopped at Haltestelle with passengers boarding */
-    float stop_timer_s; /* Remaining dwell seconds */
+    bool at_stop;           /* Stopped at real Haltestelle with passengers boarding */
+    float stop_timer_s;     /* Remaining dwell seconds */
     float dist_since_stop_m;
-    bool hazard_on; /* Flashing Warnblinker at stop (triggers StVO § 20 walking speed!) */
+    bool hazard_on;         /* Flashing Warnblinker at stop (triggers StVO § 20 walking speed!) */
     bool hazard_blink_lit;
     bool brake_lights;
     bool headlights;
@@ -51,6 +58,7 @@ typedef struct {
 typedef struct {
     ds_transit_veh_t vehs[DS_MAX_TRANSIT];
     uint8_t active_count;
+    bool real_routes_loaded; /* True when loaded .dsmt tiles supply PTST routes */
     uint32_t rng_state;
     float blink_clock;
 

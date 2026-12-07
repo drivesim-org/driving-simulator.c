@@ -14,6 +14,7 @@ Covers Baunatal <-> Kassel & surrounding North Hesse:
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import heapq
 import io
@@ -25,6 +26,7 @@ import sys
 import tempfile
 import urllib.request
 import xml.etree.ElementTree as ET
+import zipfile
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -91,6 +93,14 @@ POI_HEALTH = 5
 POI_FOOD = 6
 POI_GOV = 7
 POI_LANDMARK = 8
+
+# Public Transit (PTST chunk) constants matching src/map/dsmt_format.h
+PT_BUS = 0
+PT_TRAM = 1
+PT_FLAG_DEDICATED_TRACK = 1 << 0
+PT_FLAG_ONEWAY = 1 << 1
+PT_DEFAULT_BUS_COLOR = 0x0A5699   # NVV blue
+PT_DEFAULT_TRAM_COLOR = 0xF2BA16  # KVG yellow
 
 BLDG_PALETTE = [
     0xECE6DC, 0xE5DDD0, 0xF0ECE4, 0xDFD5C4,
@@ -354,15 +364,140 @@ class TerrariumDEM:
         return e - ELEV_REF_M
 
 
+def load_gtfs_enrichment(gtfs_path: Path | None) -> dict[str, dict]:
+    """Optional GTFS (e.g. NVV / DELFI) static feed enrichment: route_short_name -> headsigns & color."""
+    info: dict[str, dict] = {}
+    if not gtfs_path or not gtfs_path.is_file():
+        return info
+    try:
+        with zipfile.ZipFile(gtfs_path, "r") as zf:
+            route_id_to_ref: dict[str, str] = {}
+            if "routes.txt" in zf.namelist():
+                with io.TextIOWrapper(zf.open("routes.txt"), encoding="utf-8-sig") as f:
+                    for row in csv.DictReader(f):
+                        rid = (row.get("route_id") or "").strip()
+                        ref = sanitize_tab(row.get("route_short_name") or "")
+                        if rid and ref:
+                            route_id_to_ref[rid] = ref
+                            ent = info.setdefault(ref, {"headsigns": [], "color": None})
+                            col = (row.get("route_color") or "").strip().lstrip("#")
+                            if len(col) == 6:
+                                try:
+                                    ent["color"] = int(col, 16)
+                                except ValueError:
+                                    pass
+            if "trips.txt" in zf.namelist():
+                with io.TextIOWrapper(zf.open("trips.txt"), encoding="utf-8-sig") as f:
+                    for row in csv.DictReader(f):
+                        ref = route_id_to_ref.get((row.get("route_id") or "").strip())
+                        hs = sanitize_tab(row.get("trip_headsign") or "")
+                        if ref and hs:
+                            hs_list = info[ref]["headsigns"]
+                            if hs not in hs_list and len(hs_list) < 4:
+                                hs_list.append(hs[:36])
+        print(f"[map-builder] Loaded GTFS enrichment for {len(info)} lines from {gtfs_path.name}")
+    except Exception as exc:
+        print(f"[map-builder] Warning: failed to read GTFS {gtfs_path}: {exc}", file=sys.stderr)
+    return info
+
+
+def parse_interval_seconds(val: str | None, default_s: int) -> int:
+    if not val:
+        return default_s
+    s = val.strip().lower()
+    if ":" in s:
+        parts = [parse_int(p, 0) for p in s.split(":")]
+        if len(parts) == 3:
+            secs = parts[0] * 3600 + parts[1] * 60 + parts[2]
+        elif len(parts) == 2:
+            secs = parts[0] * 60 + parts[1]
+        else:
+            secs = default_s
+    else:
+        mins = parse_int(s, 0)
+        secs = mins * 60 if mins > 0 else default_s
+    return max(180, min(3600, secs if secs > 0 else default_s))
+
+
+def extract_route_ref(tags: dict[str, str], is_tram: bool) -> str:
+    ref = sanitize_tab(tags.get("ref"))
+    if ref:
+        return ref[:10]
+    name = sanitize_tab(tags.get("name"))
+    for tok in name.replace(":", " ").replace(";", " ").split():
+        if any(ch.isdigit() for ch in tok) and len(tok) <= 6:
+            return tok
+    return "5" if is_tram else "51"
+
+
+def extract_route_dest(tags: dict[str, str], stop_refs: list[int], node_tags: dict[int, dict[str, str]]) -> str:
+    to_val = sanitize_tab(tags.get("to"))
+    if to_val:
+        return to_val[:36]
+    name = sanitize_tab(tags.get("name"))
+    for sep in ("=>", "->", "→", "–", "—", " - "):
+        if sep in name:
+            cand = name.split(sep)[-1].strip()
+            if cand:
+                return cand[:36]
+    for nid in reversed(stop_refs):
+        nt = node_tags.get(nid)
+        if nt and nt.get("name"):
+            return sanitize_tab(nt["name"])[:36]
+    return ""
+
+
+def chain_way_members(way_refs: list[int], way_nds_map: dict[int, list[int]]) -> list[list[int]]:
+    """Chain consecutive OSM route relation ways into directed continuous node-ID lists."""
+    chains: list[list[int]] = []
+    cur: list[int] = []
+
+    valid_ways = [way_nds_map[wid] for wid in way_refs if wid in way_nds_map and len(way_nds_map[wid]) >= 2]
+    for idx, nds in enumerate(valid_ways):
+        if not cur:
+            # Align initial way direction by peeking at the following way if connected
+            if idx + 1 < len(valid_ways):
+                nxt = valid_ways[idx + 1]
+                if nds[-1] in (nxt[0], nxt[-1]):
+                    cur = list(nds)
+                elif nds[0] in (nxt[0], nxt[-1]):
+                    cur = list(reversed(nds))
+                else:
+                    cur = list(nds)
+            else:
+                cur = list(nds)
+            continue
+
+        if cur[-1] == nds[0]:
+            cur.extend(nds[1:])
+        elif cur[-1] == nds[-1]:
+            cur.extend(list(reversed(nds))[1:])
+        elif cur[0] == nds[-1] and len(cur) <= 12:
+            cur = list(reversed(cur)) + nds[1:]
+        elif cur[0] == nds[0] and len(cur) <= 12:
+            cur = list(reversed(cur)) + list(reversed(nds))[1:]
+        else:
+            if len(cur) >= 2:
+                chains.append(cur)
+            cur = list(nds)
+
+    if len(cur) >= 2:
+        chains.append(cur)
+    return chains
+
+
 def parse_osm_xml(osm_path: Path):
     nodes: dict[int, tuple[float, float]] = {}
     node_tags: dict[int, dict[str, str]] = {}
     roads: list[dict] = []
+    tram_ways: list[dict] = []
     buildings: list[dict] = []
     green_areas: list[dict] = []
     pois_raw: list[dict] = []
     addresses: list[dict] = []
     rail_crossings: list[tuple[float, float]] = []
+    pt_stop_nodes: list[dict] = []
+    pt_relations: list[dict] = []
 
     context = ET.iterparse(str(osm_path), events=("end",))
     for _, elem in context:
@@ -377,6 +512,21 @@ def parse_osm_xml(osm_path: Path):
                 node_tags[nid] = tags
                 if tags.get("railway") == "level_crossing":
                     rail_crossings.append((lat, lon))
+
+                # Real OSM public transit stops (Haltestellen)
+                hw_n = tags.get("highway", "")
+                rw_n = tags.get("railway", "")
+                pt_n = tags.get("public_transport", "")
+                is_tram_stop = (rw_n == "tram_stop") or (pt_n in ("stop_position", "platform") and (tags.get("tram") == "yes" or tags.get("light_rail") == "yes"))
+                is_bus_stop = (hw_n == "bus_stop") or (pt_n in ("stop_position", "platform") and tags.get("bus") == "yes")
+                if is_tram_stop or is_bus_stop:
+                    sname = sanitize_tab(tags.get("name") or tags.get("description") or "")
+                    shelter = 1 if tags.get("shelter") == "yes" else 0
+                    if is_tram_stop:
+                        pt_stop_nodes.append({"nid": nid, "lat": lat, "lon": lon, "kind": PT_TRAM, "shelter": shelter, "name": sname})
+                    if is_bus_stop:
+                        pt_stop_nodes.append({"nid": nid, "lat": lat, "lon": lon, "kind": PT_BUS, "shelter": shelter, "name": sname})
+
                 pcat = classify_poi(tags)
                 if pcat is not None and ("name" in tags or pcat in (POI_FUEL, POI_PARKING)):
                     pname = sanitize_tab(tags.get("name") or tags.get("operator") or tags.get("amenity") or tags.get("shop"))
@@ -404,8 +554,13 @@ def parse_osm_xml(osm_path: Path):
             nds = [int(nd.attrib["ref"]) for nd in elem.findall("nd")]
             tags = {t.attrib["k"]: t.attrib["v"] for t in elem.findall("tag")}
             hw = tags.get("highway")
+            rw = tags.get("railway")
             if hw in ROAD_CLASS and len(nds) >= 2:
                 roads.append({"id": wid, "nds": nds, "tags": tags})
+                if tags.get("embedded_rails") in ("tram", "light_rail", "yes") or rw in ("tram", "light_rail"):
+                    tram_ways.append({"id": wid, "nds": nds, "tags": tags})
+            elif rw in ("tram", "light_rail") and len(nds) >= 2:
+                tram_ways.append({"id": wid, "nds": nds, "tags": tags})
             elif "building" in tags and len(nds) >= 4:
                 buildings.append({"id": wid, "nds": nds, "tags": tags})
                 pcat = classify_poi(tags)
@@ -441,9 +596,29 @@ def parse_osm_xml(osm_path: Path):
                 green_areas.append({"id": wid, "nds": nds, "tags": tags})
             elem.clear()
         elif tag_name == "relation":
+            tags = {t.attrib["k"]: t.attrib["v"] for t in elem.findall("tag")}
+            if tags.get("type") == "route" and tags.get("route") in ("bus", "tram", "light_rail"):
+                rid = int(elem.attrib["id"])
+                way_refs: list[int] = []
+                stop_refs: list[int] = []
+                for m in elem.findall("member"):
+                    mtype = m.attrib.get("type", "")
+                    mrole = m.attrib.get("role", "")
+                    mref = int(m.attrib["ref"])
+                    if mtype == "way":
+                        if mrole not in ("platform", "platform_entry_only", "platform_exit_only", "stop", "stop_entry_only", "stop_exit_only"):
+                            way_refs.append(mref)
+                    elif mtype == "node":
+                        if "stop" in mrole or "platform" in mrole:
+                            stop_refs.append(mref)
+                if way_refs:
+                    pt_relations.append({"id": rid, "tags": tags, "way_refs": way_refs, "stop_refs": stop_refs})
             elem.clear()
 
-    return nodes, node_tags, roads, buildings, green_areas, pois_raw, addresses, rail_crossings
+    return (
+        nodes, node_tags, roads, tram_ways, buildings, green_areas,
+        pois_raw, addresses, rail_crossings, pt_stop_nodes, pt_relations
+    )
 
 
 @dataclass
@@ -458,6 +633,8 @@ class TileBucket:
     vegts: list[str] = field(default_factory=list)
     props: list[str] = field(default_factory=list)
     pois: list[str] = field(default_factory=list)
+    pt_routes: list[str] = field(default_factory=list)
+    pt_stops: list[str] = field(default_factory=list)
 
 
 def write_routing_graph(out_path: Path, g_nodes: list[tuple[float, float]], g_edges: list[tuple[int, int, float, int, int, int, str]]):
@@ -496,15 +673,24 @@ def build_tiles(
     zoom: int,
     bbox: tuple[float, float, float, float],
     use_dem: bool,
+    gtfs_path: Path | None = None,
 ) -> None:
     min_lat, min_lon, max_lat, max_lon = bbox
+    gtfs_info = load_gtfs_enrichment(gtfs_path)
     dem = TerrariumDEM(DEM_ZOOM)
     if use_dem:
         dem.prefetch_bbox(min_lat, min_lon, max_lat, max_lon)
 
     print(f"[map-builder] Parsing {osm_path} ...")
-    nodes, node_tags, roads, buildings, green_areas, pois_raw, addresses, rail_crossings = parse_osm_xml(osm_path)
-    print(f"[map-builder] Loaded {len(nodes)} nodes, {len(roads)} roads, {len(buildings)} buildings, {len(pois_raw)} POIs, {len(addresses)} addresses")
+    (
+        nodes, node_tags, roads, tram_ways, buildings, green_areas,
+        pois_raw, addresses, rail_crossings, pt_stop_nodes, pt_relations
+    ) = parse_osm_xml(osm_path)
+    print(
+        f"[map-builder] Loaded {len(nodes)} nodes, {len(roads)} roads, {len(tram_ways)} tram ways, "
+        f"{len(pt_relations)} transit relations, {len(pt_stop_nodes)} transit stops, "
+        f"{len(buildings)} buildings, {len(pois_raw)} POIs, {len(addresses)} addresses"
+    )
 
     buckets: dict[tuple[int, int], TileBucket] = {}
     street_index: dict[tuple[str, str], tuple[float, float, str]] = {}  # (city, street) -> (lat, lon, postcode)
@@ -1221,6 +1407,203 @@ def build_tiles(
         ly = dem.sample_rel_y(po["lat"], po["lon"])
         get_bucket(tx, ty).pois.append(f"POIS\t{lx:.2f}\t{ly:.2f}\t{lz:.2f}\t{po['cat']}\t{po['name']}")
 
+    # 6b. Real Public Transit (PTST chunk): OSM route=tram / route=bus relations, railway=tram tracks & real Haltestellen
+    road_way_nds: dict[int, list[int]] = {pr["id"]: pr["nds"] for pr in parsed_roads}
+    tram_way_nds: dict[int, list[int]] = {}
+    tram_node_y: dict[int, float] = {}
+    for tw in tram_ways:
+        valid = [nid for nid in tw["nds"] if nid in nodes]
+        if len(valid) < 2:
+            continue
+        tram_way_nds[tw["id"]] = valid
+        ttags = tw["tags"]
+        bval = ttags.get("bridge", "").strip().lower()
+        tlayer = parse_signed_int(ttags.get("layer"), 0)
+        is_t_bridge = (bool(bval) and bval not in ("no", "false", "0")) or tlayer > 0
+        for nid in valid:
+            if nid in node_road_y:
+                tram_node_y[nid] = node_road_y[nid]
+            elif nid not in tram_node_y:
+                lat_n, lon_n = nodes[nid]
+                tram_node_y[nid] = dem.sample_rel_y(lat_n, lon_n) + (4.8 if is_t_bridge else 0.0)
+
+    def node_pt_elev(nid: int, is_tram: bool) -> float:
+        if is_tram and nid in tram_node_y:
+            return tram_node_y[nid]
+        if nid in node_road_y:
+            return node_road_y[nid]
+        lat_n, lon_n = nodes[nid]
+        return dem.sample_rel_y(lat_n, lon_n)
+
+    def emit_pt_chain_to_tiles(
+        chain_nds: list[int],
+        kind: int,
+        flags: int,
+        headway_s: int,
+        color_rgb: int,
+        ref: str,
+        dest: str,
+        tile_route_dedup: dict[tuple[int, int], set],
+    ) -> int:
+        # Build 3D geo polyline with gentle subdivision so bridge/hill elevation follows smoothly
+        pts_geo: list[tuple[float, float, float]] = []
+        for i in range(len(chain_nds) - 1):
+            u, v = chain_nds[i], chain_nds[i + 1]
+            if u not in nodes or v not in nodes:
+                continue
+            lat0, lon0 = nodes[u]
+            lat1, lon1 = nodes[v]
+            y0 = node_pt_elev(u, kind == PT_TRAM)
+            y1 = node_pt_elev(v, kind == PT_TRAM)
+            m_lat_c, m_lon_c = geo_origin_scales(lat0)
+            sd = math.hypot((lon1 - lon0) * m_lon_c, (lat1 - lat0) * m_lat_c)
+            steps = max(1, int(math.ceil(sd / 32.0))) if sd > 36.0 else 1
+            for si in range(steps):
+                f = si / steps
+                la = lat0 + (lat1 - lat0) * f
+                lo = lon0 + (lon1 - lon0) * f
+                yi = y0 + (y1 - y0) * f if (u in node_road_y or v in node_road_y or u in tram_node_y or v in tram_node_y) else dem.sample_rel_y(la, lo)
+                pts_geo.append((la, lo, yi))
+        last_n = chain_nds[-1]
+        if last_n in nodes:
+            la, lo = nodes[last_n]
+            pts_geo.append((la, lo, node_pt_elev(last_n, kind == PT_TRAM)))
+        if len(pts_geo) < 2:
+            return 0
+
+        touched: set[tuple[int, int]] = set()
+        for la, lo, _ in pts_geo:
+            tx, ty = geo_to_tile(la, lo, zoom)
+            if tile_in_region(tx, ty):
+                touched.add((tx, ty))
+
+        emitted = 0
+        for tx, ty in touched:
+            bucket = get_bucket(tx, ty)
+            if len(bucket.pt_routes) >= 42:
+                continue
+            olat, olon, m_lat, m_lon = tile_origins[(tx, ty)]
+            # Slice continuous local sub-chains within tile + 55m overlap margin for seamless tile transitions
+            sub_chains: list[list[tuple[float, float, float]]] = []
+            cur_sub: list[tuple[float, float, float]] = []
+            for la, lo, yv in pts_geo:
+                lx, lz = to_local(la, lo, olat, olon, m_lat, m_lon)
+                if abs(lx) <= 445.0 and abs(lz) <= 445.0:
+                    cur_sub.append((lx, yv, lz))
+                else:
+                    if len(cur_sub) >= 2:
+                        sub_chains.append(cur_sub)
+                    cur_sub = []
+            if len(cur_sub) >= 2:
+                sub_chains.append(cur_sub)
+
+            seen_set = tile_route_dedup.setdefault((tx, ty), set())
+            for sc in sub_chains:
+                # Skip ultra-short stubs (< 14m)
+                clen = sum(math.hypot(sc[i + 1][0] - sc[i][0], sc[i + 1][2] - sc[i][2]) for i in range(len(sc) - 1))
+                if clen < 14.0:
+                    continue
+                dkey = (
+                    kind, ref, dest,
+                    int(round(sc[0][0] / 20.0)), int(round(sc[0][2] / 20.0)),
+                    int(round(sc[-1][0] / 20.0)), int(round(sc[-1][2] / 20.0)),
+                )
+                if dkey in seen_set:
+                    continue
+                seen_set.add(dkey)
+                pts_str = ";".join(f"{x:.2f},{y:.3f},{z:.2f}" for (x, y, z) in sc)
+                bucket.pt_routes.append(
+                    f"PTROUTE\t{kind}\t{flags}\t{headway_s}\t{color_rgb:06x}\t{ref}\t{dest}\t{len(sc)}\t{pts_str}"
+                )
+                emitted += 1
+        return emitted
+
+    tile_route_dedup: dict[tuple[int, int], set] = {}
+    covered_tram_ways: set[int] = set()
+    total_pt_route_segs = 0
+    tram_ref_samples: list[tuple[float, float, str, str, int]] = []
+
+    for rel in pt_relations:
+        rtags = rel["tags"]
+        rtype = rtags.get("route", "")
+        is_tram = rtype in ("tram", "light_rail")
+        kind = PT_TRAM if is_tram else PT_BUS
+        ref = extract_route_ref(rtags, is_tram)
+        dest = extract_route_dest(rtags, rel["stop_refs"], node_tags)
+        g_ent = gtfs_info.get(ref)
+        if not dest and g_ent and g_ent["headsigns"]:
+            dest = g_ent["headsigns"][0]
+        headway_s = parse_interval_seconds(rtags.get("interval"), 600 if is_tram else 900)
+        default_col = PT_DEFAULT_TRAM_COLOR if is_tram else PT_DEFAULT_BUS_COLOR
+        if rtags.get("colour") or rtags.get("color"):
+            col_hex = parse_color_hex(rtags.get("colour") or rtags.get("color"), 0)
+        elif g_ent and g_ent["color"] is not None:
+            col_hex = g_ent["color"]
+        else:
+            col_hex = default_col
+
+        src_map = tram_way_nds if is_tram else road_way_nds
+        flags = PT_FLAG_ONEWAY | (PT_FLAG_DEDICATED_TRACK if is_tram else 0)
+        chains = chain_way_members(rel["way_refs"], src_map)
+        if not dest and chains:
+            end_nd = chains[-1][-1]
+            if end_nd in nodes:
+                dest = infer_city_plz(nodes[end_nd][0], nodes[end_nd][1])[0]
+        if is_tram:
+            for wid in rel["way_refs"]:
+                if wid in tram_way_nds:
+                    covered_tram_ways.add(wid)
+                    nd0 = tram_way_nds[wid][0]
+                    if nd0 in nodes:
+                        tram_ref_samples.append((nodes[nd0][0], nodes[nd0][1], ref, dest or "Baunatal", col_hex))
+        for ch in chains:
+            total_pt_route_segs += emit_pt_chain_to_tiles(
+                ch, kind, flags, headway_s, col_hex, ref, dest or "Baunatal", tile_route_dedup
+            )
+
+    # Ensure every real railway=tram way in the region gets steel rails + real KVG line metadata even if relation was clipped
+    for wid, nds in tram_way_nds.items():
+        if wid in covered_tram_ways:
+            continue
+        nd0 = nds[0]
+        if nd0 not in nodes:
+            continue
+        la0, lo0 = nodes[nd0]
+        ref, dest, col_hex = "5", "Baunatal", PT_DEFAULT_TRAM_COLOR
+        if tram_ref_samples:
+            best_s = min(tram_ref_samples, key=lambda s: (s[0] - la0) ** 2 + (s[1] - lo0) ** 2)
+            ref, dest, col_hex = best_s[2], best_s[3], best_s[4]
+        total_pt_route_segs += emit_pt_chain_to_tiles(
+            nds, PT_TRAM, PT_FLAG_DEDICATED_TRACK, 600, col_hex, ref, dest, tile_route_dedup
+        )
+
+    # Emit deduplicated real OSM Haltestellen (bus & tram stops) into tiles
+    tile_stop_pts: dict[tuple[int, int, int], list[tuple[float, float]]] = defaultdict(list)
+    total_pt_stops = 0
+    for sn in pt_stop_nodes:
+        lat, lon = sn["lat"], sn["lon"]
+        tx, ty = geo_to_tile(lat, lon, zoom)
+        if not tile_in_region(tx, ty):
+            continue
+        olat, olon, m_lat, m_lon = tile_origins[(tx, ty)]
+        lx, lz = to_local(lat, lon, olat, olon, m_lat, m_lon)
+        skey = (tx, ty, sn["kind"])
+        if any(math.hypot(lx - ox, lz - oz) < 16.0 for (ox, oz) in tile_stop_pts[skey]):
+            continue
+        tile_stop_pts[skey].append((lx, lz))
+        ly = node_pt_elev(sn["nid"], sn["kind"] == PT_TRAM) if sn["nid"] in nodes else dem.sample_rel_y(lat, lon)
+        approaches = node_approaches.get(sn["nid"], [])
+        yaw = heading_yaw_from_vec(approaches[0][0], approaches[0][1]) if approaches else 0.0
+        get_bucket(tx, ty).pt_stops.append(
+            f"PTSTOP\t{lx:.2f}\t{ly:.2f}\t{lz:.2f}\t{yaw:.3f}\t{sn['kind']}\t{sn['shelter']}\t{sn['name']}"
+        )
+        total_pt_stops += 1
+
+    print(
+        f"[map-builder] Public Transit (PTST): {len(pt_relations)} OSM route relations, "
+        f"{total_pt_route_segs} tile route polylines, {total_pt_stops} real stops, {len(tram_way_nds)} tram tracks"
+    )
+
     # 7. Compile all non-empty tiles with 33x33 seamless DEMH heightmap grids via native C23 dsmt_writer
     tiles_out = out_dir / "tiles" / str(zoom)
     tiles_out.mkdir(parents=True, exist_ok=True)
@@ -1229,7 +1612,7 @@ def build_tiles(
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_path = Path(tmpdir)
         for (tx, ty), bucket in sorted(buckets.items()):
-            if not bucket.roads and not bucket.bldgs:
+            if not bucket.roads and not bucket.bldgs and not bucket.pt_routes:
                 continue
             olat, olon, m_lat, m_lon = tile_origins[(tx, ty)]
             b_min_lat, b_max_lat, b_min_lon, b_max_lon = tile_bounds(tx, ty, zoom)
@@ -1270,6 +1653,10 @@ def build_tiles(
                     f.write(row + "\n")
                 for row in bucket.pois:
                     f.write(row + "\n")
+                for row in bucket.pt_routes:
+                    f.write(row + "\n")
+                for row in bucket.pt_stops:
+                    f.write(row + "\n")
 
             tile_dir = tiles_out / str(tx)
             tile_dir.mkdir(parents=True, exist_ok=True)
@@ -1283,6 +1670,7 @@ def build_tiles(
                 "bytes": size, "sha": sha,
                 "roads": len(bucket.roads), "buildings": len(bucket.bldgs),
                 "trees": len(bucket.vegts), "pois": len(bucket.pois),
+                "pt_routes": len(bucket.pt_routes), "pt_stops": len(bucket.pt_stops),
             })
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1291,11 +1679,17 @@ def build_tiles(
     manifest = {
         "format": "dsmt",
         "format_version": 1,
-        "engine_version": "0.2.1",
+        "engine_version": "0.6.0",
         "zoom": zoom,
         "elev_ref_m": ELEV_REF_M,
         "routing_graph": "routing_graph.dsrg",
         "search_index": "search_index.json",
+        "ptst_summary": {
+            "osm_relations": len(pt_relations),
+            "tile_routes": total_pt_route_segs,
+            "stops": total_pt_stops,
+            "tram_tracks": len(tram_way_nds),
+        },
         "default_spawn": {
             "label": "Friedrich-Ebert-Allee, 34225 Baunatal",
             "country_iso": country_iso,
@@ -1368,7 +1762,7 @@ def build_tiles(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="DriveSim 2 v0.2.1 Map Builder (OSM + DEM -> .dsmt + DSRG)")
+    ap = argparse.ArgumentParser(description="DriveSim 2 v0.6.0 Map Builder (OSM + GTFS + DEM -> .dsmt + DSRG)")
     ap.add_argument("--osm", required=True, type=Path)
     ap.add_argument("--writer", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
@@ -1376,6 +1770,7 @@ def main() -> int:
     ap.add_argument("--country", default="DE")
     ap.add_argument("--zoom", type=int, default=15)
     ap.add_argument("--bbox", default="51.235,9.380,51.335,9.530", help="min_lat,min_lon,max_lat,max_lon")
+    ap.add_argument("--gtfs", type=Path, default=None, help="Optional static GTFS zip for headsign/color enrichment")
     ap.add_argument("--no-dem", action="store_true")
     args = ap.parse_args()
 
@@ -1392,6 +1787,7 @@ def main() -> int:
         zoom=args.zoom,
         bbox=(parts[0], parts[1], parts[2], parts[3]),
         use_dem=not args.no_dem,
+        gtfs_path=args.gtfs,
     )
     return 0
 
