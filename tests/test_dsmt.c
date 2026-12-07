@@ -164,6 +164,39 @@ void test_dsmt_run(void) {
     ds_tile_free(&conf_parsed);
     free(conf_bin);
 
+    /* HVBG v0.6.2 tile test: DSMT_FLAG_HVBG_TERRAIN persists across round-trip, ds_tile_sample_elev()
+     * matches exact WebGL2 triangle split (tx <= tz vs tx > tz), road_layer_y_tile stays strictly
+     * inside [0.00..0.025m] on top of baked +0.08m vertices, and LoD2 roof ridge decimeters persist.
+     */
+    float saddle_dem[4] = {0.0f, 0.0f, 0.0f, 4.0f};
+    ds_dsmt_bldg_t lod2_b = {
+        .first_pt = 0U, .pt_count = 4U, .base_y = 0.0f, .height_m = 6.2f,
+        .levels = 2U, .roof_shape = DS_ROOF_SHED, .bldg_type = 1U, .flags = 34U, /* 3.4m LoD2 ridge */
+        .color_rgb = 0xEFE8DCU, .name_off = 30U,
+    };
+    ds_tile_data_t hvbg_src = ml_tile;
+    hvbg_src.header.flags = DSMT_FLAG_CONFORMED_DEM | DSMT_FLAG_HVBG_TERRAIN;
+    hvbg_src.dem_heights = saddle_dem;
+    hvbg_src.bldgs = &lod2_b;
+    hvbg_src.bldg_count = 1U;
+    hvbg_src.bldg_pts = bpts;
+    hvbg_src.bldg_pt_count = 4U;
+    hvbg_src.strings = pool;
+    hvbg_src.strings_len = (uint32_t)sizeof(pool);
+    uint8_t *hvbg_bin = nullptr;
+    size_t hvbg_len = 0;
+    DS_CHECK(ds_tile_serialize(&hvbg_src, &hvbg_bin, &hvbg_len) == DS_OK);
+    ds_tile_data_t hvbg_parsed = {};
+    DS_CHECK(ds_tile_parse(hvbg_bin, hvbg_len, &hvbg_parsed) == DS_OK);
+    DS_CHECK((hvbg_parsed.header.flags & DSMT_FLAG_HVBG_TERRAIN) != 0U);
+    DS_CHECK(hvbg_parsed.bldg_count == 1U && hvbg_parsed.bldgs[0].roof_shape == DS_ROOF_SHED && hvbg_parsed.bldgs[0].flags == 34U);
+    /* At (0,0) -> tx=0.5, tz=0.5 -> triangle (0,0)-(0,1)-(1,1) gives 0.5*h11 = 2.0m (whereas bilinear gives 1.0m)! */
+    DS_CHECK_NEAR(ds_tile_sample_elev(&hvbg_parsed, 0.0f, 0.0f, nullptr, nullptr), 2.0f, 1e-4f);
+    DS_CHECK_NEAR(ds_road_layer_y_tile(&hvbg_parsed, DS_ROAD_SECONDARY), 0.017f, 1e-5f);
+    DS_CHECK_NEAR(ds_tram_rail_offset_y(&hvbg_parsed), 0.095f, 1e-5f);
+    ds_tile_free(&hvbg_parsed);
+    free(hvbg_bin);
+
     /* Corrupt payload -> CRC32 rejection. */
     bin[bin_len - 1] ^= 0xFFU;
     ds_tile_data_t bad = {};

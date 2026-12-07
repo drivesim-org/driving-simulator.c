@@ -20,6 +20,35 @@ float ds_road_layer_y(ds_road_class_t rc) {
     }
 }
 
+float ds_road_layer_y_tile(const ds_tile_data_t *tile, ds_road_class_t rc) {
+    if (tile != nullptr && (tile->header.flags & DSMT_FLAG_HVBG_TERRAIN) != 0U) {
+        /* Stored road vertex Y is already strictly DEMH_tri + 0.080m; add only tiny class
+         * priority separation (0.000..0.025m) so intersections never Z-fight and asphalt
+         * stays tightly inside [+0.080m .. +0.105m] above bare-earth DGM1 terrain.
+         */
+        switch (rc) {
+            case DS_ROAD_MOTORWAY: return 0.025f;
+            case DS_ROAD_TRUNK: return 0.022f;
+            case DS_ROAD_PRIMARY: return 0.020f;
+            case DS_ROAD_SECONDARY: return 0.017f;
+            case DS_ROAD_TERTIARY: return 0.014f;
+            case DS_ROAD_RESIDENTIAL: return 0.011f;
+            case DS_ROAD_UNCLASSIFIED: return 0.009f;
+            case DS_ROAD_LIVING_STREET: return 0.007f;
+            case DS_ROAD_SERVICE: return 0.004f;
+            default: return 0.000f;
+        }
+    }
+    return ds_road_layer_y(rc);
+}
+
+float ds_tram_rail_offset_y(const ds_tile_data_t *tile) {
+    if (tile != nullptr && (tile->header.flags & DSMT_FLAG_HVBG_TERRAIN) != 0U) {
+        return 0.095f;
+    }
+    return 0.238f;
+}
+
 float ds_road_surface_eval(
     const ds_tile_data_t *tile,
     const ds_dsmt_road_t *road,
@@ -31,14 +60,14 @@ float ds_road_surface_eval(
 ) {
     if (tile == nullptr || road == nullptr) return 0.0f;
     t = ds_clampf(t, 0.0f, 1.0f);
-    float layer = ds_road_layer_y(road->road_class);
+    float layer = ds_road_layer_y_tile(tile, road->road_class);
     float pt_y = ds_lerpf(pa.y, pb.y, t);
 
-    /* Conformed v0.6.1+ tiles have globally smoothed, grade-clamped per-node road heights
-     * and road-corridor conformed DEMH: return exact planar segment elevation + layer so
-     * WebGL2 road triangles and 4-wheel tire physics agree to 0.000mm everywhere!
+    /* Conformed v0.6.1+ and HVBG v0.6.2+ tiles have globally consistent road heights
+     * matching DEMH: return exact planar segment elevation + tile layer so WebGL2 road
+     * triangles and 4-wheel tire physics agree to 0.000mm everywhere!
      */
-    if ((tile->header.flags & DSMT_FLAG_CONFORMED_DEM) != 0U) {
+    if ((tile->header.flags & (DSMT_FLAG_CONFORMED_DEM | DSMT_FLAG_HVBG_TERRAIN)) != 0U) {
         return pt_y + layer;
     }
 
@@ -176,7 +205,8 @@ void ds_surface_query_tile_local(
 
             float d = sqrtf(d_sq);
             float road_y = ds_road_surface_eval(tile, r, pa, pb, t, lx, lz);
-            float clear = road_y - (dem_pt + ds_road_layer_y(r->road_class));
+            float hvbg_base = ((tile->header.flags & DSMT_FLAG_HVBG_TERRAIN) != 0U) ? 0.08f : 0.0f;
+            float clear = road_y - (dem_pt + hvbg_base + ds_road_layer_y_tile(tile, r->road_class));
             bool is_bridge_seg = (r->flags & DS_ROAD_FLAG_BRIDGE) != 0U || clear > 0.55f;
 
             /* Elevated bridges have railings at their edge: never pull ground vehicles onto a bridge from outside. */

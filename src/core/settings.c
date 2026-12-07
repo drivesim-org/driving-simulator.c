@@ -24,7 +24,7 @@ void ds_settings_init_defaults(ds_settings_t *s) {
         .gfx_quality = DS_GFX_MEDIUM,
         .shadows_enabled = true,
         .antialias_enabled = true,
-        .satellite_layer = false,
+        .satellite_layer = true,
         .virtual_mirrors = false,
         .smart_cockpit_look = true,
         .cockpit_opacity = 1.0f,

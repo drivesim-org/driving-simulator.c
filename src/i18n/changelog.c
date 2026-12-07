@@ -5,6 +5,44 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.6.2",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.6.2 — HVBG Open Data Overhaul: 1m LiDAR DGM1 Terrain, Real LoD2 3D Buildings, Ground-Bound Roads & DOP20 Aerial Ground",
+            [DS_LANG_DE] = "v0.6.2 — HVBG Open-Data-Umbau: DGM1-Lasergelände, echte LoD2-3D-Gebäude, bodengebundene Straßen & DOP20-Luftbilder",
+            [DS_LANG_RU] = "v0.6.2 — Капитальный ремонт 3D-карты на Open Data HVBG: рельеф DGM1, реальные здания LoD2, жёсткая привязка дорог и аэроснимки DOP20",
+            [DS_LANG_ES] = "v0.6.2 — Renovación Open Data HVBG: terreno láser DGM1, edificios 3D LoD2 reales, carreteras pegadas al suelo y ortofotos DOP20",
+            [DS_LANG_FR] = "v0.6.2 — Refonte Open Data HVBG : relief LiDAR DGM1, bâtiments 3D LoD2 réels, routes ancrées au sol et orthophotos DOP20",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Official Hesse HVBG DGM1 Bare-Earth Terrain (dl-de/zero-2-0): replaced coarse 30 m satellite elevation with official 1 m LiDAR DGM1 bare-earth topography downsampled cleanly to ~4 m indexed DEMH grids with 0.000 m tile seams — completely eliminating roof/tree radar bumps and stair-stepping hills.\n"
+                "- Strict Road-to-Ground Binding (Zero Sinking & Zero Floating/Stacked Streets): every road is subdivided into 5–8 m segments and bound strictly to rendered DEMH triangles at +0.08 m; bare OSM layer tags no longer lift ordinary roads into floating stacks (only explicit bridge=* ways elevate with smooth 20–30 m approach ramps).\n"
+                "- Realistic City Look (HVBG LoD2 + DOP20 WebP + Procedural Shaders): official HVBG LoD2 3D cadastral buildings with true heights and gabled/hipped/shed roofs, crisp procedural GLSL plaster/window facades and German clay roof tiles (Ziegel), and real HVBG DOP20 aerial orthophotos compressed to compact WebP enabled by default on terrain.\n"
+                "- Stricter Automated Map Quality Validation: Map Builder verifies every regular road vertex sits strictly within [0.00 m, +0.15 m] above DEMH with <= 15% slope, <= 0.30 m step, and seamless tile boundaries; HVBG dl-de/zero-2-0 attribution added to LICENSES.md.",
+            [DS_LANG_DE] =
+                "- Amtliches HVBG-DGM1-Lasergelände (dl-de/zero-2-0): Das grobe 30-m-Satelliten-DEM wurde durch das amtliche hessische 1-m-LiDAR-DGM1 ersetzt, sauber auf ~4 m indexierte DEMH-Gitter ausgedünnt mit 0,000-m-Kachelnähten — Schluss mit Dach-/Baum-Störhügeln.\n"
+                "- Harte Straßen-Boden-Bindung (kein Einsinken, keine schwebenden Ebenen): Alle Straßen werden in 5–8-m-Segmente unterteilt und exakt auf DEMH +0,08 m gelegt; bloße OSM-layer-Tags erzeugen keine gestapelten Schwebestraßen mehr (nur explizite bridge=*-Brücken mit weichen 20–30-m-Rampen).\n"
+                "- Realistisches Stadtbild (HVBG LoD2 + DOP20 WebP + Prozedurale Shader): Amtliche HVBG-LoD2-3D-Gebäude mit echten Höhen und Sattel-/Walm-/Pultdächern, scharfe prozedurale Putz-/Fenster-Fassaden und Ziegeldächer sowie echte HVBG-DOP20-Luftbilder als kompaktes WebP standardmäßig auf dem Gelände aktiv.\n"
+                "- Verschärfte automatische Kartenprüfung: validate_tiles.py prüft für jeden regulären Straßenknoten strikt 0,00 m <= Höhe über DEMH <= 0,15 m, Steigung <= 15 % und nahtlose Kachelgrenzen; Lizenzhinweis dl-de/zero-2-0 in LICENSES.md dokumentiert.",
+            [DS_LANG_RU] =
+                "- Точный лазерный рельеф HVBG DGM1 (dl-de/zero-2-0): грубый 30-метровый спутниковый DEM заменён официальным лазерным рельефом земли Гессен DGM1 (без шума крыш и деревьев), аккуратно прореженным до ~4 м в индексную сетку DEMH с бесшовным совпадением стыков тайлов (0,000 м).\n"
+                "- Жёсткая привязка дорог к земле (без провалов и «летающих» улиц): длинные дороги разбиты на короткие сегменты по 5–8 м, высота каждого узла обычной дороги вычисляется строго по DEMH с фиксированным смещением +0,08 м; тег layer без явного bridge=* или tunnel=* больше не создаёт «этажерки» из улиц, а настоящие мосты имеют плавные заезды 20–30 м.\n"
+                "- Реалистичный облик города (HVBG LoD2 + DOP20 WebP + процедурные шейдеры): реальные 3D-здания HVBG LoD2 с настоящими высотами и двускатными/вальмовыми/односкатными крышами, чёткие процедурные фасады с окнами и черепица (Ziegel), а также настоящие аэроснимки HVBG DOP20 в компактном WebP, включённые по умолчанию.\n"
+                "- Усиленная автовалидация карт и лицензии: перед сборкой проверяется, что ни одна вершина обычной дороги не уходит под DEMH и не висит выше +0,15 м, без ступенек > 0,30 м и уклонов > 15%; лицензия HVBG dl-de/zero-2-0 зафиксирована в LICENSES.md.",
+            [DS_LANG_ES] =
+                "- Terreno láser oficial HVBG DGM1 (dl-de/zero-2-0): reemplaza el DEM satelital de 30 m por topografía LiDAR DGM1 de 1 m remuestreada a ~4 m sin costuras (0,000 m).\n"
+                "- Anclaje estricto de carreteras al suelo (+0,08 m): teselación de 5–8 m, anulación de calles apiladas por layer sin bridge=*, y rampas suaves de 20–30 m en puentes reales.\n"
+                "- Aspecto urbano realista (HVBG LoD2 + DOP20 WebP + shaders): edificios 3D catastrales LoD2 con tejados inclinados, fachadas y tejas procedurales nítidas, y ortofotos aéreas DOP20 en WebP activas por defecto.\n"
+                "- Validación estricta en validate_tiles.py (0,00–0,15 m sobre DEMH, pendiente <= 15%) y licencia dl-de/zero-2-0 documentada en LICENSES.md.",
+            [DS_LANG_FR] =
+                "- Relief LiDAR officiel HVBG DGM1 (dl-de/zero-2-0) : remplace le MNT satellitaire de 30 m par le modèle nu DGM1 de 1 m rééchantillonné à ~4 m sans raccord (0,000 m).\n"
+                "- Ancrage strict des routes au sol (+0,08 m) : segments de 5–8 m, suppression des rues empilées issues du tag layer seul, et rampes douces de 20–30 m pour les vrais ponts.\n"
+                "- Rendu urbain réaliste (HVBG LoD2 + DOP20 WebP + shaders) : bâtiments cadastraux 3D LoD2 à toitures inclinées, façades/fenêtres et tuiles procédurales nettes, et orthophotos DOP20 WebP activées par défaut.\n"
+                "- Validation stricte validate_tiles.py (0,00–0,15 m au-dessus du DEMH, pente <= 15 %) et licence dl-de/zero-2-0 ajoutée dans LICENSES.md.",
+        },
+    },
+    {
         .version = "0.6.1",
         .date = "2026-12",
         .title = {

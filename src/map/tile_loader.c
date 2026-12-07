@@ -6,7 +6,7 @@
 #ifdef __EMSCRIPTEN__
 
 #include "map/road_surface.h"
-#include "render/glb_loader.h"
+#include <emscripten.h>
 #include <emscripten/fetch.h>
 #include <math.h>
 #include <stdio.h>
@@ -17,7 +17,6 @@ typedef struct {
     ds_tile_manager_t *mgr;
     int slot_idx;
     ds_tile_id_t expected_id;
-    bool is_fallback;
 } ds_tile_fetch_ctx_t;
 
 static void destroy_slot_resources(ds_tile_slot_t *slot) {
@@ -30,54 +29,96 @@ static void destroy_slot_resources(ds_tile_slot_t *slot) {
     slot->sat_state = 0;
 }
 
-static void request_satellite(ds_tile_manager_t *mgr, int slot_idx, bool fallback);
+static void request_satellite(ds_tile_manager_t *mgr, int slot_idx, int stage);
 
-static void on_sat_loaded(emscripten_fetch_t *fetch) {
-    ds_tile_fetch_ctx_t *ctx = (ds_tile_fetch_ctx_t *)fetch->userData;
-    if (ctx != nullptr && ctx->mgr != nullptr && ctx->slot_idx >= 0 && ctx->slot_idx < DS_TILE_CACHE_SLOTS) {
-        ds_tile_slot_t *slot = &ctx->mgr->slots[ctx->slot_idx];
-        if (slot->state == DS_TILE_READY &&
-            slot->id.zoom == ctx->expected_id.zoom &&
-            slot->id.x == ctx->expected_id.x &&
-            slot->id.y == ctx->expected_id.y) {
-            if (fetch->numBytes > 512) {
-                GLuint tex = ds_gl_texture_from_png((const uint8_t *)fetch->data, (size_t)fetch->numBytes, false);
-                if (tex != 0) {
-                    if (slot->sat_tex != 0) glDeleteTextures(1, &slot->sat_tex);
-                    slot->sat_tex = tex;
-                    slot->sat_state = 2;
-                } else if (!ctx->is_fallback) {
-                    request_satellite(ctx->mgr, ctx->slot_idx, true);
-                } else {
-                    slot->sat_state = 3;
-                }
-            } else if (!ctx->is_fallback) {
-                request_satellite(ctx->mgr, ctx->slot_idx, true);
-            } else {
-                slot->sat_state = 3;
-            }
-        }
-    }
-    free(ctx);
-    emscripten_fetch_close(fetch);
-}
+/* Native browser WebP / JPEG / PNG decoder directly into a pre-allocated WebGL2 texture.
+ * Decodes HVBG DOP20 .webp ground tiles off the main thread via createImageBitmap with zero C library bloat.
+ */
+EM_JS(void, ds_js_load_sat_tex, (
+    const char *url_ptr,
+    uint32_t gl_tex_id,
+    void *mgr_ptr,
+    int slot_idx,
+    uint32_t zoom,
+    uint32_t tx,
+    uint32_t ty,
+    int stage
+), {
+    var url = UTF8ToString(url_ptr);
+    fetch(url, { mode: 'cors', credentials: 'omit' })
+      .then(function(res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.blob();
+      })
+      .then(function(blob) {
+        if (!blob || blob.size < 256) throw new Error('Too small');
+        return createImageBitmap(blob);
+      })
+      .then(function(bmp) {
+        var uploaded = 0;
+        try {
+          var texObj = GL.textures[gl_tex_id];
+          if (texObj && GLctx) {
+            GLctx.activeTexture(GLctx.TEXTURE0);
+            GLctx.bindTexture(GLctx.TEXTURE_2D, texObj);
+            GLctx.pixelStorei(GLctx.UNPACK_FLIP_Y_WEBGL, 0);
+            GLctx.texParameteri(GLctx.TEXTURE_2D, GLctx.TEXTURE_WRAP_S, GLctx.CLAMP_TO_EDGE);
+            GLctx.texParameteri(GLctx.TEXTURE_2D, GLctx.TEXTURE_WRAP_T, GLctx.CLAMP_TO_EDGE);
+            GLctx.texParameteri(GLctx.TEXTURE_2D, GLctx.TEXTURE_MIN_FILTER, GLctx.LINEAR_MIPMAP_LINEAR);
+            GLctx.texParameteri(GLctx.TEXTURE_2D, GLctx.TEXTURE_MAG_FILTER, GLctx.LINEAR);
+            GLctx.texImage2D(GLctx.TEXTURE_2D, 0, GLctx.RGBA, GLctx.RGBA, GLctx.UNSIGNED_BYTE, bmp);
+            GLctx.generateMipmap(GLctx.TEXTURE_2D);
+            GLctx.bindTexture(GLctx.TEXTURE_2D, null);
+            uploaded = 1;
+          }
+        } catch (e) {}
+        try { bmp.close(); } catch (_) {}
+        _ds_on_sat_tex_done(mgr_ptr, slot_idx, zoom, tx, ty, gl_tex_id, stage, uploaded);
+      })
+      .catch(function() {
+        _ds_on_sat_tex_done(mgr_ptr, slot_idx, zoom, tx, ty, gl_tex_id, stage, 0);
+      });
+});
 
-static void on_sat_failed(emscripten_fetch_t *fetch) {
-    ds_tile_fetch_ctx_t *ctx = (ds_tile_fetch_ctx_t *)fetch->userData;
-    if (ctx != nullptr && ctx->mgr != nullptr && ctx->slot_idx >= 0 && ctx->slot_idx < DS_TILE_CACHE_SLOTS) {
-        ds_tile_slot_t *slot = &ctx->mgr->slots[ctx->slot_idx];
-        if (slot->state == DS_TILE_READY &&
-            slot->id.x == ctx->expected_id.x &&
-            slot->id.y == ctx->expected_id.y) {
-            if (!ctx->is_fallback) {
-                request_satellite(ctx->mgr, ctx->slot_idx, true);
-            } else {
-                slot->sat_state = 3;
-            }
-        }
+EMSCRIPTEN_KEEPALIVE void ds_on_sat_tex_done(
+    void *mgr_ptr,
+    int slot_idx,
+    uint32_t zoom,
+    uint32_t tx,
+    uint32_t ty,
+    uint32_t tex_id,
+    int stage,
+    int ok
+) {
+    ds_tile_manager_t *mgr = (ds_tile_manager_t *)mgr_ptr;
+    GLuint tex = (GLuint)tex_id;
+    if (mgr == nullptr || slot_idx < 0 || slot_idx >= DS_TILE_CACHE_SLOTS) {
+        if (tex != 0) glDeleteTextures(1, &tex);
+        return;
     }
-    free(ctx);
-    emscripten_fetch_close(fetch);
+    ds_tile_slot_t *slot = &mgr->slots[slot_idx];
+    bool matches = (slot->state == DS_TILE_READY &&
+                    slot->id.zoom == (uint8_t)zoom &&
+                    slot->id.x == tx &&
+                    slot->id.y == ty);
+    if (!matches) {
+        if (tex != 0) glDeleteTextures(1, &tex);
+        return;
+    }
+    if (ok != 0 && tex != 0) {
+        if (slot->sat_tex != 0 && slot->sat_tex != tex) {
+            glDeleteTextures(1, &slot->sat_tex);
+        }
+        slot->sat_tex = tex;
+        slot->sat_state = 2;
+        return;
+    }
+    if (tex != 0) glDeleteTextures(1, &tex);
+    if (stage < 2) {
+        request_satellite(mgr, slot_idx, stage + 1);
+    } else {
+        slot->sat_state = 3;
+    }
 }
 
 /* Convert WGS84 lat/lon to Web Mercator EPSG:3857 meters for Hesse DOP20 WMS GetMap. */
@@ -87,27 +128,24 @@ static void wgs84_to_mercator(double lat, double lon, double *out_x, double *out
     *out_y = log(tan(DS_PI * 0.25 + rad * 0.5)) * 6378137.0;
 }
 
-static void request_satellite(ds_tile_manager_t *mgr, int slot_idx, bool fallback) {
+static void request_satellite(ds_tile_manager_t *mgr, int slot_idx, int stage) {
     ds_tile_slot_t *slot = &mgr->slots[slot_idx];
     if (slot->state != DS_TILE_READY) return;
     slot->sat_state = 1;
-
-    ds_tile_fetch_ctx_t *ctx = malloc(sizeof(ds_tile_fetch_ctx_t));
-    if (ctx == nullptr) {
-        slot->sat_state = 0;
-        return;
-    }
-    ctx->mgr = mgr;
-    ctx->slot_idx = slot_idx;
-    ctx->expected_id = slot->id;
-    ctx->is_fallback = fallback;
 
     ds_geo_bounds_t b = ds_tile_bounds(slot->id);
     bool in_hesse = (b.min_lat >= 49.3 && b.max_lat <= 51.7 && b.min_lon >= 7.7 && b.max_lon <= 10.3);
 
     char url[512];
-    if (!fallback && in_hesse) {
-        /* Open Hesse Geodatenservice DOP20 aerial orthophoto (CORS enabled, crisp 20cm/px). */
+    if (stage == 0) {
+        /* Primary: pre-baked official HVBG DOP20 WebP tile on CORS static store (PWA offline-cached). */
+        snprintf(
+            url, sizeof(url),
+            "%s/tiles/%u/%u/%u.webp?v=0.6.2",
+            mgr->base_url, (unsigned)slot->id.zoom, slot->id.x, slot->id.y
+        );
+    } else if (stage == 1 && in_hesse) {
+        /* Secondary: live HVBG Open Data DOP20 WMS GetMap (dl-de/zero-2-0, CORS enabled). */
         double minx = 0, miny = 0, maxx = 0, maxy = 0;
         wgs84_to_mercator(b.min_lat, b.min_lon, &minx, &miny);
         wgs84_to_mercator(b.max_lat, b.max_lon, &maxx, &maxy);
@@ -119,8 +157,8 @@ static void request_satellite(ds_tile_manager_t *mgr, int slot_idx, bool fallbac
             minx, miny, maxx, maxy
         );
     } else {
-        /* Global open fallback: Esri World Imagery Slippy tile (CORS enabled). */
-        ctx->is_fallback = true;
+        /* Global open fallback outside Hesse: Esri World Imagery Slippy tile. */
+        stage = 2;
         snprintf(
             url, sizeof(url),
             "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/%u/%u/%u",
@@ -128,14 +166,13 @@ static void request_satellite(ds_tile_manager_t *mgr, int slot_idx, bool fallbac
         );
     }
 
-    emscripten_fetch_attr_t attr;
-    emscripten_fetch_attr_init(&attr);
-    strcpy(attr.requestMethod, "GET");
-    attr.attributes = EMSCRIPTEN_FETCH_LOAD_TO_MEMORY;
-    attr.onsuccess = on_sat_loaded;
-    attr.onerror = on_sat_failed;
-    attr.userData = ctx;
-    emscripten_fetch(&attr, url);
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    if (tex == 0) {
+        slot->sat_state = 3;
+        return;
+    }
+    ds_js_load_sat_tex(url, (uint32_t)tex, mgr, slot_idx, (uint32_t)slot->id.zoom, slot->id.x, slot->id.y, stage);
 }
 
 static void on_tile_loaded(emscripten_fetch_t *fetch) {
@@ -160,7 +197,7 @@ static void on_tile_loaded(emscripten_fetch_t *fetch) {
                 ctx->mgr->loaded_count++;
                 ctx->mgr->newly_loaded_flag = true;
                 if (ctx->mgr->satellite_enabled) {
-                    request_satellite(ctx->mgr, ctx->slot_idx, false);
+                    request_satellite(ctx->mgr, ctx->slot_idx, 0);
                 }
             } else {
                 slot->state = DS_TILE_MISSING;
@@ -215,7 +252,7 @@ void ds_tile_mgr_set_satellite(ds_tile_manager_t *mgr, bool enabled) {
     if (enabled) {
         for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
             if (mgr->slots[i].state == DS_TILE_READY && mgr->slots[i].sat_state == 0) {
-                request_satellite(mgr, i, false);
+                request_satellite(mgr, i, 0);
             }
         }
     }
@@ -264,7 +301,7 @@ static void request_tile(ds_tile_manager_t *mgr, ds_tile_id_t id) {
     if (idx >= 0) {
         mgr->slots[idx].last_used_frame = mgr->frame_counter;
         if (mgr->satellite_enabled && mgr->slots[idx].state == DS_TILE_READY && mgr->slots[idx].sat_state == 0) {
-            request_satellite(mgr, idx, false);
+            request_satellite(mgr, idx, 0);
         }
         return;
     }
@@ -285,10 +322,9 @@ static void request_tile(ds_tile_manager_t *mgr, ds_tile_id_t id) {
     ctx->mgr = mgr;
     ctx->slot_idx = idx;
     ctx->expected_id = id;
-    ctx->is_fallback = false;
 
     char url[320];
-    snprintf(url, sizeof(url), "%s/tiles/%u/%u/%u.dsmt?v=0.6.1", mgr->base_url, (unsigned)id.zoom, id.x, id.y);
+    snprintf(url, sizeof(url), "%s/tiles/%u/%u/%u.dsmt?v=0.6.2", mgr->base_url, (unsigned)id.zoom, id.x, id.y);
 
     emscripten_fetch_attr_t attr;
     emscripten_fetch_attr_init(&attr);

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// DriveSim 2: Your Streets — Offline-First PWA Service Worker (v0.6.1)
-// Caches the C23/WASM app shell, vehicle assets, and loaded .dsmt map tiles (incl. PTST transit)
-// so driving, real bus/tram corridors, stops, and glowing LED boards work seamlessly offline.
+// DriveSim 2: Your Streets — Offline-First PWA Service Worker (v0.6.2)
+// Caches the C23/WASM app shell, vehicle assets, .dsmt map tiles (HVBG DGM1/LoD2/PTST),
+// and HVBG DOP20 .webp aerial ground textures so driving works seamlessly offline.
 
-const SHELL_CACHE = 'drivesim-shell-v0.6.1-1';
-const DATA_CACHE = 'drivesim-tiles-v0.6.1';
-const ASSET_VER = '0.6.1-1';
+const SHELL_CACHE = 'drivesim-shell-v0.6.2-1';
+const DATA_CACHE = 'drivesim-tiles-v0.6.2';
+const ASSET_VER = '0.6.2-1';
 
 const PRECACHE_URLS = [
   './',
@@ -45,6 +45,7 @@ self.addEventListener('activate', (event) => {
 
 function isMapStoreRequest(url) {
   return url.pathname.endsWith('.dsmt') ||
+    url.pathname.endsWith('.webp') ||
     url.pathname.endsWith('.dsrg') ||
     url.pathname.endsWith('/search_index.json') ||
     url.pathname.endsWith('/manifest.json');

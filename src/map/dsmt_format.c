@@ -145,18 +145,31 @@ float ds_tile_sample_elev(
     float h01 = tile->dem_heights[(iz + 1U) * w + ix];
     float h11 = tile->dem_heights[(iz + 1U) * w + ix + 1U];
 
+    float cell_x = span_x / (float)(tile->dem_w - 1U);
+    float cell_z = span_z / (float)(tile->dem_h - 1U);
+
+    if ((tile->header.flags & (DSMT_FLAG_CONFORMED_DEM | DSMT_FLAG_HVBG_TERRAIN)) != 0U) {
+        /* Exact barycentric height matching emit_terrain() quad split along (0,0)-(1,1). */
+        if (tx <= tz) {
+            if (out_dh_dx) *out_dh_dx = (h11 - h01) / cell_x;
+            if (out_dh_dz) *out_dh_dz = (h01 - h00) / cell_z;
+            return (1.0f - tz) * h00 + (tz - tx) * h01 + tx * h11;
+        }
+        if (out_dh_dx) *out_dh_dx = (h10 - h00) / cell_x;
+        if (out_dh_dz) *out_dh_dz = (h11 - h10) / cell_z;
+        return (1.0f - tx) * h00 + (tx - tz) * h10 + tz * h11;
+    }
+
     float hx0 = h00 + (h10 - h00) * tx;
     float hx1 = h01 + (h11 - h01) * tx;
     float h = hx0 + (hx1 - hx0) * tz;
 
     if (out_dh_dx) {
-        float cell_x = span_x / (float)(tile->dem_w - 1U);
         float d0 = h10 - h00;
         float d1 = h11 - h01;
         *out_dh_dx = (d0 + (d1 - d0) * tz) / cell_x;
     }
     if (out_dh_dz) {
-        float cell_z = span_z / (float)(tile->dem_h - 1U);
         *out_dh_dz = (hx1 - hx0) / cell_z;
     }
     return h;
@@ -443,7 +456,7 @@ ds_result_t ds_tile_parse(const uint8_t *buf, size_t len, ds_tile_data_t *out) {
             uint16_t dw = rd_u16(cp + 0);
             uint16_t dh = rd_u16(cp + 2);
             size_t cnt = (size_t)dw * (size_t)dh;
-            if (dw > 129U || dh > 129U || 4U + cnt * 4U > chunk_len) {
+            if (dw > 257U || dh > 257U || 4U + cnt * 4U > chunk_len) {
                 ds_tile_free(out);
                 return DS_ERR_FORMAT;
             }

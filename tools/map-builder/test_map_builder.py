@@ -26,50 +26,111 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import fetch_osm  # noqa: E402
+import hvbg_data  # noqa: E402
 import validate_tiles  # noqa: E402
 
 
-def build_noisy_synthetic_dem(bbox: tuple[float, float, float, float]) -> fetch_osm.TerrariumDEM:
-    """Create a 64x64-per-tile synthetic DEM with a valley, 50% mountainside cliff, and sharp +14m radar spikes."""
+def build_synthetic_dgm1_geotiff(
+    out_dir: Path,
+    bbox: tuple[float, float, float, float],
+) -> hvbg_data.HVBGDGM1Provider:
+    """Create a real EPSG:25832 float32 GeoTIFF DGM1 tile covering bbox (with hills, valley & 50% cliff)
+    and load it through HVBGDGM1Provider to exercise the exact HVBG LiDAR pipeline offline!"""
     min_lat, min_lon, max_lat, max_lon = bbox
-    dem = fetch_osm.TerrariumDEM(zoom=fetch_osm.DEM_ZOOM)
-    tx0, ty1 = fetch_osm.geo_to_tile(min_lat, min_lon, dem.zoom)
-    tx1, ty0 = fetch_osm.geo_to_tile(max_lat, max_lon, dem.zoom)
-    # Place a steep 50% mountain cliff (45m vertical rise over ~80m) directly through the western tile
+    corners = [
+        hvbg_data.latlon_to_utm32(min_lat, min_lon),
+        hvbg_data.latlon_to_utm32(min_lat, max_lon),
+        hvbg_data.latlon_to_utm32(max_lat, min_lon),
+        hvbg_data.latlon_to_utm32(max_lat, max_lon),
+    ]
+    min_e = math.floor(min(c[0] for c in corners) - 80.0)
+    max_e = math.ceil(max(c[0] for c in corners) + 80.0)
+    min_n = math.floor(min(c[1] for c in corners) - 80.0)
+    max_n = math.ceil(max(c[1] for c in corners) + 80.0)
+
+    px_m = 4.0  # 4m synthetic DGM1 GeoTIFF (compact & fast offline while exercising full EPSG:25832 pipeline)
+    w = int(math.ceil((max_e - min_e) / px_m))
+    h = int(math.ceil((max_n - min_n) / px_m))
+
     b00 = fetch_osm.tile_bounds(17240, 10931, 15)
-    cliff_lon = b00[3] - 0.0029  # ~200m west of border_lon, directly across cliff_nds!
-    sz = 64
-    for tx in range(tx0 - 1, tx1 + 2):
-        for ty in range(ty0 - 1, ty1 + 2):
-            elevs = []
-            lon_w = fetch_osm.tile_x_to_lon(tx, dem.zoom)
-            lon_e = fetch_osm.tile_x_to_lon(tx + 1, dem.zoom)
-            for py in range(sz):
-                for px in range(sz):
-                    gx = tx * sz + px
-                    gy = ty * sz + py
-                    plon = lon_w + (lon_e - lon_w) * ((px + 0.5) / sz)
-                    # Base rolling hills + steep ridge + high-frequency radar noise + sharp +14m spike
-                    h = 215.0 + 18.0 * math.sin(gx * 0.14) + 12.0 * math.cos(gy * 0.16)
-                    h += 3.5 * math.sin(gx * 1.1) * math.cos(gy * 1.1)
-                    # Brutal 50%+ mountainside cliff directly across cliff_nds (mirrors Herkules switchbacks)
-                    h += 24.0 * math.tanh((plon - cliff_lon) / 0.00045)
-                    if (px % 11 == 5) and (py % 11 == 5):
-                        h += 14.0  # Brutal DSM roof/treetop radar spike!
-                    elevs.append(h)
-            dem.load_float_tile(tx, ty, sz, sz, elevs)
-    dem.smooth_tiles(passes=2)
-    return dem
+    cliff_e, _ = hvbg_data.latlon_to_utm32(0.5 * (b00[0] + b00[1]), b00[3] - 0.0029)
+
+    vals: list[float] = [0.0] * (w * h)
+    for row in range(h):
+        n = max_n - (row + 0.5) * px_m
+        r_off = row * w
+        for col in range(w):
+            e = min_e + (col + 0.5) * px_m
+            elev = 212.0 + 14.0 * math.sin((e - min_e) * 0.0042) + 9.0 * math.cos((n - min_n) * 0.0046)
+            # Brutal 50% cliff directly across cliff_nds (mirrors Herkules switchbacks)
+            elev += 20.0 * math.tanh((e - cliff_e) / 34.0)
+            vals[r_off + col] = elev
+
+    tif_path = out_dir / "synthetic_dgm1_utm32n.tif"
+    hvbg_data.write_geotiff_float32(tif_path, min_e, max_n, px_m, px_m, w, h, vals)
+
+    prov = hvbg_data.HVBGDGM1Provider(elev_ref_m=fetch_osm.ELEV_REF_M, local_dir=out_dir)
+    loaded = prov.load_local_dir(out_dir)
+    assert loaded == 1, f"Expected 1 synthetic DGM1 GeoTIFF loaded, got {loaded}"
+    return prov
+
+
+def write_synthetic_lod2_citygml(lod2_dir: Path) -> None:
+    """Write a realistic HVBG CityGML LoD2 file with Satteldach (3100), Pultdach (2100), and Walmdach (3200)."""
+    b00 = fetch_osm.tile_bounds(17240, 10931, 15)
+    border_lat, border_lon = b00[0], b00[3]
+    e0, n0 = hvbg_data.latlon_to_utm32(border_lat, border_lon)
+
+    def box_gml(bid: str, de: float, dn: float, w: float, d: float, z0: float, ze: float, zr: float, rcode: str) -> str:
+        e1, e2 = e0 + de, e0 + de + w
+        n1, n2 = n0 + dn, n0 + dn + d
+        nm = 0.5 * (n1 + n2)
+        return f"""  <core:cityObjectMember>
+    <bldg:Building gml:id="{bid}">
+      <bldg:function>31001_1000</bldg:function>
+      <bldg:roofType>{rcode}</bldg:roofType>
+      <bldg:measuredHeight uom="m">{zr - z0:.2f}</bldg:measuredHeight>
+      <bldg:storeysAboveGround>2</bldg:storeysAboveGround>
+      <bldg:boundedBy>
+        <bldg:GroundSurface>
+          <bldg:lod2MultiSurface><gml:MultiSurface><gml:surfaceMember><gml:Polygon><gml:exterior><gml:LinearRing>
+            <gml:posList srsDimension="3">{e1:.2f} {n1:.2f} {z0:.2f} {e2:.2f} {n1:.2f} {z0:.2f} {e2:.2f} {n2:.2f} {z0:.2f} {e1:.2f} {n2:.2f} {z0:.2f} {e1:.2f} {n1:.2f} {z0:.2f}</gml:posList>
+          </gml:LinearRing></gml:exterior></gml:Polygon></gml:surfaceMember></gml:MultiSurface></bldg:lod2MultiSurface>
+        </bldg:GroundSurface>
+      </bldg:boundedBy>
+      <bldg:boundedBy>
+        <bldg:RoofSurface>
+          <bldg:lod2MultiSurface><gml:MultiSurface><gml:surfaceMember><gml:Polygon><gml:exterior><gml:LinearRing>
+            <gml:posList srsDimension="3">{e1:.2f} {n1:.2f} {ze:.2f} {e2:.2f} {n1:.2f} {ze:.2f} {e2:.2f} {nm:.2f} {zr:.2f} {e1:.2f} {nm:.2f} {zr:.2f} {e1:.2f} {n1:.2f} {ze:.2f}</gml:posList>
+          </gml:LinearRing></gml:exterior></gml:Polygon></gml:surfaceMember></gml:MultiSurface></bldg:lod2MultiSurface>
+        </bldg:RoofSurface>
+      </bldg:boundedBy>
+    </bldg:Building>
+  </core:cityObjectMember>"""
+
+    gml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<core:CityModel xmlns:core="http://www.opengis.net/citygml/1.0" '
+        'xmlns:bldg="http://www.opengis.net/citygml/building/1.0" '
+        'xmlns:gml="http://www.opengis.net/gml">\n'
+        + box_gml("DEHE_LOD2_GABLE", 50.0, -45.0, 14.0, 10.0, 210.0, 216.5, 220.2, "3100")
+        + "\n"
+        + box_gml("DEHE_LOD2_SHED", 75.0, -45.0, 12.0, 9.0, 210.0, 215.0, 217.4, "2100")
+        + "\n"
+        + box_gml("DEHE_LOD2_HIP", 100.0, -45.0, 15.0, 11.0, 210.0, 219.2, 222.8, "3200")
+        + "\n</core:CityModel>\n"
+    )
+    lod2_dir.mkdir(parents=True, exist_ok=True)
+    (lod2_dir / "baunatal_lod2.gml").write_text(gml, encoding="utf-8")
 
 
 def write_torture_osm(path: Path) -> tuple[float, float, float, float]:
-    """Generate a 2x2-tile Baunatal synthetic OSM XML covering all tricky elevation & seam cases."""
+    """Generate a 2x2-tile Baunatal synthetic OSM XML covering all tricky elevation, bare-layer & seam cases."""
     zoom = 15
-    # Pick exact tile border between (17240, 10931) / (17241, 10931) / (17240, 10932) / (17241, 10932)
-    b00 = fetch_osm.tile_bounds(17240, 10931, zoom)  # (min_lat, max_lat, min_lon, max_lon)
+    b00 = fetch_osm.tile_bounds(17240, 10931, zoom)
     b11 = fetch_osm.tile_bounds(17241, 10932, zoom)
-    border_lon = b00[3]  # Exact East/West border between tx=17240 and tx=17241
-    border_lat = b00[0]  # Exact North/South border between ty=10931 and ty=10932
+    border_lon = b00[3]
+    border_lat = b00[0]
 
     bbox = (b11[0] + 0.001, b00[2] + 0.001, b00[1] - 0.001, b11[3] - 0.001)
 
@@ -78,7 +139,6 @@ def write_torture_osm(path: Path) -> tuple[float, float, float, float]:
     dlon_m = 1.0 / m_lon
 
     def pt(dx_m: float, dz_m: float) -> tuple[float, float]:
-        # dx_m East (+), dz_m South (+) relative to (border_lat, border_lon)
         return border_lat - dz_m * dlat_m, border_lon + dx_m * dlon_m
 
     nodes: dict[int, tuple[float, float]] = {}
@@ -90,10 +150,8 @@ def write_torture_osm(path: Path) -> tuple[float, float, float, float]:
         nodes[nid] = pt(dx_m, dz_m)
         return nid
 
-    # 1. East-West secondary arterial crossing tx=17240 -> tx=17241 with a split bridge (short 6m + long 44m)
-    #    crossing over a North-South ground underpass!
+    # 1. East-West secondary arterial crossing tx=17240 -> tx=17241 with a split REAL bridge (bridge=yes)
     ew_nodes = [add_node(x, -80.0) for x in (-260, -180, -100, -40, -24, 20, 26, 90, 170, 260)]
-    # Ramp west: ew_nodes[0..3], Bridge long (44m): ew_nodes[3..5], Bridge short (6m): ew_nodes[5..6], Ramp east: ew_nodes[6..9]
 
     # 2. North-South ground underpass passing beneath the bridge at x=0 AND crossing ty=10931 -> ty=10932
     ns_under = [add_node(0.0, z) for z in (-240, -140, -80, -20, 60, 140, 240)]
@@ -112,16 +170,20 @@ def write_torture_osm(path: Path) -> tuple[float, float, float, float]:
     # 5. Real railway=tram track crossing tile border with a Haltestelle stop
     tram_nds = [add_node(-220.0 + k * 55.0, 140.0) for k in range(9)]
 
-    # 6. Building near the junction
+    # 6. Building near the junction (OSM fallback building)
     bpts = [add_node(140.0, 105.0), add_node(156.0, 105.0), add_node(156.0, 120.0), add_node(140.0, 120.0)]
 
-    # 7. Steep 55-node short-segment cliff path (1.4m segments climbing a 45% slope, mirrors Herkules)
+    # 7. Steep 55-node short-segment cliff path (1.4m segments climbing a 45% slope)
     cliff_nds = [add_node(-240.0 + k * 1.4, 30.0 + 4.0 * math.sin(k * 0.3)) for k in range(56)]
 
     # 8. Stacked multi-storey indoor parking garage (should be filtered out cleanly!)
     pg_l0 = [add_node(80.0, -140.0), add_node(80.0, -125.0)]
     pg_l1 = [add_node(80.0, -140.0), add_node(80.0, -125.0)]
     pg_l2 = [add_node(80.0, -140.0), add_node(80.0, -125.0)]
+
+    # 9. Regression test for v0.6.2: Regular road with bare layer=1 and NO bridge=* tag!
+    #    MUST be ignored as a bridge and bound strictly to DEMH + 0.08 m (zero floating!)
+    bare_layer_nds = [add_node(-140.0, 200.0), add_node(-40.0, 200.0), add_node(60.0, 200.0)]
 
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<osm version="0.6">']
     for k_id, (la, lo) in nodes.items():
@@ -142,35 +204,27 @@ def write_torture_osm(path: Path) -> tuple[float, float, float, float]:
             lines.append(f'    <tag k="{k}" v="{v}"/>')
         lines.append('  </way>')
 
-    # Split bridge & approaches
     emit_way(1001, ew_nodes[0:4], {"highway": "secondary", "name": "Glogauer Strasse", "maxspeed": "50"})
     emit_way(1002, ew_nodes[3:6], {"highway": "secondary", "name": "Glogauer Strasse", "bridge": "yes", "layer": "1"})
     emit_way(1003, ew_nodes[5:7], {"highway": "secondary", "name": "Glogauer Strasse", "bridge": "yes", "layer": "1"})
     emit_way(1004, ew_nodes[6:10], {"highway": "secondary", "name": "Glogauer Strasse", "maxspeed": "50"})
 
-    # Underpass road (does NOT share a node with the bridge!)
     emit_way(1005, ns_under, {"highway": "primary", "name": "Friedrich-Ebert-Allee", "maxspeed": "50"})
-
-    # 4-way junction (second way touches j_near_dup 7cm from j_center)
     emit_way(1006, [j_w, j_center, j_e], {"highway": "residential", "name": "Kreuzweg", "maxspeed": "30"})
     emit_way(1007, [j_n, j_near_dup, j_s], {"highway": "residential", "name": "Quergasse", "maxspeed": "30"})
-
-    # Diagonal multi-tile road
     emit_way(1008, diag, {"highway": "tertiary", "name": "Hangstrasse", "maxspeed": "50"})
-
-    # Steep short-segment cliff path (must converge via exact dual-Dijkstra with 0 slope/step/poke defects!)
     emit_way(1009, cliff_nds, {"highway": "service", "name": "Herkulesweg"})
 
-    # Multi-storey indoor parking garage (ground entrance kept, upper indoor levels filtered out)
     emit_way(1010, pg_l0, {"highway": "service", "service": "parking_aisle"})
     emit_way(1011, pg_l1, {"highway": "service", "service": "parking_aisle", "level": "1", "layer": "1", "bridge": "yes"})
     emit_way(1012, pg_l2, {"highway": "service", "indoor": "yes", "level": "2"})
 
-    # Tram track & building
+    # Bare layer=1 road WITHOUT bridge=yes (must NOT float!)
+    emit_way(1013, bare_layer_nds, {"highway": "residential", "name": "BareLayerStrasse", "layer": "1", "maxspeed": "30"})
+
     emit_way(2001, tram_nds, {"railway": "tram", "name": "KVG Linie 5"})
     emit_way(3001, bpts + [bpts[0]], {"building": "residential", "building:levels": "3"})
 
-    # Transit route relations
     lines.append('  <relation id="5001">')
     lines.append('    <member type="way" ref="2001" role=""/>')
     lines.append('    <tag k="type" v="route"/><tag k="route" v="tram"/><tag k="ref" v="5"/><tag k="to" v="Baunatal"/>')
@@ -185,24 +239,34 @@ def write_torture_osm(path: Path) -> tuple[float, float, float, float]:
     return bbox
 
 
-def corrupt_road_spike(dsmt_path: Path) -> None:
-    """Inject a +4.5m vertical cliff into the first road point and recompute CRC32 so validator MUST fail."""
+def _shift_first_regular_road_vertex(dsmt_path: Path, delta_y: float) -> bool:
+    """Shift one regular (non-bridge/non-tunnel/non-ramp) road vertex by delta_y and recompute CRC32."""
     buf = bytearray(dsmt_path.read_bytes())
     chunk_count = struct.unpack_from("<I", buf, 52)[0]
+    mutated = False
     for i in range(chunk_count):
         eoff = 64 + i * 16
         code = buf[eoff : eoff + 4]
         if code == b"ROAD":
             _ver, coff, _clen = struct.unpack_from("<III", buf, eoff + 4)
-            rcnt, pcnt = struct.unpack_from("<II", buf, coff)
-            if rcnt > 0 and pcnt >= 2:
-                pts_base = coff + 8 + rcnt * 40
-                x0, y0, z0 = struct.unpack_from("<fff", buf, pts_base)
-                struct.pack_into("<fff", buf, pts_base, x0, y0 + 4.5, z0)
+            rcnt, _pcnt = struct.unpack_from("<II", buf, coff)
+            pts_base = coff + 8 + rcnt * 40
+            for ri in range(rcnt):
+                roff = coff + 8 + ri * 40
+                _oid, _no, _ro, first_pt, pt_cnt = struct.unpack_from("<QIIII", buf, roff)
+                _rc, _sf, _lf, _lb, _spd, rflags, _wm = struct.unpack_from("<BBBBHHf", buf, roff + 24)
+                if (rflags & (validate_tiles.FLAG_BRIDGE | validate_tiles.FLAG_TUNNEL | validate_tiles.FLAG_RAMP)) == 0 and pt_cnt >= 2:
+                    p_off = pts_base + (first_pt + pt_cnt // 2) * 12
+                    x0, y0, z0 = struct.unpack_from("<fff", buf, p_off)
+                    struct.pack_into("<fff", buf, p_off, x0, y0 + delta_y, z0)
+                    mutated = True
+                    break
             break
-    crc = zlib.crc32(buf[64:]) & 0xFFFFFFFF
-    struct.pack_into("<I", buf, 56, crc)
-    dsmt_path.write_bytes(buf)
+    if mutated:
+        crc = zlib.crc32(buf[64:]) & 0xFFFFFFFF
+        struct.pack_into("<I", buf, 56, crc)
+        dsmt_path.write_bytes(buf)
+    return mutated
 
 
 def corrupt_dem_seam(dsmt_path: Path) -> None:
@@ -224,28 +288,48 @@ def corrupt_dem_seam(dsmt_path: Path) -> None:
     dsmt_path.write_bytes(buf)
 
 
+def test_hvbg_projection_and_lod2() -> None:
+    """Verify Krüger EPSG:25832 <-> WGS84 sub-millimeter round-trip and CityGML LoD2 parsing."""
+    lat0, lon0 = 51.255815, 9.413452  # Baunatal Friedrich-Ebert-Allee
+    e, n = hvbg_data.latlon_to_utm32(lat0, lon0)
+    assert 520000.0 < e < 540000.0 and 5670000.0 < n < 5690000.0, f"Unexpected UTM32N: {(e, n)}"
+    lat1, lon1 = hvbg_data.utm32_to_latlon(e, n)
+    err_m = math.hypot((lat1 - lat0) * 111320.0, (lon1 - lon0) * 70000.0)
+    assert err_m < 0.001, f"UTM32N round-trip error {err_m:.6f}m >= 1mm"
+    print(f"[test_map_builder] Verified EPSG:25832 <-> WGS84 round-trip error={err_m * 1000:.4f}mm")
+
+
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Synthetic multi-tile Map Builder & validator self-test")
+    ap = argparse.ArgumentParser(description="Synthetic multi-tile HVBG Map Builder & validator self-test")
     ap.add_argument("--writer", required=True, type=Path, help="Path to compiled native dsmt_writer binary")
     args = ap.parse_args()
+
+    test_hvbg_projection_and_lod2()
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         osm_path = tmp_dir / "torture.osm"
+        dgm1_dir = tmp_dir / "dgm1"
+        lod2_dir = tmp_dir / "lod2"
         out_dir = tmp_dir / "out"
         bbox = write_torture_osm(osm_path)
-        dem = build_noisy_synthetic_dem(bbox)
+        dgm1_prov = build_synthetic_dgm1_geotiff(dgm1_dir, bbox)
+        write_synthetic_lod2_citygml(lod2_dir)
 
         fetch_osm.build_tiles(
             osm_path=osm_path,
             dsmt_writer=args.writer,
             out_dir=out_dir,
-            region_id="test-synthetic",
+            region_id="test-synthetic-hvbg",
             country_iso="DE",
             zoom=15,
             bbox=bbox,
             use_dem=False,
-            custom_dem=dem,
+            custom_dem=dgm1_prov,
+            use_hvbg=True,
+            hvbg_lod2_dir=lod2_dir,
+            use_dop20=False,
+            dem_grid=65,  # Fast offline grid while exercising exact HVBG DEMH & triangulation pipeline
         )
 
         # 1. Clean build MUST PASS validate_tiles.py with exit 0!
@@ -253,7 +337,7 @@ def main() -> int:
         for line in lines:
             print(line)
         if not ok:
-            print("FAIL: Clean synthetic torture tiles failed validation!", file=sys.stderr)
+            print("FAIL: Clean synthetic HVBG torture tiles failed validation!", file=sys.stderr)
             return 1
 
         dsmt_files = sorted(out_dir.rglob("*.dsmt"))
@@ -261,36 +345,72 @@ def main() -> int:
             print(f"FAIL: Expected 4 tiles (2x2), got {len(dsmt_files)}", file=sys.stderr)
             return 1
 
-        # 2. Injecting a 4.5m cliff spike MUST FAIL validate_tiles.py!
-        broken1 = tmp_dir / "broken_spike"
-        (broken1 / "tiles" / "15").mkdir(parents=True)
+        # Verify BareLayerStrasse (layer=1 WITHOUT bridge=yes) is NOT marked FLAG_BRIDGE and hugs ground strictly!
+        found_bare = False
         for fp in dsmt_files:
-            rel = fp.relative_to(out_dir)
-            dst = broken1 / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(fp.read_bytes())
-        corrupt_road_spike(sorted(broken1.rglob("*.dsmt"))[0])
+            t = validate_tiles.parse_dsmt_file(fp)
+            assert (t.flags & validate_tiles.DSMT_FLAG_HVBG_TERRAIN) != 0, f"Missing DSMT_FLAG_HVBG_TERRAIN on {fp}"
+            for r in t.roads:
+                if r.osm_id == 1013:
+                    found_bare = True
+                    assert (r.flags & validate_tiles.FLAG_BRIDGE) == 0, "Bare layer=1 road erroneously got FLAG_BRIDGE!"
+                    for x, y, z in r.pts:
+                        h_tri, _ = t.sample_dem_tri_and_bilin(x, z)
+                        assert 0.0 <= (y - h_tri) <= 0.15, f"Bare layer=1 road drifted from ground: delta={y - h_tri:.3f}m"
+        assert found_bare, "BareLayerStrasse (osm_id=1013) not found in compiled tiles!"
+        print("[test_map_builder] Verified bare layer=1 road (no bridge=*) stayed strictly ground-bound (0..0.15m)")
+
+        def clone_tiles(dst_root: Path) -> list[Path]:
+            out_list = []
+            for fp in dsmt_files:
+                rel = fp.relative_to(out_dir)
+                dst = dst_root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes(fp.read_bytes())
+                out_list.append(dst)
+            return out_list
+
+        # 2. Injecting a +0.35m floating regular-road vertex MUST FAIL validate_tiles.py (road_floating_above_dem)!
+        broken_float = tmp_dir / "broken_float"
+        cloned_f = clone_tiles(broken_float)
+        assert any(_shift_first_regular_road_vertex(p, +0.35) for p in cloned_f)
+        ok_f, counts_f, _ = validate_tiles.validate_directory(broken_float)
+        if ok_f or "road_floating_above_dem" not in counts_f:
+            print(f"FAIL: Validator failed to catch floating regular road vertex (+0.35m)! counts={counts_f}", file=sys.stderr)
+            return 1
+        print(f"[test_map_builder] Verified validator caught floating regular road vertex ({counts_f})")
+
+        # 3. Injecting a -0.25m sunken regular-road vertex MUST FAIL validate_tiles.py (road_below_dem)!
+        broken_sink = tmp_dir / "broken_sink"
+        cloned_s = clone_tiles(broken_sink)
+        assert any(_shift_first_regular_road_vertex(p, -0.25) for p in cloned_s)
+        ok_s, counts_s, _ = validate_tiles.validate_directory(broken_sink)
+        if ok_s or "road_below_dem" not in counts_s:
+            print(f"FAIL: Validator failed to catch sunken regular road vertex (-0.25m)! counts={counts_s}", file=sys.stderr)
+            return 1
+        print(f"[test_map_builder] Verified validator caught sunken regular road vertex ({counts_s})")
+
+        # 4. Injecting a +4.5m cliff spike MUST FAIL CLI validate_tiles.py!
+        broken1 = tmp_dir / "broken_spike"
+        cloned_1 = clone_tiles(broken1)
+        assert any(_shift_first_regular_road_vertex(p, +4.5) for p in cloned_1)
         res1 = subprocess.run([sys.executable, str(SCRIPT_DIR / "validate_tiles.py"), "--dir", str(broken1)], capture_output=True, text=True)
         if res1.returncode == 0:
             print("FAIL: Validator failed to catch injected +4.5m road cliff spike!", file=sys.stderr)
             return 1
-        print("[test_map_builder] Verified validator caught road cliff spike (exit=1)")
+        print("[test_map_builder] Verified validator CLI caught road cliff spike (exit=1)")
 
-        # 3. Injecting a +1.5m DEMH bump MUST FAIL validate_tiles.py (both demh_seam & dem_above_road)!
+        # 5. Injecting a +1.5m DEMH bump MUST FAIL validate_tiles.py (both demh_seam & dem_above_road)!
         broken2 = tmp_dir / "broken_dem"
-        for fp in dsmt_files:
-            rel = fp.relative_to(out_dir)
-            dst = broken2 / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(fp.read_bytes())
-        corrupt_dem_seam(sorted(broken2.rglob("*.dsmt"))[0])
+        cloned_2 = clone_tiles(broken2)
+        corrupt_dem_seam(cloned_2[0])
         ok2, counts2, _ = validate_tiles.validate_directory(broken2)
         if ok2 or "demh_seam" not in counts2 or "dem_above_road" not in counts2:
             print(f"FAIL: Validator did not catch both demh_seam and dem_above_road! counts={counts2}", file=sys.stderr)
             return 1
         print(f"[test_map_builder] Verified validator caught DEM seam & grass-on-road ({counts2})")
 
-    print("[test_map_builder] ALL SYNTHETIC MULTI-TILE TORTURE TESTS PASSED!")
+    print("[test_map_builder] ALL SYNTHETIC HVBG MULTI-TILE TORTURE TESTS PASSED!")
     return 0
 
 

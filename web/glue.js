@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.6.1)
+// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.6.2)
 // Strictly restricted to browser APIs unavailable directly from WASM:
 // Geolocation, localStorage (settings & favorites), history.pushState/popstate,
 // multi-touch, Web Audio API, Web Speech API, Web Gamepad API, Open-Meteo Live Weather,
@@ -7,7 +7,7 @@
 // light-theme HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.6.1-1';
+  const ASSET_VER = '0.6.2-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
   const TILES_BASE = 'https://drivesim-org.github.io/driving-simulator.c';
@@ -71,7 +71,7 @@
   let audioEnabled = true;
   let voiceGuidance = true;
   let poiFilterMask = 0x1FF;
-  let satelliteEnabled = false;
+  let satelliteEnabled = true;
   let clickTeleportMode = false;
   let latestHud = null;
   let searchIndex = null;
@@ -2467,8 +2467,16 @@
           if (typeof parsed.voice_guidance === 'boolean') voiceGuidance = parsed.voice_guidance;
           if (typeof parsed.poi_filter_mask === 'number') poiFilterMask = parsed.poi_filter_mask;
           if (typeof parsed.satellite_layer === 'boolean') satelliteEnabled = parsed.satellite_layer;
+          // One-time v0.6.2 upgrade: turn on HVBG DOP20 aerial ground texture by default
+          if (!localStorage.getItem('drivesim2_dop20_v062')) {
+            localStorage.setItem('drivesim2_dop20_v062', '1');
+            satelliteEnabled = true;
+            Module._ds_set_satellite(1);
+            saveSettings();
+          }
           if (parsed.weather_mode === 4) fetchLiveWeather(true);
         } else {
+          localStorage.setItem('drivesim2_dop20_v062', '1');
           const navLang = (navigator.language || 'en').slice(0, 2).toLowerCase();
           const idx = LANG_CODES.indexOf(navLang);
           if (idx >= 0) Module._ds_set_lang(idx);
@@ -2488,7 +2496,7 @@
         }
       } catch (_) {}
 
-      fetch(`${TILES_BASE}/search_index.json?v=0.6.1`)
+      fetch(`${TILES_BASE}/search_index.json?v=0.6.2`)
         .then((r) => (r.ok ? r.json() : null))
         .then((idx) => {
           if (idx) {

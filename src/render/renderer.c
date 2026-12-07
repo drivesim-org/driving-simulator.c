@@ -2282,7 +2282,7 @@ static void render_scene_pass(
             glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
 
             /* 1. DEM Terrain mesh with polygon depth offset so grass NEVER Z-fights or pokes through asphalt. */
-            if (slot->gpu.terrain.vert_count > 0) {
+            if (slot->gpu.terrain.idx_count > 0 || slot->gpu.terrain.vert_count > 0) {
                 glEnable(GL_POLYGON_OFFSET_FILL);
                 glPolygonOffset(3.0f, 6.0f);
                 glUniform1i(sh->u_asphalt_mode, 2);
@@ -2296,7 +2296,11 @@ static void render_scene_pass(
                     glUniform1i(sh->u_use_tex, 0);
                 }
                 glBindVertexArray(slot->gpu.terrain.vao);
-                glDrawArrays(GL_TRIANGLES, 0, slot->gpu.terrain.vert_count);
+                if (slot->gpu.terrain.idx_count > 0) {
+                    glDrawElements(GL_TRIANGLES, slot->gpu.terrain.idx_count, GL_UNSIGNED_INT, nullptr);
+                } else {
+                    glDrawArrays(GL_TRIANGLES, 0, slot->gpu.terrain.vert_count);
+                }
                 glDisable(GL_POLYGON_OFFSET_FILL);
             }
 
@@ -2318,34 +2322,20 @@ static void render_scene_pass(
                 glDrawArrays(GL_TRIANGLES, 0, slot->gpu.solid.vert_count);
             }
 
-            /* 4. German architectural walls (facade_de.png) */
+            /* 4. German architectural walls (HVBG LoD2 / OSM procedural plaster, windows, sills & dusk glow) */
             if (slot->gpu.bldg_walls.vert_count > 0) {
-                glUniform1i(sh->u_asphalt_mode, 0);
+                glUniform1i(sh->u_asphalt_mode, 6);
                 glUniform1i(sh->u_alpha_cutout, 0);
-                if (r->facade_tex != 0) {
-                    glActiveTexture(GL_TEXTURE0);
-                    glBindTexture(GL_TEXTURE_2D, r->facade_tex);
-                    glUniform1i(sh->u_use_tex, 1);
-                    glUniform1i(sh->u_tex, 0);
-                } else {
-                    glUniform1i(sh->u_use_tex, 0);
-                }
+                glUniform1i(sh->u_use_tex, 0);
                 glBindVertexArray(slot->gpu.bldg_walls.vao);
                 glDrawArrays(GL_TRIANGLES, 0, slot->gpu.bldg_walls.vert_count);
             }
 
-            /* 5. German pitched Satteldach/Walmdach roofs (roof_tiles_de.png) */
+            /* 5. German pitched Satteldach/Walmdach/Pultdach roofs (procedural terracotta/slate Ziegel courses) */
             if (slot->gpu.bldg_roofs.vert_count > 0) {
-                glUniform1i(sh->u_asphalt_mode, 0);
+                glUniform1i(sh->u_asphalt_mode, 7);
                 glUniform1i(sh->u_alpha_cutout, 0);
-                if (r->roof_tex != 0) {
-                    glActiveTexture(GL_TEXTURE0);
-                    glBindTexture(GL_TEXTURE_2D, r->roof_tex);
-                    glUniform1i(sh->u_use_tex, 1);
-                    glUniform1i(sh->u_tex, 0);
-                } else {
-                    glUniform1i(sh->u_use_tex, 0);
-                }
+                glUniform1i(sh->u_use_tex, 0);
                 glBindVertexArray(slot->gpu.bldg_roofs.vao);
                 glDrawArrays(GL_TRIANGLES, 0, slot->gpu.bldg_roofs.vert_count);
             }

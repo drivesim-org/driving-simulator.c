@@ -104,7 +104,7 @@ int main(int argc, char **argv) {
     uint32_t vegt_cap = 0, prop_cap = 0, poi_cap = 0;
     uint32_t pt_route_cap = 0, pt_pt_cap = 0, pt_stop_cap = 0;
 
-    static char line[262144];
+    static char line[1048576];
     while (fgets(line, (int)sizeof(line), fp) != nullptr) {
         strip_eol(line);
         if (line[0] == '\0' || line[0] == '#') continue;
@@ -132,7 +132,7 @@ int main(int argc, char **argv) {
             uint16_t dw = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
             uint16_t dh = (uint16_t)strtoul(next_field(&cur), nullptr, 10);
             size_t cnt = (size_t)dw * (size_t)dh;
-            if (dw >= 2U && dh >= 2U && dw <= 129U && dh <= 129U) {
+            if (dw >= 2U && dh >= 2U && dw <= 257U && dh <= 257U) {
                 free(tile.dem_heights);
                 tile.dem_heights = calloc(cnt, sizeof(float));
                 tile.dem_w = dw;
@@ -186,6 +186,11 @@ int main(int argc, char **argv) {
             uint32_t npts = (uint32_t)strtoul(next_field(&cur), nullptr, 10);
             b.first_pt = tile.bldg_pt_count;
             char *p = next_field(&cur);
+            char *opt_flags = next_field(&cur);
+            if (opt_flags[0] != '\0') {
+                unsigned long fv = strtoul(opt_flags, nullptr, 10);
+                b.flags = (uint8_t)(fv > 255UL ? 255UL : fv);
+            }
             uint32_t parsed = 0;
             while (parsed < npts && p != nullptr && *p != '\0') {
                 ds_dsmt_pt2_t pt = {};

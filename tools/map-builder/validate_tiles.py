@@ -12,7 +12,9 @@ terrain-poke-through, or cross-tile seam defect is detected:
   5. Cross-tile road endpoint elevation & position agreement (<= 0.05 m)
   6. Same-level road junction & bridge-abutment elevation agreement (<= 0.05 m)
   7. Terrain (DEMH) rendered triangles & bilinear height strictly below ground road asphalt
-  8. Public Transit (PTST) route smoothness & bounds (<= 15.0% bus, <= 12.0% tram)
+  8. Strict v0.6.2 regular-road ground binding: EVERY vertex of EVERY non-bridge/non-tunnel/non-ramp
+     road satisfies 0.000 m <= (vertex_y - dem_tri) <= 0.150 m (zero sinking & zero floating streets!)
+  9. Public Transit (PTST) route smoothness & bounds (<= 15.0% bus, <= 12.0% tram)
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from pathlib import Path
 DSMT_HEADER_SIZE = 64
 DSMT_CHUNK_ENTRY_SIZE = 16
 DSMT_FLAG_CONFORMED_DEM = 1 << 2
+DSMT_FLAG_HVBG_TERRAIN = 1 << 3
 
 FLAG_BRIDGE = 1 << 2
 FLAG_TUNNEL = 1 << 3
@@ -47,6 +50,19 @@ ROAD_LAYER_Y = {
     8: 0.165,
     9: 0.150,
     10: 0.140,
+}
+
+ROAD_LAYER_Y_HVBG = {
+    1: 0.025,
+    2: 0.022,
+    3: 0.020,
+    4: 0.017,
+    5: 0.014,
+    6: 0.011,
+    7: 0.007,
+    8: 0.009,
+    9: 0.004,
+    10: 0.000,
 }
 
 
@@ -248,6 +264,7 @@ def validate_directory(
     max_junction_diff_m: float = 0.05,
     max_road_seam_m: float = 0.05,
     dem_clear_margin_m: float = 0.015,
+    max_ground_offset_m: float = 0.150,
     max_report_per_cat: int = 12,
 ) -> tuple[bool, dict[str, int], list[str]]:
     dsmt_files = sorted(root_dir.rglob("*.dsmt"))
@@ -281,6 +298,9 @@ def validate_directory(
     max_junction_diff_seen = 0.0
     max_road_seam_seen = 0.0
     max_dem_poke_seen = -1e9
+    min_ground_delta_seen = 1e9
+    max_ground_delta_seen = -1e9
+    total_regular_road_verts = 0
     total_road_segs = 0
     total_pt_segs = 0
 
@@ -318,8 +338,9 @@ def validate_directory(
     # side_key: (tx, ty, side) -> list of (osm_id, lat, lon, y, name)
     boundary_eps: dict[tuple[int, int, str], list[tuple[int, float, float, float, str]]] = defaultdict(list)
 
-    # Per-tile checks (Checks 2, 3, 5, 6, 7)
+    # Per-tile checks (Checks 2, 3, 5, 6, 7, 8)
     for (tx, ty), t in sorted(tiles.items()):
+        is_hvbg_tile = (t.flags & DSMT_FLAG_HVBG_TERRAIN) != 0
         # Spatial hash for intra-tile junction elevation check
         # bucket -> list of (x, y, z, osm_id, name, is_bridge, is_tunnel, is_ramp, is_endpoint, road_class, flags)
         jhash: dict[tuple[int, int], list[tuple[float, float, float, int, str, bool, bool, bool, bool, int, int]]] = defaultdict(list)
@@ -328,11 +349,12 @@ def validate_directory(
             is_bridge = (r.flags & FLAG_BRIDGE) != 0
             is_tunnel = (r.flags & FLAG_TUNNEL) != 0
             is_ramp = (r.flags & FLAG_RAMP) != 0
-            layer_y = ROAD_LAYER_Y.get(r.road_class, 0.140)
+            is_regular = (not is_bridge) and (not is_tunnel) and (not is_ramp)
+            layer_y = ROAD_LAYER_Y_HVBG.get(r.road_class, 0.000) if is_hvbg_tile else ROAD_LAYER_Y.get(r.road_class, 0.140)
             hw = max(1.5, r.width_m * 0.5)
             grade_lim = max_grade_bridge if (is_bridge or is_ramp) else max_grade_regular
 
-            # Bounds check & junction vertex collection
+            # Bounds check, strict regular-road ground binding check & junction vertex collection
             n_pts = len(r.pts)
             for idx, (x, y, z) in enumerate(r.pts):
                 if x < t.min_x - 0.25 or x > t.max_x + 0.25 or z < t.min_z - 0.25 or z > t.max_z + 0.25:
@@ -342,6 +364,33 @@ def validate_directory(
                         f"tile=({tx},{ty}) osm={r.osm_id} '{r.name}' ({lat:.6f},{lon:.6f}): "
                         f"pt=({x:.2f},{z:.2f}) outside [{t.min_x:.1f}..{t.max_x:.1f}]x[{t.min_z:.1f}..{t.max_z:.1f}]",
                     )
+
+                # Mandatory v0.6.2 check: EVERY vertex of EVERY regular road MUST satisfy
+                # 0.000 m <= (vertex_y - dem_tri) <= 0.150 m (zero sinking & zero floating streets!)
+                if is_hvbg_tile and is_regular:
+                    h_tri, _ = t.sample_dem_tri_and_bilin(x, z)
+                    delta = y - h_tri
+                    total_regular_road_verts += 1
+                    if delta < min_ground_delta_seen:
+                        min_ground_delta_seen = delta
+                    if delta > max_ground_delta_seen:
+                        max_ground_delta_seen = delta
+                    if delta < -0.001:
+                        lat, lon = t.local_to_geo(x, z)
+                        record(
+                            "road_below_dem",
+                            f"tile=({tx},{ty}) osm={r.osm_id} '{r.name}' ({lat:.6f},{lon:.6f}): "
+                            f"regular road vertex y={y:.3f}m < dem_tri={h_tri:.3f}m (delta={delta:+.3f}m < 0.000m)",
+                        )
+                    elif delta > max_ground_offset_m + 0.001:
+                        lat, lon = t.local_to_geo(x, z)
+                        record(
+                            "road_floating_above_dem",
+                            f"tile=({tx},{ty}) osm={r.osm_id} '{r.name}' ({lat:.6f},{lon:.6f}): "
+                            f"regular road vertex y={y:.3f}m floats above dem_tri={h_tri:.3f}m "
+                            f"(delta={delta:+.3f}m > {max_ground_offset_m:.3f}m)",
+                        )
+
                 is_ep = (idx == 0 or idx == n_pts - 1)
                 if is_ep:
                     lat, lon = t.local_to_geo(x, z)
@@ -542,11 +591,17 @@ def validate_directory(
                         )
 
     total_errors = sum(counts.values())
+    gdelta_str = (
+        f"[{min_ground_delta_seen:+.3f}m..{max_ground_delta_seen:+.3f}m] ({total_regular_road_verts} verts)"
+        if total_regular_road_verts > 0
+        else "n/a"
+    )
     summary = [
         f"[validate_tiles] Scanned {len(tiles)} .dsmt tiles, {total_road_segs} road segments, {total_pt_segs} PTST segments",
         f"[validate_tiles] Metrics: max_demh_seam={max_dem_seam_seen:.5f}m, max_road_seam={max_road_seam_seen:.5f}m, "
         f"max_road_grade={max_road_grade_seen * 100:.2f}%, max_bridge_ramp_grade={max_bridge_grade_seen * 100:.2f}%, "
-        f"max_junction_diff={max_junction_diff_seen:.4f}m, max_dem_poke={max_dem_poke_seen:+.4f}m",
+        f"max_junction_diff={max_junction_diff_seen:.4f}m, max_dem_poke={max_dem_poke_seen:+.4f}m, "
+        f"regular_road_ground_delta={gdelta_str}",
     ]
     if total_errors == 0:
         summary.append("[validate_tiles] PASS: 0 defects detected across all checks!")

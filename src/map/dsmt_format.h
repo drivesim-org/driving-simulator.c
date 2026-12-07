@@ -27,6 +27,7 @@ typedef enum : uint16_t {
     DSMT_FLAG_HAS_DEMH = 1U << 0,
     DSMT_FLAG_HAS_PTST = 1U << 1,
     DSMT_FLAG_CONFORMED_DEM = 1U << 2, /* Road-corridor conformed DEMH + globally smoothed road Y */
+    DSMT_FLAG_HVBG_TERRAIN = 1U << 3,  /* v0.6.2+ HVBG DGM1 terrain with +0.08m ground road binding */
 } ds_dsmt_header_flags_t;
 
 typedef enum : uint8_t {
@@ -68,6 +69,7 @@ typedef enum : uint8_t {
     DS_ROOF_GABLED = 1,
     DS_ROOF_HIPPED = 2,
     DS_ROOF_PYRAMIDAL = 3,
+    DS_ROOF_SHED = 4,
 } ds_roof_shape_t;
 
 typedef enum : uint8_t {

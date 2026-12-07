@@ -40,9 +40,6 @@ static const ds_world_tile_ref_t *find_tile_ref(const ds_world_view_t *world, ui
     return nullptr;
 }
 
-/* Exact vertical offset of top of steel rail heads emitted by emit_tram_track() in road_mesh.c. */
-#define DS_TRAM_RAIL_HEAD_Y 0.238f
-
 static float query_bus_surface_world(
     const ds_world_view_t *world,
     const ds_world_tile_ref_t *fallback_tref,
@@ -51,6 +48,7 @@ static float query_bus_surface_world(
     float base_y
 ) {
     ds_surface_hit_t hit = {};
+    const ds_tile_data_t *ref_tile = (fallback_tref != nullptr) ? fallback_tref->tile : nullptr;
     if (world != nullptr && world->tile_count > 0U) {
         for (size_t i = 0; i < world->tile_count; ++i) {
             const ds_world_tile_ref_t *tr = &world->tiles[i];
@@ -63,22 +61,23 @@ static float query_bus_surface_world(
                 lz < tr->tile->header.min_z - 24.0f || lz > tr->tile->header.max_z + 24.0f) {
                 continue;
             }
-            ds_surface_query_tile_local(tr->tile, lx, lz, base_y + ds_road_layer_y(DS_ROAD_SECONDARY), true, &hit);
+            float ref_y = base_y + ds_road_layer_y_tile(tr->tile, DS_ROAD_SECONDARY);
+            ds_surface_query_tile_local(tr->tile, lx, lz, ref_y, true, &hit);
         }
-    } else if (fallback_tref != nullptr && fallback_tref->tile != nullptr) {
+    } else if (ref_tile != nullptr) {
         float sx = fallback_tref->scale.x > 0.1f ? fallback_tref->scale.x : 1.0f;
         float sz = fallback_tref->scale.z > 0.1f ? fallback_tref->scale.z : 1.0f;
         float lx = (wx - fallback_tref->offset.x) / sx;
         float lz = (wz - fallback_tref->offset.z) / sz;
         ds_surface_query_tile_local(
-            fallback_tref->tile, lx, lz, base_y + ds_road_layer_y(DS_ROAD_SECONDARY), true, &hit
+            ref_tile, lx, lz, base_y + ds_road_layer_y_tile(ref_tile, DS_ROAD_SECONDARY), true, &hit
         );
     }
     if (hit.found) {
         return hit.y + DS_TIRE_SURFACE_BIAS_M;
     }
     /* Safe fallback matching rendered secondary asphalt layer + tire clearance (never sink into road!). */
-    return base_y + ds_road_layer_y(DS_ROAD_SECONDARY) + DS_TIRE_SURFACE_BIAS_M;
+    return base_y + ds_road_layer_y_tile(ref_tile, DS_ROAD_SECONDARY) + DS_TIRE_SURFACE_BIAS_M;
 }
 
 static bool eval_pt_route_pose(
@@ -118,6 +117,7 @@ static bool eval_pt_route_pose(
     /* Trams run strictly on the centerline of real railway=tram rails (lane_off = 0);
      * buses offset gently to the right driving lane on roadways. */
     float lane_off = (rt->kind == DS_PT_TRAM) ? 0.0f : 1.55f;
+    float rail_head_y = ds_tram_rail_offset_y(tile);
 
     float u = ds_clampf(seg_t, 0.0f, 1.0f);
     float wx = ax + dx * u + rx * lane_off;
@@ -126,7 +126,7 @@ static bool eval_pt_route_pose(
 
     float wy = (rt->kind == DS_PT_BUS)
         ? query_bus_surface_world(world, tref, wx, wz, base_y)
-        : (base_y + DS_TRAM_RAIL_HEAD_Y);
+        : (base_y + rail_head_y);
 
     float u2 = ds_clampf(u + (float)dir_sign * fminf(0.25f, 3.0f / len), 0.0f, 1.0f);
     float wx2 = ax + dx * u2 + rx * lane_off;
@@ -134,7 +134,7 @@ static bool eval_pt_route_pose(
     float base_y2 = a.y + (b.y - a.y) * u2 + tref->offset.y;
     float wy2 = (rt->kind == DS_PT_BUS)
         ? query_bus_surface_world(world, tref, wx2, wz2, base_y2)
-        : (base_y2 + DS_TRAM_RAIL_HEAD_Y);
+        : (base_y2 + rail_head_y);
 
     float step_d = fabsf(u2 - u) * len;
     float pitch = (step_d > 0.1f) ? atanf(ds_clampf((wy2 - wy) / step_d, -0.22f, 0.22f)) : 0.0f;

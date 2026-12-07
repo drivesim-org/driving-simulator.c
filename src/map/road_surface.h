@@ -37,14 +37,25 @@ typedef struct {
  */
 #define DS_TIRE_SURFACE_BIAS_M 0.006f
 
-/* Canonical vertical road layering offset above terrain/deck baseline by road importance. */
+/* Canonical vertical road layering offset above terrain/deck baseline by road importance (legacy tiles). */
 float ds_road_layer_y(ds_road_class_t rc);
+
+/* Tile-aware road layering offset:
+ * - On DSMT_FLAG_HVBG_TERRAIN tiles (v0.6.2+), ground roads already bake +0.08m into stored vertex Y,
+ *   so only a tiny 0.000..0.025m class priority offset is added to prevent intersection Z-fighting.
+ * - On legacy tiles, returns ds_road_layer_y(rc) (0.14..0.22m).
+ */
+float ds_road_layer_y_tile(const ds_tile_data_t *tile, ds_road_class_t rc);
+
+/* Exact top-of-rail vertical offset above stored PTST polyline Y matching emit_tram_track(). */
+float ds_tram_rail_offset_y(const ds_tile_data_t *tile);
 
 /* Evaluates the exact height of road segment (pa -> pb) at parameter t in [0..1]
  * and tile-local coordinates (lx, lz).
- * - On DSMT_FLAG_CONFORMED_DEM tiles, returns exact planar ds_lerpf(pa.y, pb.y, t) + layer
- *   so rendered road quads and vehicle tire physics agree to 0.000mm across all roads/bridges.
- * - On legacy tiles without DSMT_FLAG_CONFORMED_DEM, preserves backward-compatible DEM draping.
+ * - On DSMT_FLAG_CONFORMED_DEM / DSMT_FLAG_HVBG_TERRAIN tiles, returns exact planar
+ *   ds_lerpf(pa.y, pb.y, t) + ds_road_layer_y_tile(tile, road->road_class) so rendered
+ *   road quads and vehicle tire physics agree to 0.000mm across all roads/bridges.
+ * - On legacy tiles, preserves backward-compatible DEM draping.
  */
 float ds_road_surface_eval(
     const ds_tile_data_t *tile,

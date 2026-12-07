@@ -164,19 +164,25 @@ static inline float dem_y(const ds_tile_data_t *tile, float x, float z) {
 }
 
 static inline float elev_or_dem(const ds_tile_data_t *tile, float x, float stored_y, float z) {
-    if ((tile->header.flags & DSMT_FLAG_CONFORMED_DEM) != 0U) {
+    if ((tile->header.flags & (DSMT_FLAG_CONFORMED_DEM | DSMT_FLAG_HVBG_TERRAIN)) != 0U) {
         return stored_y;
     }
     float d = dem_y(tile, x, z);
     return (stored_y > d + 0.35f) ? stored_y : d;
 }
 
-/* Build seamless DEM terrain mesh with smooth normals & 0..1 satellite UVs.
- * - On DSMT_FLAG_CONFORMED_DEM tiles, renders directly at native DEMH grid resolution (33x33)
- *   using the globally road-conformed DEMH heights (0.000mm tile seams, zero grass on asphalt).
- * - On legacy archive tiles, keeps 25x25 O(segments) road-corridor depression fallback.
+/* Build seamless indexed DEM terrain mesh directly into GPU VAO/VBO/EBO with smooth normals
+ * and 0..1 DOP20 orthophoto UVs.
+ * - Uses indexed uint32_t triangles matching the exact (i00-i01-i11 / i00-i11-i10) quad split
+ *   used by ds_tile_sample_elev(), fetch_osm.py, and validate_tiles.py -> 0.000mm height error,
+ *   4x lower VRAM than unindexed triangles (2.6 MB for 193x193 4m DGM1), and fast vertex cache!
  */
-static void emit_terrain(ds_vbuf_t *vb, const ds_tile_data_t *tile, const ds_road_aabb_t *road_aabbs) {
+static void emit_terrain_gpu(
+    const ds_tile_data_t *tile,
+    const ds_road_aabb_t *road_aabbs,
+    ds_gpu_mesh_t *out
+) {
+    *out = (ds_gpu_mesh_t){};
     float min_x = tile->header.min_x;
     float max_x = tile->header.max_x;
     float min_z = tile->header.min_z;
@@ -187,9 +193,9 @@ static void emit_terrain(ds_vbuf_t *vb, const ds_tile_data_t *tile, const ds_roa
     }
 
     bool has_dem = (tile->dem_w >= 2U && tile->dem_h >= 2U && tile->dem_heights != nullptr);
-    bool conformed = has_dem && ((tile->header.flags & DSMT_FLAG_CONFORMED_DEM) != 0U);
-    const uint32_t gw = conformed ? (uint32_t)tile->dem_w : (has_dem ? 25U : 9U);
-    const uint32_t gh = conformed ? (uint32_t)tile->dem_h : (has_dem ? 25U : 9U);
+    bool native_grid = has_dem && ((tile->header.flags & (DSMT_FLAG_CONFORMED_DEM | DSMT_FLAG_HVBG_TERRAIN)) != 0U);
+    const uint32_t gw = native_grid ? (uint32_t)tile->dem_w : (has_dem ? 25U : 9U);
+    const uint32_t gh = native_grid ? (uint32_t)tile->dem_h : (has_dem ? 25U : 9U);
     float span_x = max_x - min_x;
     float span_z = max_z - min_z;
     float dx = span_x / (float)(gw - 1U);
@@ -198,17 +204,18 @@ static void emit_terrain(ds_vbuf_t *vb, const ds_tile_data_t *tile, const ds_roa
     float inv_dz = 1.0f / dz;
 
     size_t vcnt = (size_t)gw * (size_t)gh;
+    size_t icnt = (size_t)(gw - 1U) * (size_t)(gh - 1U) * 6U;
     float *ys = malloc(vcnt * sizeof(float));
     float *deps = calloc(vcnt, sizeof(float));
     ds_vec3_t *ns = malloc(vcnt * sizeof(ds_vec3_t));
-    if (ys == nullptr || deps == nullptr || ns == nullptr) {
-        free(ys);
-        free(deps);
-        free(ns);
+    ds_vtx_t *verts = malloc(vcnt * sizeof(ds_vtx_t));
+    uint32_t *indices = malloc(icnt * sizeof(uint32_t));
+    if (ys == nullptr || deps == nullptr || ns == nullptr || verts == nullptr || indices == nullptr) {
+        free(ys); free(deps); free(ns); free(verts); free(indices);
         return;
     }
 
-    if (conformed) {
+    if (native_grid) {
         /* Exact 1:1 native DEMH vertices -> matches Map Builder validator & tile borders bit-for-bit. */
         for (size_t i = 0; i < vcnt; ++i) {
             ys[i] = tile->dem_heights[i];
@@ -314,36 +321,65 @@ static void emit_terrain(ds_vbuf_t *vb, const ds_tile_data_t *tile, const ds_roa
         }
     }
 
-    ds_vec4_t white = {1.0f, 1.0f, 1.0f, 1.0f};
-    for (uint32_t iz = 0; iz + 1U < gh; ++iz) {
-        float v0 = (float)iz / (float)(gh - 1U);
-        float v1 = (float)(iz + 1U) / (float)(gh - 1U);
-        float z0 = min_z + (float)iz * dz;
-        float z1 = min_z + (float)(iz + 1U) * dz;
-
-        for (uint32_t ix = 0; ix + 1U < gw; ++ix) {
-            float u0 = (float)ix / (float)(gw - 1U);
-            float u1 = (float)(ix + 1U) / (float)(gw - 1U);
-            float x0 = min_x + (float)ix * dx;
-            float x1 = min_x + (float)(ix + 1U) * dx;
-
-            size_t i00 = (size_t)iz * gw + ix;
-            size_t i10 = i00 + 1U;
-            size_t i01 = i00 + gw;
-            size_t i11 = i01 + 1U;
-
-            ds_vtx_t a = {x0, ys[i00], z0, ns[i00].x, ns[i00].y, ns[i00].z, u0, v0, white.x, white.y, white.z, 1.0f};
-            ds_vtx_t b = {x0, ys[i01], z1, ns[i01].x, ns[i01].y, ns[i01].z, u0, v1, white.x, white.y, white.z, 1.0f};
-            ds_vtx_t c = {x1, ys[i11], z1, ns[i11].x, ns[i11].y, ns[i11].z, u1, v1, white.x, white.y, white.z, 1.0f};
-            ds_vtx_t d = {x1, ys[i10], z0, ns[i10].x, ns[i10].y, ns[i10].z, u1, v0, white.x, white.y, white.z, 1.0f};
-            vb_push(vb, a); vb_push(vb, b); vb_push(vb, c);
-            vb_push(vb, a); vb_push(vb, c); vb_push(vb, d);
+    for (uint32_t iz = 0; iz < gh; ++iz) {
+        float v = (float)iz / (float)(gh - 1U);
+        float z = min_z + (float)iz * dz;
+        for (uint32_t ix = 0; ix < gw; ++ix) {
+            float u = (float)ix / (float)(gw - 1U);
+            float x = min_x + (float)ix * dx;
+            size_t i = (size_t)iz * gw + ix;
+            verts[i] = (ds_vtx_t){
+                x, ys[i], z,
+                ns[i].x, ns[i].y, ns[i].z,
+                u, v,
+                1.0f, 1.0f, 1.0f, 1.0f,
+            };
         }
     }
+
+    size_t wpos = 0;
+    for (uint32_t iz = 0; iz + 1U < gh; ++iz) {
+        for (uint32_t ix = 0; ix + 1U < gw; ++ix) {
+            uint32_t i00 = iz * gw + ix;
+            uint32_t i10 = i00 + 1U;
+            uint32_t i01 = i00 + gw;
+            uint32_t i11 = i01 + 1U;
+            /* Exact same quad split as ds_tile_sample_elev() and validate_tiles.py */
+            indices[wpos++] = i00;
+            indices[wpos++] = i01;
+            indices[wpos++] = i11;
+            indices[wpos++] = i00;
+            indices[wpos++] = i11;
+            indices[wpos++] = i10;
+        }
+    }
+
+    glGenVertexArrays(1, &out->vao);
+    glGenBuffers(1, &out->vbo);
+    glGenBuffers(1, &out->ebo);
+    glBindVertexArray(out->vao);
+    glBindBuffer(GL_ARRAY_BUFFER, out->vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(vcnt * sizeof(ds_vtx_t)), verts, GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, out->ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(icnt * sizeof(uint32_t)), indices, GL_STATIC_DRAW);
+
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ds_vtx_t), (void *)offsetof(ds_vtx_t, px));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(ds_vtx_t), (void *)offsetof(ds_vtx_t, nx));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(ds_vtx_t), (void *)offsetof(ds_vtx_t, u));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(ds_vtx_t), (void *)offsetof(ds_vtx_t, r));
+    glBindVertexArray(0);
+    out->vert_count = (GLsizei)vcnt;
+    out->idx_count = (GLsizei)icnt;
 
     free(ys);
     free(deps);
     free(ns);
+    free(verts);
+    free(indices);
 }
 
 static ds_vec4_t road_surface_color(ds_road_class_t rc, ds_surface_t surf) {
@@ -857,14 +893,16 @@ static void emit_building(
     cz /= (float)b->pt_count;
 
     float y0 = min_ground - 2.0f;
-    float eave_y = max_ground + b->height_m;
+    float base_ground = 0.5f * (min_ground + max_ground);
+    float eave_y = base_ground + b->height_m;
     float wall_h = eave_y - y0;
+    float lod2_ridge = (b->flags > 0U) ? ((float)b->flags * 0.1f) : 0.0f;
 
     for (uint32_t i = 0; i < b->pt_count; ++i) {
         uint32_t j = (i + 1U) % b->pt_count;
         float elen = hypotf(pts[j].x - pts[i].x, pts[j].z - pts[i].z);
-        float u_rep = fmaxf(0.5f, roundf(elen / 4.2f));
-        float v_rep = fmaxf(1.0f, roundf(wall_h / 3.1f));
+        float u_rep = fmaxf(0.5f, roundf(elen / 3.8f));
+        float v_rep = fmaxf(1.0f, roundf(wall_h / 3.05f));
         ds_vec3_t a0 = {pts[i].x, y0, pts[i].z};
         ds_vec3_t b0 = {pts[j].x, y0, pts[j].z};
         ds_vec3_t b1 = {pts[j].x, eave_y, pts[j].z};
@@ -883,15 +921,15 @@ static void emit_building(
     ds_vec4_t roof_col;
     if (b->roof_shape == DS_ROOF_FLAT) {
         roof_col = (ds_vec4_t){0.46f, 0.48f, 0.51f, 1.0f};
-    } else if ((h_hash % 5U) == 0U) {
-        roof_col = (ds_vec4_t){0.26f, 0.28f, 0.32f, 1.0f};
+    } else if ((h_hash % 5U) == 0U || b->bldg_type == 2U) {
+        roof_col = (ds_vec4_t){0.27f, 0.29f, 0.33f, 1.0f}; /* Anthracite Hessian slate / Ziegel */
     } else if ((h_hash % 3U) == 0U) {
-        roof_col = (ds_vec4_t){0.58f, 0.30f, 0.22f, 1.0f};
+        roof_col = (ds_vec4_t){0.58f, 0.30f, 0.22f, 1.0f}; /* Deep terracotta Ziegel */
     } else {
-        roof_col = (ds_vec4_t){0.69f, 0.36f, 0.24f, 1.0f};
+        roof_col = (ds_vec4_t){0.71f, 0.37f, 0.24f, 1.0f}; /* Classic German clay tile */
     }
 
-    if ((b->roof_shape == DS_ROOF_GABLED || (b->roof_shape == DS_ROOF_HIPPED && b->pt_count == 4U && b->height_m <= 12.0f)) &&
+    if ((b->roof_shape == DS_ROOF_GABLED || b->roof_shape == DS_ROOF_HIPPED || b->roof_shape == DS_ROOF_SHED) &&
         b->pt_count == 4U) {
         float l0 = hypotf(pts[1].x - pts[0].x, pts[1].z - pts[0].z);
         float l1 = hypotf(pts[2].x - pts[1].x, pts[2].z - pts[1].z);
@@ -903,7 +941,9 @@ static void emit_building(
 
         float short_span = (l0 >= l1) ? l1 : l0;
         float long_span = (l0 >= l1) ? l0 : l1;
-        float ridge_h = ds_clampf(short_span * 0.34f, 1.6f, 4.6f);
+        float ridge_h = (lod2_ridge > 0.3f)
+            ? ds_clampf(lod2_ridge, 0.8f, 12.0f)
+            : ds_clampf(short_span * 0.34f, 1.6f, 4.6f);
         float ry = eave_y + ridge_h;
 
         ds_vec3_t r_a = {0.5f * (p3.x + p0.x), ry, 0.5f * (p3.z + p0.z)};
@@ -917,13 +957,24 @@ static void emit_building(
         float u_tile = fmaxf(1.0f, long_span / 3.0f);
         float v_tile = fmaxf(1.0f, hypotf(short_span * 0.5f, ridge_h) / 2.6f);
 
-        if (b->roof_shape == DS_ROOF_GABLED) {
+        if (b->roof_shape == DS_ROOF_SHED) {
+            /* Monopitch Pultdach: single sloped plane rising from edge (p0-p1) up to (p3-p2). */
+            ds_vec3_t t2 = {p2.x, ry, p2.z};
+            ds_vec3_t t3 = {p3.x, ry, p3.z};
+            float vs = fmaxf(1.0f, hypotf(short_span, ridge_h) / 2.6f);
+            vb_quad(roofs, v1, v0, t3, t2,
+                (ds_vec2_t){0, vs}, (ds_vec2_t){u_tile, vs}, (ds_vec2_t){u_tile, 0}, (ds_vec2_t){0, 0}, roof_col);
+            /* High back wall + 2 side triangular gable walls (v=-1 -> clean plaster) */
+            vb_quad(walls, v3, v2, t2, t3, (ds_vec2_t){0, -1}, (ds_vec2_t){u_tile, -1}, (ds_vec2_t){u_tile, -1}, (ds_vec2_t){0, -1}, wall_col);
+            vb_tri(walls, v2, v1, t2, (ds_vec2_t){0, -1}, (ds_vec2_t){1, -1}, (ds_vec2_t){0, -1}, wall_col);
+            vb_tri(walls, v0, v3, t3, (ds_vec2_t){0, -1}, (ds_vec2_t){1, -1}, (ds_vec2_t){1, -1}, wall_col);
+        } else if (b->roof_shape == DS_ROOF_GABLED) {
             vb_quad(roofs, v1, v0, r_a, r_b,
                 (ds_vec2_t){0, v_tile}, (ds_vec2_t){u_tile, v_tile}, (ds_vec2_t){u_tile, 0}, (ds_vec2_t){0, 0}, roof_col);
             vb_quad(roofs, v3, v2, r_b, r_a,
                 (ds_vec2_t){0, v_tile}, (ds_vec2_t){u_tile, v_tile}, (ds_vec2_t){u_tile, 0}, (ds_vec2_t){0, 0}, roof_col);
-            vb_tri(walls, v2, v1, r_b, (ds_vec2_t){0, 1}, (ds_vec2_t){1, 1}, (ds_vec2_t){0.5f, 0}, wall_col);
-            vb_tri(walls, v0, v3, r_a, (ds_vec2_t){0, 1}, (ds_vec2_t){1, 1}, (ds_vec2_t){0.5f, 0}, wall_col);
+            vb_tri(walls, v2, v1, r_b, (ds_vec2_t){0, -1}, (ds_vec2_t){1, -1}, (ds_vec2_t){0.5f, -1}, wall_col);
+            vb_tri(walls, v0, v3, r_a, (ds_vec2_t){0, -1}, (ds_vec2_t){1, -1}, (ds_vec2_t){0.5f, -1}, wall_col);
         } else {
             ds_vec3_t h_a = ds_vec3_lerp(r_a, r_b, 0.22f);
             ds_vec3_t h_b = ds_vec3_lerp(r_b, r_a, 0.22f);
@@ -937,8 +988,9 @@ static void emit_building(
         return;
     }
 
-    if ((b->roof_shape == DS_ROOF_GABLED || b->roof_shape == DS_ROOF_HIPPED || b->roof_shape == DS_ROOF_PYRAMIDAL) &&
-        b->pt_count <= 8U) {
+    if ((b->roof_shape == DS_ROOF_GABLED || b->roof_shape == DS_ROOF_HIPPED ||
+         b->roof_shape == DS_ROOF_PYRAMIDAL || b->roof_shape == DS_ROOF_SHED) &&
+        b->pt_count <= 12U) {
         bool convex = true;
         for (uint32_t i = 0; i < b->pt_count; ++i) {
             uint32_t ip = (i + b->pt_count - 1U) % b->pt_count;
@@ -952,7 +1004,9 @@ static void emit_building(
             float avg_r = 0.0f;
             for (uint32_t i = 0; i < b->pt_count; ++i) avg_r += hypotf(pts[i].x - cx, pts[i].z - cz);
             avg_r /= (float)b->pt_count;
-            float apex_h = ds_clampf(avg_r * 0.35f, 1.5f, 4.2f);
+            float apex_h = (lod2_ridge > 0.3f)
+                ? ds_clampf(lod2_ridge, 0.8f, 12.0f)
+                : ds_clampf(avg_r * 0.35f, 1.5f, 4.2f);
             ds_vec3_t apex = {cx, eave_y + apex_h, cz};
             for (uint32_t i = 0; i < b->pt_count; ++i) {
                 uint32_t j = (i + 1U) % b->pt_count;
@@ -1124,8 +1178,9 @@ static void emit_crossing(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds
     float rz = sinf(x->yaw_rad);
 
     float dem_c = dem_y(tile, x->x, x->z);
-    bool use_stored = ((tile->header.flags & DSMT_FLAG_CONFORMED_DEM) != 0U) || (x->y > dem_c + 0.35f);
-    float y_off = 0.232f; /* Safely above highest arterial asphalt layer */
+    bool is_hvbg = (tile->header.flags & DSMT_FLAG_HVBG_TERRAIN) != 0U;
+    bool use_stored = ((tile->header.flags & (DSMT_FLAG_CONFORMED_DEM | DSMT_FLAG_HVBG_TERRAIN)) != 0U) || (x->y > dem_c + 0.35f);
+    float y_off = is_hvbg ? 0.036f : 0.232f; /* Safely above highest arterial asphalt layer */
     ds_vec2_t z = {0, 0};
 
     if (x->kind == DS_XING_STOP_LINE) {
@@ -1162,7 +1217,11 @@ static void emit_crossing(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds
 /* Twin 1.435 m standard-gauge steel tram rails & sleepers from PTST railway=tram polylines. */
 static void emit_tram_track(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsmt_pt_route_t *rt) {
     if (rt->pt_count < 2U) return;
-    bool conformed = (tile->header.flags & DSMT_FLAG_CONFORMED_DEM) != 0U;
+    bool conformed = (tile->header.flags & (DSMT_FLAG_CONFORMED_DEM | DSMT_FLAG_HVBG_TERRAIN)) != 0U;
+    bool is_hvbg = (tile->header.flags & DSMT_FLAG_HVBG_TERRAIN) != 0U;
+    float ballast_off = is_hvbg ? 0.025f : 0.145f;
+    float sleeper_off = is_hvbg ? 0.055f : 0.175f;
+    float rail_off = ds_tram_rail_offset_y(tile);
     ds_vec4_t rail_steel = {0.62f, 0.65f, 0.70f, 1.0f};
     ds_vec4_t ballast_col = {0.42f, 0.40f, 0.38f, 1.0f};
     ds_vec4_t sleeper_col = {0.30f, 0.27f, 0.24f, 1.0f};
@@ -1197,16 +1256,16 @@ static void emit_tram_track(ds_vbuf_t *solid, const ds_tile_data_t *tile, const 
             float ya = elev_or_dem(tile, ax, a.y + (b.y - a.y) * t0, az);
             float yb = elev_or_dem(tile, bx, a.y + (b.y - a.y) * t1, bz);
 
-            float yba = ya + 0.145f;
-            float ybb = yb + 0.145f;
+            float yba = ya + ballast_off;
+            float ybb = yb + ballast_off;
             ds_vec3_t ba0 = {ax - rx * 1.12f, yba, az - rz * 1.12f};
             ds_vec3_t ba1 = {ax + rx * 1.12f, yba, az + rz * 1.12f};
             ds_vec3_t bb1 = {bx + rx * 1.12f, ybb, bz + rz * 1.12f};
             ds_vec3_t bb0 = {bx - rx * 1.12f, ybb, bz - rz * 1.12f};
             vb_quad(solid, ba0, ba1, bb1, bb0, z, z, z, z, ballast_col);
 
-            float yra = ya + 0.238f;
-            float yrb = yb + 0.238f;
+            float yra = ya + rail_off;
+            float yrb = yb + rail_off;
             for (int side = -1; side <= 1; side += 2) {
                 float off = (float)side * half_gauge;
                 ds_vec3_t r0 = {ax + rx * (off - rail_hw), yra, az + rz * (off - rail_hw)};
@@ -1223,7 +1282,7 @@ static void emit_tram_track(ds_vbuf_t *solid, const ds_tile_data_t *tile, const 
             float t = pos / len;
             float sx = a.x + dx * t;
             float sz = a.z + dz * t;
-            float sy = elev_or_dem(tile, sx, a.y + (b.y - a.y) * t, sz) + 0.175f;
+            float sy = elev_or_dem(tile, sx, a.y + (b.y - a.y) * t, sz) + sleeper_off;
             vb_box(solid, (ds_vec3_t){sx, sy, sz}, yaw, 0.96f, 0.025f, 0.11f, sleeper_col);
             pos += 1.4f;
         }
@@ -1274,7 +1333,6 @@ void ds_tile_gpu_build(
     if (tile == nullptr || out == nullptr) return;
     ds_tile_gpu_destroy(out);
 
-    ds_vbuf_t terrain = {};
     ds_vbuf_t asphalt = {};
     ds_vbuf_t solid = {};
     ds_vbuf_t bldg_walls = {};
@@ -1305,8 +1363,8 @@ void ds_tile_gpu_build(
         }
     }
 
-    /* 0. Road-conforming 25x25 DEM terrain mesh (zero grass poking through asphalt). */
-    emit_terrain(&terrain, tile, road_aabbs);
+    /* 0. Indexed native-resolution HVBG DGM1 terrain mesh (exact 1:1 DEMH vertices, 4x less VRAM). */
+    emit_terrain_gpu(tile, road_aabbs, &out->terrain);
 
     ds_vec4_t mark_col = profile
         ? (ds_vec4_t){profile->center_line_color.x, profile->center_line_color.y, profile->center_line_color.z, 1.0f}
@@ -1346,10 +1404,10 @@ void ds_tile_gpu_build(
             bool seg_elev = ds_road_seg_is_elevated(tile, r, pa, pb, &seg_clear);
             bool emit_bridge = is_bridge_road || (seg_elev && seg_clear > 1.85f);
             bool emit_ramp = !emit_bridge && seg_elev && seg_clear > 0.22f;
-            bool conformed_tile = (tile->header.flags & DSMT_FLAG_CONFORMED_DEM) != 0U;
+            bool conformed_tile = (tile->header.flags & (DSMT_FLAG_CONFORMED_DEM | DSMT_FLAG_HVBG_TERRAIN)) != 0U;
 
-            /* Conformed v0.6.1+ ground road segments are exact planar quads (0.000mm chord error);
-             * keep 8m subdivision on bridges/ramps for piers, stanchions & embankments.
+            /* Conformed v0.6.1+ and HVBG v0.6.2+ ground road segments are already finely tessellated
+             * (5-8m) exact planar quads; keep 8m subdivision on bridges/ramps for piers & stanchions.
              */
             int road_steps = 1;
             if (emit_bridge || emit_ramp || !conformed_tile) {
@@ -1393,7 +1451,7 @@ void ds_tile_gpu_build(
                 } else if (emit_ramp) {
                     emit_ramp_embankment(&solid, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, hw);
                 } else if (!has_curb && !sw_l && !sw_r && r->road_class <= DS_ROAD_UNCLASSIFIED) {
-                    /* Rural/highway ground road without curbs: emit sloped verge aprons into depressed terrain. */
+                    /* Rural/highway ground road without curbs: emit sloped verge aprons into terrain. */
                     emit_road_verge_skirt(&solid, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, hw, 1.0f, 0.70f, verge_col);
                     emit_road_verge_skirt(&solid, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, hw, -1.0f, 0.70f, verge_col);
                 }
@@ -1526,7 +1584,7 @@ void ds_tile_gpu_build(
         emit_crossing(&solid, tile, &tile->xings[i], profile);
     }
 
-    /* 3. Textured German buildings & pitched Satteldach/Walmdach roofs. */
+    /* 3. German HVBG LoD2 / OSM buildings & pitched Satteldach/Walmdach/Pultdach roofs. */
     for (uint32_t i = 0; i < tile->bldg_count; ++i) {
         const ds_dsmt_bldg_t *b = &tile->bldgs[i];
         emit_building(&bldg_walls, &bldg_roofs, tile, b, &tile->bldg_pts[b->first_pt]);
@@ -1623,7 +1681,6 @@ void ds_tile_gpu_build(
         glBindBuffer(GL_ARRAY_BUFFER, 0);
     }
 
-    upload_mesh(&terrain, &out->terrain);
     upload_mesh(&asphalt, &out->asphalt);
     upload_mesh(&solid, &out->solid);
     upload_mesh(&bldg_walls, &out->bldg_walls);
@@ -1631,7 +1688,6 @@ void ds_tile_gpu_build(
     upload_mesh(&signs, &out->signs);
 
     free(road_aabbs);
-    free(terrain.data);
     free(asphalt.data);
     free(solid.data);
     free(bldg_walls.data);
@@ -1648,6 +1704,7 @@ void ds_tile_gpu_destroy(ds_tile_gpu_t *gpu) {
     for (int i = 0; i < 6; ++i) {
         if (meshes[i]->vao) glDeleteVertexArrays(1, &meshes[i]->vao);
         if (meshes[i]->vbo) glDeleteBuffers(1, &meshes[i]->vbo);
+        if (meshes[i]->ebo) glDeleteBuffers(1, &meshes[i]->ebo);
         *meshes[i] = (ds_gpu_mesh_t){};
     }
     for (int k = 0; k < DS_VEGT_KIND_COUNT; ++k) {
