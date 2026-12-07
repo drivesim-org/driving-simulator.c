@@ -50,10 +50,22 @@ typedef struct {
     bool cruise_active; /* Tempomat */
     float cruise_target_kmh;
 
+    /* Articulated trailer state (Category BE / CE / DE) */
+    bool trailer_active;
+    ds_vec3_t trailer_pos;          /* World ENU position of trailer axle center */
+    float trailer_yaw_rad;          /* Trailer world heading */
+    float trailer_pitch_rad;        /* Trailer slope pitch between hitch ball and axle */
+    float trailer_roll_rad;         /* Trailer lateral roll */
+    float trailer_wheel_roll_rad;   /* Tandem wheel spin */
+    float trailer_hitch_angle_deg;  /* Signed car_yaw - trailer_yaw in degrees */
+    bool trailer_jackknife_warn;    /* True when |hitch_angle| > 58 deg */
+
     ds_vehicle_lights_t lights;
 } ds_vehicle_state_t;
 
 void ds_vehicle_state_init(ds_vehicle_state_t *st, ds_vec3_t pos, float yaw_rad);
+void ds_vehicle_reset_trailer(ds_vehicle_state_t *st, const ds_vehicle_def_t *def);
+void ds_vehicle_update_trailer_ground(ds_vehicle_state_t *st, const ds_vehicle_def_t *def, float trailer_ground_y);
 void ds_vehicle_toggle_handbrake(ds_vehicle_state_t *st);
 void ds_vehicle_toggle_cruise(ds_vehicle_state_t *st);
 void ds_vehicle_adjust_cruise(ds_vehicle_state_t *st, float delta_kmh);

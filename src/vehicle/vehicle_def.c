@@ -135,18 +135,75 @@ void ds_vehicle_def_init_builtin(ds_vehicle_def_t *def, const char *vehicle_id) 
         def->wheels[1] = (ds_wheel_def_t){.node_name = "wheel_fr", .pos = {0.809f, 0.365f, -1.435f}, .radius_m = 0.365f, .steerable = true, .driven = true};
         def->wheels[2] = (ds_wheel_def_t){.node_name = "wheel_rl", .pos = {-0.809f, 0.365f, 1.435f}, .radius_m = 0.365f, .steerable = false, .driven = true};
         def->wheels[3] = (ds_wheel_def_t){.node_name = "wheel_rr", .pos = {0.809f, 0.365f, 1.435f}, .radius_m = 0.365f, .steerable = false, .driven = true};
+    } else if (vehicle_id != nullptr && strcmp(vehicle_id, "suv_trailer") == 0) {
+        ds_vehicle_def_init_builtin(def, "family_suv");
+        copy_str(def->id, sizeof(def->id), "suv_trailer", 11);
+        def->license_category = DS_LIC_BE;
+        def->mass_kg = 3150.0f;
+        def->max_speed_kmh = 110.0f;
+        def->accel_mps2 = 3.35f;
+        def->brake_mps2 = 7.6f;
+        def->drag_coeff = 0.44f;
+        def->has_trailer = true;
+        def->trailer_length_m = 4.20f;
+        def->trailer_width_m = 2.02f;
+        def->trailer_height_m = 2.15f;
+        def->trailer_axle_offset_m = 3.35f;
+        def->cam_chase_offset = (ds_vec3_t){0.0f, 2.85f, 10.4f};
+        def->cam_chase_target = (ds_vec3_t){0.0f, 1.15f, 0.8f};
+    } else if (vehicle_id != nullptr && strcmp(vehicle_id, "box_truck_c") == 0) {
+        copy_str(def->id, sizeof(def->id), "box_truck_c", 11);
+        copy_str(def->model_path, sizeof(def->model_path), "assets/vehicles/box_truck_c/model.glb", 37);
+        def->license_category = DS_LIC_C;
+        def->length_m = 7.60f;
+        def->width_m = 2.48f;
+        def->height_m = 3.32f;
+        def->wheelbase_m = 4.30f;
+        def->mass_kg = 8400.0f;
+        def->power_kw = 185.0f;
+        def->max_speed_kmh = 92.0f;
+        def->max_steer_deg = 38.0f;
+        def->accel_mps2 = 2.45f;
+        def->brake_mps2 = 6.8f;
+        def->drag_coeff = 0.62f;
+        def->hitch_pos = (ds_vec3_t){0.0f, 0.62f, 3.94f};
+        def->cam_chase_offset = (ds_vec3_t){0.0f, 3.65f, 10.6f};
+        def->cam_chase_target = (ds_vec3_t){0.0f, 1.85f, -1.8f};
+        def->cam_hood_pos = (ds_vec3_t){0.0f, 2.22f, -3.55f};
+        def->cam_cockpit_pos = (ds_vec3_t){-0.68f, 2.24f, -2.85f};
+        def->cam_cockpit_fov_deg = 70.0f;
+        def->wheels[0] = (ds_wheel_def_t){.node_name = "wheel_fl", .pos = {-1.065f, 0.48f, -2.35f}, .radius_m = 0.48f, .steerable = true, .driven = false};
+        def->wheels[1] = (ds_wheel_def_t){.node_name = "wheel_fr", .pos = {1.065f, 0.48f, -2.35f}, .radius_m = 0.48f, .steerable = true, .driven = false};
+        def->wheels[2] = (ds_wheel_def_t){.node_name = "wheel_rl", .pos = {-1.055f, 0.48f, 1.95f}, .radius_m = 0.48f, .steerable = false, .driven = true};
+        def->wheels[3] = (ds_wheel_def_t){.node_name = "wheel_rr", .pos = {1.055f, 0.48f, 1.95f}, .radius_m = 0.48f, .steerable = false, .driven = true};
     }
+}
+
+static bool tok_bool(const char *json, const jsmntok_t *t) {
+    return t->type == JSMN_PRIMITIVE && (t->end > t->start) && json[t->start] == 't';
 }
 
 ds_result_t ds_vehicle_def_parse_json(const char *json, size_t len, ds_vehicle_def_t *out) {
     if (json == nullptr || out == nullptr || len == 0) return DS_ERR_INVALID_ARG;
-    ds_vehicle_def_init_builtin(out, "compact_hatch");
 
     jsmn_parser p;
     jsmn_init(&p);
     jsmntok_t toks[512];
     int n = jsmn_parse(&p, json, len, toks, DS_ARRAY_LEN(toks));
     if (n < 1 || toks[0].type != JSMN_OBJECT) return DS_ERR_FORMAT;
+
+    /* Pre-scan "id" so builtin wheel/hitch/trailer defaults match the vehicle package cleanly. */
+    char preset_id[32] = "compact_hatch";
+    int scan = 1;
+    for (int i = 0; i < toks[0].size && scan < n; ++i) {
+        if (tok_eq(json, &toks[scan], "id")) {
+            const jsmntok_t *v = &toks[scan + 1];
+            copy_str(preset_id, sizeof(preset_id), json + v->start, (size_t)(v->end - v->start));
+            break;
+        }
+        scan = skip_tok(toks, scan + 1);
+    }
+    ds_vehicle_def_init_builtin(out, preset_id);
 
     int cur = 1;
     for (int i = 0; i < toks[0].size && cur < n; ++i) {
@@ -161,6 +218,27 @@ ds_result_t ds_vehicle_def_parse_json(const char *json, size_t len, ds_vehicle_d
             copy_str(cat_code, sizeof(cat_code), json + v->start, (size_t)(v->end - v->start));
             const ds_license_cat_t *cat = ds_license_cat_find_by_code(cat_code);
             if (cat != nullptr) out->license_category = cat->id;
+        } else if (tok_eq(json, k, "hitch") && v->type == JSMN_OBJECT) {
+            int sub = cur + 2;
+            for (int j = 0; j < v->size && sub < n; ++j) {
+                const jsmntok_t *sk = &toks[sub];
+                const jsmntok_t *sv = &toks[sub + 1];
+                if (tok_eq(json, sk, "supported")) out->hitch_supported = tok_bool(json, sv);
+                else if (tok_eq(json, sk, "pos")) out->hitch_pos = tok_vec3(json, toks, sub + 1);
+                sub = skip_tok(toks, sub + 1);
+            }
+        } else if (tok_eq(json, k, "trailer") && v->type == JSMN_OBJECT) {
+            int sub = cur + 2;
+            for (int j = 0; j < v->size && sub < n; ++j) {
+                const jsmntok_t *sk = &toks[sub];
+                const jsmntok_t *sv = &toks[sub + 1];
+                if (tok_eq(json, sk, "enabled")) out->has_trailer = tok_bool(json, sv);
+                else if (tok_eq(json, sk, "length_m")) out->trailer_length_m = tok_f32(json, sv);
+                else if (tok_eq(json, sk, "width_m")) out->trailer_width_m = tok_f32(json, sv);
+                else if (tok_eq(json, sk, "height_m")) out->trailer_height_m = tok_f32(json, sv);
+                else if (tok_eq(json, sk, "axle_offset_m")) out->trailer_axle_offset_m = tok_f32(json, sv);
+                sub = skip_tok(toks, sub + 1);
+            }
         } else if (tok_eq(json, k, "dimensions") && v->type == JSMN_OBJECT) {
             int sub = cur + 2;
             for (int j = 0; j < v->size && sub < n; ++j) {

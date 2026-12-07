@@ -298,6 +298,19 @@ EMSCRIPTEN_KEEPALIVE void ds_set_transit_enabled(int on) {
     }
 }
 
+/* v0.5.0 License Categories BE/C & Driving School Maneuvers (Grundfahraufgaben) */
+EMSCRIPTEN_KEEPALIVE void ds_set_category(int cat_id) {
+    if (cat_id >= 0 && cat_id < (int)DS_LIC_COUNT) {
+        g_app.selected_category = (ds_license_cat_id_t)cat_id;
+    }
+}
+EMSCRIPTEN_KEEPALIVE void ds_action_start_maneuver(int kind) {
+    ds_app_start_maneuver(&g_app, (ds_maneuver_kind_t)kind);
+}
+EMSCRIPTEN_KEEPALIVE void ds_action_stop_maneuver(void) {
+    ds_app_stop_maneuver(&g_app);
+}
+
 int main(void) {
     if (ds_app_init(&g_app) != DS_OK) {
         fprintf(stderr, "[DriveSim] Initialization failed.\n");

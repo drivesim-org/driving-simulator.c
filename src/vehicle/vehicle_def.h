@@ -36,9 +36,14 @@ typedef struct {
     float brake_mps2;
     float drag_coeff;
 
-    /* Trailer hitch hook (ready for BE/CE/DE in v0.3.0+). */
+    /* Trailer hitch & articulated trailer spec (Category BE / CE / DE). */
     bool hitch_supported;
     ds_vec3_t hitch_pos;
+    bool has_trailer;
+    float trailer_length_m;
+    float trailer_width_m;
+    float trailer_height_m;
+    float trailer_axle_offset_m;
 
     /* Camera presets relative to vehicle local space (-Z forward, +Z rear, +Y up). */
     ds_vec3_t cam_chase_offset;

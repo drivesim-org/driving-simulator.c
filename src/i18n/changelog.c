@@ -5,6 +5,39 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.5.0",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.5.0 — Categories BE (Articulated Trailer) & C1/C (12t Box Truck) + Driving School Maneuvers (Grundfahraufgaben)",
+            [DS_LANG_DE] = "v0.5.0 — Klassen BE (Anhänger-Physik) & C1/C (12t Koffer-LKW) + Grundfahraufgaben (Einparken & Gefahrenbremsung)",
+            [DS_LANG_RU] = "v0.5.0 — Категории BE (прицеп с физикой сцепки) и C1/C (грузовик 12 т) + Экзаменационные манёвры (Grundfahraufgaben)",
+            [DS_LANG_ES] = "v0.5.0 — Categorías BE (Remolque articulado) y C1/C (Camión 12 t) + Maniobras de autoescuela (Grundfahraufgaben)",
+            [DS_LANG_FR] = "v0.5.0 — Catégories BE (Remorque articulée) & C1/C (Camion 12 t) + Manœuvres d'auto-école (Grundfahraufgaben)",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Category BE Unlocked (Stuttgart Crossover + 4.2 m Tandem Box Trailer): real pure-C23 non-holonomic articulated hitch dynamics — trailer straightens forward and amplifies angle when reversing, complete with live HUD hitch angle gauge, jackknife warning (> 58°), independent axle terrain pitch, synchronized brake/blinker lamps, StVO 80 km/h trailer speed cap, and full visibility in F2 virtual mirrors.\n"
+                "- Category C1/C Unlocked (Munich Euro-6 12t Box Truck): sculpted 7.6 m cab-over commercial distribution truck with elevated cab cockpit (2.24 m eye height), wide 4.30 m wheelbase turning radius, heavy air-brake inertia, dual rear tires, ECE R104 yellow contour stripes, and automatic German StVO LKW speed caps (60 km/h rural / 80 km/h Autobahn).\n"
+                "- Interactive Driving School Maneuvers (Grundfahraufgaben): launch Parallel Parking (Längseinparken), 90° Reverse Bay Parking (Quereinparken), Emergency Braking from 40 km/h (Gefahrenbremsung with grip-adjusted stopping targets & reaction timer), and 3-Point U-Turn (Umkehren) directly on any street — rendered with glowing 3D target bays, knockable orange-white pylons, minimap markers, and live coaching card.",
+            [DS_LANG_DE] =
+                "- Klasse BE freigeschaltet (Stuttgart SUV + 4,2 m Tandem-Kofferanhänger): echte C23-Knickphysik am Kugelkopf — der Anhänger zieht vorwärts gerade und knickt rückwärts realistisch ein, inklusive Live-Knickwinkel-Anzeige im HUD, Knickwarnung (> 58°), eigenem Achsnickwinkel, synchronisierten Brems-/Blinkleuchten, 80-km/h-StVO-Tempolimit und voller Sicht in den F2-Rückspiegeln.\n"
+                "- Klasse C1/C freigeschaltet (München Euro-6 12t Koffer-LKW): neu modellierter 7,6 m Verteiler-LKW mit hoher Kabinenperspektive (2,24 m), 4,30 m Radstand, schwerer LKW-Trägheit, Zwillingsbereifung hinten, gelben ECE-R104-Konturstreifen und automatischen StVO-LKW-Limits (60 km/h Landstraße / 80 km/h Autobahn).\n"
+                "- Interaktive Grundfahraufgaben (TÜV-Training): starte Längseinparken rückwärts, Quereinparken (90°), Gefahrenbremsung aus 40 km/h (mit wetterabhängigem Bremsweg & Reaktionszeit) und Umkehren direkt auf jeder Straße — mit leuchtenden 3D-Zielboxen, umfahrbaren Pylonen, Minikarten-Markierung und Live-Fortschritt.",
+            [DS_LANG_RU] =
+                "- Открыта категория BE (Штутгарт Кроссовер + двухосный прицеп 4,2 м): честная физика шарнирной сцепки на C23 — прицеп выравнивается при движении вперёд и реалистично складывается задним ходом, добавлен индикатор угла сцепки в HUD и предупреждение о складывании (> 58°), независимый наклон оси на мостах, синхронные стоп-сигналы/поворотники, лимит 80 км/ч по StVO и обзор прицепа в зеркалах F2.\n"
+                "- Открыта категория C1/C (Мюнхен Фургон Euro-6, 12 т): детальный немецкий бескапотный грузовик 7,6 м с высокой кабиной (2,24 м), базой 4,30 м, большим радиусом разворота, инерцией тяжёлого LKW, двускатной задней осью, жёлтой контурной маркировкой ECE R104 и лимитами StVO (60 км/ч за городом / 80 км/ч на автобане).\n"
+                "- Интерактивные экзаменационные манёвры (Grundfahraufgaben): параллельная парковка задним ходом, парковка в бокс 90°, экстренное торможение с 40 км/ч (Gefahrenbremsung с замером реакции и тормозного пути с учётом дождя/снега) и разворот в 3 приёма — с 3D-разметкой боксов, сбиваемыми конусами, меткой на миникарте и живой панелью прогресса.",
+            [DS_LANG_ES] =
+                "- Categoría BE desbloqueada (SUV Stuttgart + Remolque Tándem de 4,2 m): física real de enganche articulado en C23, indicador de ángulo en el HUD, aviso de tijera (> 58°), luces sincronizadas, límite StVO de 80 km/h y visibilidad en espejos F2.\n"
+                "- Categoría C1/C desbloqueada (Camión Caja Euro-6 de 12 t): camión alemán de 7,6 m con cabina elevada, amplio radio de giro, ruedas traseras dobles, bandas reflectantes ECE R104 y límites StVO de 60/80 km/h.\n"
+                "- Maniobras interactivas de autoescuela (Grundfahraufgaben): aparcamiento en paralelo, en batería 90°, frenado de emergencia desde 40 km/h y cambio de sentido con zonas 3D y conos físicos.",
+            [DS_LANG_FR] =
+                "- Catégorie BE débloquée (SUV Stuttgart + Remorque Tandem 4,2 m) : physique articulée d'attelage en C23, indicateur d'angle HUD, alerte mise en portefeuille (> 58°), feux synchronisés, limite StVO 80 km/h et vue dans les rétroviseurs F2.\n"
+                "- Catégorie C1/C débloquée (Camion Porteur Euro-6 12 t) : camion allemand de 7,6 m à cabine avancée, grand rayon de braquage, roues jumelées, bandes ECE R104 et limites StVO 60/80 km/h.\n"
+                "- Manœuvres interactives d'auto-école (Grundfahraufgaben) : créneau, bataille arrière 90°, freinage d'urgence à 40 km/h et demi-tour avec zones 3D et cônes physiques.",
+        },
+    },
+    {
         .version = "0.4.0",
         .date = "2026-12",
         .title = {

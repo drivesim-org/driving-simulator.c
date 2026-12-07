@@ -77,6 +77,7 @@ void ds_hud_draw_minimap(
     const ds_ai_traffic_t *traffic,
     const ds_roadworks_t *roadworks,
     const ds_transit_t *transit,
+    const ds_maneuvers_t *maneuvers,
     const ds_route_t *route,
     const ds_driven_trail_t *trail,
     int fb_w,
@@ -254,6 +255,32 @@ void ds_hud_draw_minimap(
                 : (ds_vec4_t){0.04f, 0.66f, 0.78f, 1.0f};
             hb_rect(&buf, sx - rtr - 1.0f * dpr, sy - rtr - 1.0f * dpr, sx + rtr + 1.0f * dpr, sy + rtr + 1.0f * dpr, rim);
             hb_rect(&buf, sx - rtr, sy - rtr, sx + rtr, sy + rtr, col);
+        }
+    }
+
+    /* 3d. Active Driving School Maneuver target bay (bright emerald outline). */
+    if (maneuvers != nullptr && maneuvers->state != DS_MAN_STATE_IDLE && maneuvers->has_bay) {
+        ds_vec4_t bay_col = maneuvers->aligned_in_bay
+            ? (ds_vec4_t){0.08f, 0.82f, 0.36f, 1.0f}
+            : (ds_vec4_t){0.06f, 0.72f, 0.62f, 0.96f};
+        float bs = sinf(maneuvers->bay_yaw_rad);
+        float bc = cosf(maneuvers->bay_yaw_rad);
+        float hw = maneuvers->bay_width_m * 0.5f;
+        float hl = maneuvers->bay_length_m * 0.5f;
+        const float cx_l[4] = {-hw, hw, hw, -hw};
+        const float cz_l[4] = {-hl, -hl, hl, hl};
+        float sx_p[4], sy_p[4];
+        for (int k = 0; k < 4; ++k) {
+            float wx = maneuvers->bay_center.x + bc * cx_l[k] + bs * cz_l[k] - veh->pos.x;
+            float wz = maneuvers->bay_center.z - bs * cx_l[k] + bc * cz_l[k] - veh->pos.z;
+            float rx = c_rot * wx + s_rot * wz;
+            float rz = -s_rot * wx + c_rot * wz;
+            sx_p[k] = cx + rx * px_per_m;
+            sy_p[k] = cy + rz * px_per_m;
+        }
+        for (int k = 0; k < 4; ++k) {
+            int n = (k + 1) % 4;
+            hb_line_thick(&buf, sx_p[k], sy_p[k], sx_p[n], sy_p[n], 2.4f * dpr, bay_col);
         }
     }
 

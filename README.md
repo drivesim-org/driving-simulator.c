@@ -21,7 +21,7 @@ A 100% FOSS 3D web driving simulator written in pure **C23** compiled to **WebAs
 - **Extensibility from Day 1:**
   - Global Slippy Map tiling (`Baunatal → Hesse → Germany → World`).
   - Modular country rule profiles (`assets/rules/<ISO>/profile.json`, `assets/signs/<ISO>/`).
-  - Full license category registry (`AM/A1/A2/A`, `B`, `BE`, `C1/C`, `C1E/CE`, `D1/D`, `D1E/DE`, `L/T`).
+  - Full license category registry (`AM/A1/A2/A`, `B`, `BE`, `C1/C`, `C1E/CE`, `D1/D`, `D1E/DE`, `L/T`), with `B` (passenger cars), `BE` (articulated tandem trailer), and `C1/C` (12t cab-over box truck) plus interactive German *Grundfahraufgaben* (parallel & 90° bay parking, emergency braking, 3-point U-turn) playable in `v0.5.0`.
   - Replaceable external 3D vehicle packages (`assets/vehicles/<id>/model.glb` + `vehicle.json`) loaded via `cgltf` without recompiling the engine.
   - Modular theory exam pack interface (`src/exam/exam_pack.h`, `assets/exams/<ISO>/<category>/`).
 

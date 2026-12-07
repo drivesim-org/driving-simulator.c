@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>DriveSim 2: Your Streets</title>
-  <link rel="stylesheet" href="style.css?v=0.4.0-1">
+  <link rel="stylesheet" href="style.css?v=0.5.0-1">
 </head>
 <body>
   <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
@@ -72,6 +72,7 @@
         <div class="hud-top-toolbar">
           <button id="btn-hud-menu" class="btn btn-surface btn-sm" type="button" title="Menu">☰</button>
           <button id="btn-hud-map" class="btn btn-surface btn-sm" type="button" title="Map (M)">🗺</button>
+          <button id="btn-hud-maneuvers" class="btn btn-surface btn-sm" type="button" title="Driving School Maneuvers">🅿</button>
           <button id="btn-hud-tp-mode" class="btn btn-surface btn-sm" type="button" title="3D Click-to-Teleport (Shift+Click)">📍</button>
           <button id="btn-hud-mirrors" class="btn btn-surface btn-sm" type="button" title="Virtual Mirrors (F2)">🪞</button>
           <button id="btn-hud-seat" class="btn btn-surface btn-sm" type="button" title="Seat &amp; FOV (F4)">💺</button>
@@ -97,6 +98,7 @@
           </button>
           <span id="hud-wz-pill" class="hud-pill wz-pill hidden">🚧 30</span>
           <button id="hud-hl-pill" class="hud-pill hl-pill hidden" type="button" title="Headlights (L)">💡 L</button>
+          <span id="hud-trailer-pill" class="hud-pill trailer-pill hidden">🚛 ∠ 0°</span>
         </div>
       </div>
 
@@ -113,6 +115,20 @@
           </div>
         </div>
         <button id="btn-cancel-route" class="btn btn-ghost btn-sm" type="button" title="Cancel route">✕</button>
+      </div>
+
+      <!-- Active Driving School Maneuver (Grundfahraufgabe) Card -->
+      <div id="hud-maneuver-card" class="maneuver-card hidden" role="status" aria-live="polite">
+        <div class="man-card-head">
+          <strong id="hud-man-title">Parallel Parking</strong>
+          <div class="man-card-actions">
+            <button id="btn-man-retry" class="btn btn-secondary btn-sm" type="button" title="Retry">↻</button>
+            <button id="btn-man-close" class="btn btn-ghost btn-sm" type="button" title="Close">✕</button>
+          </div>
+        </div>
+        <div id="hud-man-hint" class="man-card-hint"></div>
+        <div id="hud-man-metrics" class="man-card-metrics hidden"></div>
+        <div class="man-prog-track"><div id="hud-man-prog" class="man-prog-fill"></div></div>
       </div>
 
       <div id="hud-notice" class="hud-notice hidden"></div>
@@ -515,6 +531,28 @@
         </div>
       </div>
 
+      <div class="stvo-maneuvers-box">
+        <div id="lbl-maneuvers-title" class="stvo-section-label">Driving School Maneuvers (Grundfahraufgaben)</div>
+        <div class="maneuver-grid">
+          <button id="btn-man-1" class="btn btn-secondary btn-sm man-pick-btn" data-man="1" type="button">
+            <span id="lbl-man-1" class="man-pick-label">Parallel Parking</span>
+            <span id="chk-man-1" class="man-pick-check hidden">✓</span>
+          </button>
+          <button id="btn-man-2" class="btn btn-secondary btn-sm man-pick-btn" data-man="2" type="button">
+            <span id="lbl-man-2" class="man-pick-label">Reverse Bay Parking (90°)</span>
+            <span id="chk-man-2" class="man-pick-check hidden">✓</span>
+          </button>
+          <button id="btn-man-3" class="btn btn-secondary btn-sm man-pick-btn" data-man="3" type="button">
+            <span id="lbl-man-3" class="man-pick-label">Emergency Braking (40 km/h)</span>
+            <span id="chk-man-3" class="man-pick-check hidden">✓</span>
+          </button>
+          <button id="btn-man-4" class="btn btn-secondary btn-sm man-pick-btn" data-man="4" type="button">
+            <span id="lbl-man-4" class="man-pick-label">3-Point U-Turn</span>
+            <span id="chk-man-4" class="man-pick-check hidden">✓</span>
+          </button>
+        </div>
+      </div>
+
       <div id="stvo-log-list" class="stvo-log-list"></div>
 
       <div class="modal-footer">
@@ -549,7 +587,7 @@
     </div>
   </div>
 
-  <script src="glue.js?v=0.4.0-1"></script>
-  <script async src="drivesim.js?v=0.4.0-1"></script>
+  <script src="glue.js?v=0.5.0-1"></script>
+  <script async src="drivesim.js?v=0.5.0-1"></script>
 </body>
 </html>

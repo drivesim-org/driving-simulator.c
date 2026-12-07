@@ -69,6 +69,11 @@ static void on_vehicle_json_fetched(emscripten_fetch_t *fetch) {
     ds_app_t *app = (ds_app_t *)fetch->userData;
     if (app != nullptr && fetch->numBytes > 0) {
         ds_vehicle_def_parse_json(fetch->data, (size_t)fetch->numBytes, &app->vehicle_def);
+        if (app->vehicle_def.has_trailer && !app->vehicle.trailer_active) {
+            ds_vehicle_reset_trailer(&app->vehicle, &app->vehicle_def);
+        } else if (!app->vehicle_def.has_trailer) {
+            app->vehicle.trailer_active = false;
+        }
     }
     emscripten_fetch_close(fetch);
 }
@@ -166,6 +171,7 @@ static void try_snap_to_road(ds_app_t *app) {
         app->vehicle.speed_mps = 0.0f;
         app->vehicle.steer_angle_rad = 0.0f;
         app->current_speed_limit_kmh = best.speed_limit_kmh > 0U ? best.speed_limit_kmh : 50U;
+        ds_vehicle_reset_trailer(&app->vehicle, &app->vehicle_def);
         ds_camera_reset(&app->camera, &app->vehicle);
         if (best.street_name[0] != '\0') {
             memcpy(app->current_street, best.street_name, sizeof(app->current_street));
@@ -177,6 +183,7 @@ static void try_snap_to_road(ds_app_t *app) {
         float gy = ds_tile_mgr_sample_surface(&app->tiles, target_local, 0.0f, false, nullptr, nullptr);
         app->vehicle.pos = (ds_vec3_t){target_local.x, gy, target_local.z};
         app->vehicle.speed_mps = 0.0f;
+        ds_vehicle_reset_trailer(&app->vehicle, &app->vehicle_def);
         ds_camera_reset(&app->camera, &app->vehicle);
         app->pending_snap = false;
         app->snapped_once = true;
@@ -203,13 +210,15 @@ void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
     app->settings.selected_vehicle[len] = '\0';
 
     ds_vehicle_def_init_builtin(&app->vehicle_def, app->settings.selected_vehicle);
+    app->selected_category = app->vehicle_def.license_category;
+    ds_vehicle_reset_trailer(&app->vehicle, &app->vehicle_def);
 
     char cfg_url[160];
-    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.4.0-1", app->settings.selected_vehicle);
+    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.5.0-1", app->settings.selected_vehicle);
     fetch_asset(cfg_url, on_vehicle_json_fetched, app);
 
-    char glb_url[160];
-    snprintf(glb_url, sizeof(glb_url), "assets/vehicles/%s/model.glb?v=0.4.0-1", app->settings.selected_vehicle);
+    char glb_url[192];
+    snprintf(glb_url, sizeof(glb_url), "%s?v=0.5.0-1", app->vehicle_def.model_path);
     fetch_asset(glb_url, on_vehicle_glb_fetched, app);
 }
 
@@ -222,12 +231,14 @@ void ds_app_teleport_geo(ds_app_t *app, double lat, double lon) {
     ds_pedestrians_clear(&app->pedestrians);
     ds_roadworks_clear(&app->roadworks);
     ds_transit_clear(&app->transit);
+    ds_maneuvers_stop(&app->maneuvers);
     bool dest_missing = false;
     bool dest_ready = ds_tile_mgr_has_tile_at(&app->tiles, ll, &dest_missing);
     float gy = dest_ready
         ? ds_tile_mgr_sample_surface(&app->tiles, (ds_vec3_t){0, 0, 0}, 0.0f, false, nullptr, nullptr)
         : 0.0f;
     ds_vehicle_state_init(&app->vehicle, (ds_vec3_t){0.0f, gy, 0.0f}, 0.0f);
+    ds_vehicle_reset_trailer(&app->vehicle, &app->vehicle_def);
     ds_app_apply_settings(app);
     app->camera.photo_mode = false;
     app->pending_snap = true;
@@ -286,6 +297,27 @@ void ds_app_route_clear(ds_app_t *app) {
     ds_route_clear(&app->route);
 }
 
+void ds_app_start_maneuver(ds_app_t *app, ds_maneuver_kind_t kind) {
+    if (app == nullptr) return;
+    ds_maneuvers_start(&app->maneuvers, kind, &app->vehicle, &app->vehicle_def, app->weather.surface_grip);
+    /* Drape 3D target bay and driving-school pylons flush onto real Baunatal/Kassel road/terrain elevation! */
+    if (app->maneuvers.has_bay) {
+        app->maneuvers.bay_center.y = ds_tile_mgr_sample_surface(
+            &app->tiles, app->maneuvers.bay_center, app->vehicle.pos.y, true, nullptr, nullptr
+        );
+    }
+    for (uint8_t i = 0; i < app->maneuvers.cone_count; ++i) {
+        app->maneuvers.cones[i].pos.y = ds_tile_mgr_sample_surface(
+            &app->tiles, app->maneuvers.cones[i].pos, app->vehicle.pos.y, true, nullptr, nullptr
+        );
+    }
+}
+
+void ds_app_stop_maneuver(ds_app_t *app) {
+    if (app == nullptr) return;
+    ds_maneuvers_stop(&app->maneuvers);
+}
+
 void ds_app_on_gps_position(ds_app_t *app, double lat, double lon) {
     if (app == nullptr) return;
     ds_latlon_t ll = {lat, lon};
@@ -312,6 +344,7 @@ void ds_app_start_driving(ds_app_t *app) {
     if (!app->snapped_once) {
         try_snap_to_road(app);
     }
+    ds_vehicle_reset_trailer(&app->vehicle, &app->vehicle_def);
     ds_camera_reset(&app->camera, &app->vehicle);
     ds_trail_record(&app->trail, ds_local_to_geo(&app->tiles.world_origin, app->vehicle.pos));
 }
@@ -343,16 +376,17 @@ ds_result_t ds_app_init(ds_app_t *app) {
     ds_weather_init(&app->weather);
     ds_roadworks_init(&app->roadworks);
     ds_transit_init(&app->transit, 0x40405161U);
+    ds_maneuvers_init(&app->maneuvers);
     ds_stvo_init(&app->stvo);
     ds_camera_reset(&app->camera, &app->vehicle);
     ds_app_apply_settings(app);
     app->pending_snap = true;
 
     /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb). */
-    fetch_asset("assets/rules/DE/profile.json?v=0.4.0-1", on_profile_fetched, app);
-    fetch_asset("assets/signs/DE/atlas.png?v=0.4.0-1", on_signs_atlas_fetched, app);
-    fetch_asset("assets/textures/facade_de.png?v=0.4.0-1", on_facade_tex_fetched, app);
-    fetch_asset("assets/textures/roof_tiles_de.png?v=0.4.0-1", on_roof_tex_fetched, app);
+    fetch_asset("assets/rules/DE/profile.json?v=0.5.0-1", on_profile_fetched, app);
+    fetch_asset("assets/signs/DE/atlas.png?v=0.5.0-1", on_signs_atlas_fetched, app);
+    fetch_asset("assets/textures/facade_de.png?v=0.5.0-1", on_facade_tex_fetched, app);
+    fetch_asset("assets/textures/roof_tiles_de.png?v=0.5.0-1", on_roof_tex_fetched, app);
 
     char rg_url[256];
     snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg", DS_TILES_BASE_URL);
@@ -364,6 +398,24 @@ ds_result_t ds_app_init(ds_app_t *app) {
     ds_tile_mgr_update(&app->tiles, app->vehicle.pos);
     app->last_time_s = emscripten_get_now() * 0.001;
     return DS_OK;
+}
+
+static uint16_t apply_category_speed_cap(const ds_vehicle_def_t *vdef, uint16_t road_lim) {
+    uint16_t lim = road_lim > 0U ? road_lim : 50U;
+    if (vdef == nullptr) return lim;
+    const ds_license_cat_t *cat = ds_license_cat_get(vdef->license_category);
+    if (cat == nullptr) return lim;
+    if (vdef->license_category == DS_LIC_BE) {
+        if (lim > cat->max_speed_rural_kmh) lim = cat->max_speed_rural_kmh;
+    } else if (vdef->license_category == DS_LIC_C) {
+        /* German StVO § 3 Abs. 3 & § 18 Abs. 5: LKW > 7.5t max 60 km/h rural, 80 km/h Autobahn */
+        if (lim >= 110U) {
+            if (cat->max_speed_motorway_kmh > 0U && lim > cat->max_speed_motorway_kmh) lim = cat->max_speed_motorway_kmh;
+        } else if (lim > cat->max_speed_rural_kmh && cat->max_speed_rural_kmh > 0U) {
+            lim = cat->max_speed_rural_kmh;
+        }
+    }
+    return lim;
 }
 
 static void update_current_street(ds_app_t *app) {
@@ -482,6 +534,13 @@ void ds_app_frame(ds_app_t *app) {
                     app->vehicle.pos.y = post_y;
                 }
             }
+            if (app->vehicle.trailer_active) {
+                float ty = ds_tile_mgr_sample_surface(
+                    &app->tiles, app->vehicle.trailer_pos, app->vehicle.pos.y, true, nullptr, nullptr
+                );
+                ds_vehicle_update_trailer_ground(&app->vehicle, &app->vehicle_def, ty);
+            }
+            ds_maneuvers_step(&app->maneuvers, &app->vehicle, &app->vehicle_def, &app->input, dt);
             if (app->vehicle.lights.click_pulse) {
                 app->pending_click_audio = true;
             }
@@ -521,6 +580,7 @@ void ds_app_frame(ds_app_t *app) {
                 uint16_t active_lim = (app->route.active && app->route.current_limit_kmh > 0U)
                     ? app->route.current_limit_kmh
                     : app->current_speed_limit_kmh;
+                active_lim = apply_category_speed_cap(&app->vehicle_def, active_lim);
                 if (app->roadworks.player_in_workzone && app->roadworks.active_workzone_limit_kmh > 0U) {
                     active_lim = app->roadworks.active_workzone_limit_kmh;
                 }
@@ -569,14 +629,16 @@ void ds_app_frame(ds_app_t *app) {
         float ang = (app->screen == DS_SCREEN_VEHICLE)
             ? (app->vehicle.yaw_rad + sinf(app->preview_angle) * 0.72f)
             : (app->vehicle.yaw_rad + app->preview_angle * 0.5f);
-        float dist = (app->screen == DS_SCREEN_VEHICLE) ? 6.2f : 11.0f;
-        float h = (app->screen == DS_SCREEN_VEHICLE) ? 2.15f : 4.2f;
+        bool big_veh = app->vehicle_def.has_trailer || app->vehicle_def.length_m > 6.0f;
+        float dist = (app->screen == DS_SCREEN_VEHICLE) ? (big_veh ? 10.2f : 6.2f) : 11.5f;
+        float h = (app->screen == DS_SCREEN_VEHICLE) ? (big_veh ? 3.25f : 2.15f) : 4.2f;
+        float tgt_y = (app->vehicle_def.height_m > 2.4f) ? 1.55f : 0.85f;
         ds_vec3_t eye = {
             app->vehicle.pos.x + sinf(ang) * dist,
             app->vehicle.pos.y + h,
             app->vehicle.pos.z + cosf(ang) * dist,
         };
-        ds_vec3_t target = {app->vehicle.pos.x, app->vehicle.pos.y + 0.85f, app->vehicle.pos.z};
+        ds_vec3_t target = {app->vehicle.pos.x, app->vehicle.pos.y + tgt_y, app->vehicle.pos.z};
         app->camera.eye = eye;
         app->camera.target = target;
         app->camera.view = ds_mat4_look_at(eye, target, (ds_vec3_t){0, 1, 0});
@@ -611,6 +673,7 @@ void ds_app_frame(ds_app_t *app) {
         &app->weather,
         &app->roadworks,
         &app->transit,
+        &app->maneuvers,
         &app->route,
         &app->trail,
         app->screen == DS_SCREEN_DRIVING ? app->settings.camera_mode : DS_CAM_CHASE,
@@ -670,9 +733,12 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
     uint16_t spd_lim = (app->route.active && app->route.current_limit_kmh > 0U)
         ? app->route.current_limit_kmh
         : app->current_speed_limit_kmh;
+    spd_lim = apply_category_speed_cap(&app->vehicle_def, spd_lim);
     if (app->roadworks.player_in_workzone && app->roadworks.active_workzone_limit_kmh > 0U) {
         spd_lim = app->roadworks.active_workzone_limit_kmh;
     }
+    const ds_license_cat_t *cur_cat = ds_license_cat_get(app->vehicle_def.license_category);
+    const char *cat_code = (cur_cat != nullptr) ? cur_cat->code : "B";
     float exam_rem = fmaxf(0.0f, app->stvo.exam_time_limit_s - app->stvo.exam_elapsed_s);
 
     snprintf(
@@ -693,7 +759,10 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
         "\"toast_on\":%s,\"v_id\":%u,\"v_sev\":%u,\"v_pts\":%u,"
         "\"v_ref\":\"%s\",\"v_url\":\"%s\",\"v_title\":\"%s\",\"v_tip\":\"%s\","
         "\"weather_mode\":%u,\"weather\":%u,\"temp_c\":%.0f,\"grip\":%.2f,"
-        "\"in_wz\":%s,\"wz_cnt\":%u,\"tr_cnt\":%u,\"hl_req\":%s}",
+        "\"in_wz\":%s,\"wz_cnt\":%u,\"tr_cnt\":%u,\"hl_req\":%s,"
+        "\"lic_cat\":\"%s\",\"has_trailer\":%s,\"hitch_deg\":%.1f,\"jackknife\":%s,"
+        "\"man_kind\":%u,\"man_state\":%u,\"man_pct\":%u,\"man_dist\":%.1f,"
+        "\"man_target\":%.1f,\"man_spd\":%.0f,\"man_react\":%.2f,\"man_done\":%u}",
         (unsigned)app->screen,
         (double)(fabsf(app->vehicle.speed_mps) * 3.6f),
         (double)app->vehicle.engine_rpm,
@@ -760,7 +829,19 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
         app->roadworks.player_in_workzone ? "true" : "false",
         (unsigned)app->roadworks.active_count,
         (unsigned)app->transit.active_count,
-        app->weather.headlights_required ? "true" : "false"
+        app->weather.headlights_required ? "true" : "false",
+        cat_code,
+        app->vehicle.trailer_active ? "true" : "false",
+        (double)app->vehicle.trailer_hitch_angle_deg,
+        app->vehicle.trailer_jackknife_warn ? "true" : "false",
+        (unsigned)app->maneuvers.kind,
+        (unsigned)app->maneuvers.state,
+        (unsigned)app->maneuvers.progress_pct,
+        (double)app->maneuvers.measured_brake_dist_m,
+        (double)app->maneuvers.target_brake_dist_m,
+        (double)app->maneuvers.target_speed_kmh,
+        (double)app->maneuvers.measured_react_s,
+        (unsigned)app->maneuvers.completed_mask
     );
     return app->hud_json;
 }

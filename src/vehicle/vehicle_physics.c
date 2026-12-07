@@ -34,6 +34,41 @@ void ds_vehicle_state_init(ds_vehicle_state_t *st, ds_vec3_t pos, float yaw_rad)
     ds_vehicle_lights_init(&st->lights);
 }
 
+void ds_vehicle_reset_trailer(ds_vehicle_state_t *st, const ds_vehicle_def_t *def) {
+    if (st == nullptr || def == nullptr) return;
+    if (!def->has_trailer) {
+        st->trailer_active = false;
+        st->trailer_hitch_angle_deg = 0.0f;
+        st->trailer_jackknife_warn = false;
+        return;
+    }
+    float d_h = def->hitch_pos.z > 0.5f ? def->hitch_pos.z : (def->length_m * 0.5f + 0.15f);
+    float lt = def->trailer_axle_offset_m > 1.0f ? def->trailer_axle_offset_m : 3.35f;
+    float s = sinf(st->yaw_rad);
+    float c = cosf(st->yaw_rad);
+    st->trailer_active = true;
+    st->trailer_yaw_rad = st->yaw_rad;
+    st->trailer_pitch_rad = st->pitch_rad;
+    st->trailer_roll_rad = st->roll_rad;
+    st->trailer_pos = (ds_vec3_t){
+        st->pos.x + (d_h + lt) * s,
+        st->pos.y,
+        st->pos.z + (d_h + lt) * c,
+    };
+    st->trailer_hitch_angle_deg = 0.0f;
+    st->trailer_jackknife_warn = false;
+}
+
+void ds_vehicle_update_trailer_ground(ds_vehicle_state_t *st, const ds_vehicle_def_t *def, float trailer_ground_y) {
+    if (st == nullptr || def == nullptr || !st->trailer_active) return;
+    float d_h = def->hitch_pos.z > 0.5f ? def->hitch_pos.z : (def->length_m * 0.5f + 0.15f);
+    float lt = def->trailer_axle_offset_m > 1.0f ? def->trailer_axle_offset_m : 3.35f;
+    float hitch_y = st->pos.y - d_h * sinf(st->pitch_rad);
+    st->trailer_pos.y = trailer_ground_y;
+    st->trailer_pitch_rad = ds_clampf(atan2f(hitch_y - trailer_ground_y, lt), -0.32f, 0.32f);
+    st->trailer_roll_rad = st->roll_rad * 0.75f;
+}
+
 void ds_vehicle_toggle_handbrake(ds_vehicle_state_t *st) {
     if (st == nullptr) return;
     st->handbrake = !st->handbrake;
@@ -404,6 +439,47 @@ void ds_vehicle_step_terrain(
 
     float wheel_r = (def->wheel_count > 0 && def->wheels[0].radius_m > 0.1f) ? def->wheels[0].radius_m : 0.32f;
     st->wheel_roll_rad -= (st->speed_mps * dt) / wheel_r;
+
+    if (def->has_trailer) {
+        if (!st->trailer_active) {
+            ds_vehicle_reset_trailer(st, def);
+        }
+        float d_h = def->hitch_pos.z > 0.5f ? def->hitch_pos.z : (def->length_m * 0.5f + 0.15f);
+        float lt = def->trailer_axle_offset_m > 1.0f ? def->trailer_axle_offset_m : 3.35f;
+        float diff = ds_wrap_angle(st->yaw_rad - st->trailer_yaw_rad);
+        /* Non-holonomic articulated hitch kinematics:
+         * forward motion straightens trailer behind tow car; reverse amplifies articulation! */
+        float omega_t = (st->speed_mps * sinf(diff) - d_h * yaw_rate * cosf(diff)) / lt;
+        st->trailer_yaw_rad = ds_wrap_angle(st->trailer_yaw_rad + omega_t * dt);
+
+        /* Mechanical drawbar articulation stop (+/-78 deg) preventing bumper clip */
+        float new_diff = ds_wrap_angle(st->yaw_rad - st->trailer_yaw_rad);
+        const float max_hitch_rad = 78.0f * DS_DEG2RAD_F;
+        if (fabsf(new_diff) > max_hitch_rad) {
+            new_diff = copysignf(max_hitch_rad, new_diff);
+            st->trailer_yaw_rad = ds_wrap_angle(st->yaw_rad - new_diff);
+            if (st->speed_mps < -0.25f) {
+                st->speed_mps *= 0.65f; /* Hitch stop feedback when jackknifing in reverse */
+            }
+        }
+        st->trailer_hitch_angle_deg = new_diff * DS_RAD2DEG_F;
+        st->trailer_jackknife_warn = fabsf(st->trailer_hitch_angle_deg) > 58.0f;
+
+        float hx = st->pos.x + d_h * sinf(st->yaw_rad);
+        float hz = st->pos.z + d_h * cosf(st->yaw_rad);
+        st->trailer_pos.x = hx + lt * sinf(st->trailer_yaw_rad);
+        st->trailer_pos.z = hz + lt * cosf(st->trailer_yaw_rad);
+        st->trailer_pos.y = st->pos.y;
+        st->trailer_pitch_rad = st->pitch_rad;
+        st->trailer_roll_rad = st->roll_rad * 0.75f;
+
+        float trailer_v = st->speed_mps * cosf(new_diff) + d_h * yaw_rate * sinf(new_diff);
+        st->trailer_wheel_roll_rad -= (trailer_v * dt) / 0.31f;
+    } else {
+        st->trailer_active = false;
+        st->trailer_hitch_angle_deg = 0.0f;
+        st->trailer_jackknife_warn = false;
+    }
 
     ds_vehicle_lights_update(&st->lights, dt, st->steer_angle_rad, brake_lamps_on, in->horn);
 }

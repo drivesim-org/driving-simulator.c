@@ -10,6 +10,7 @@
 #include "core/types.h"
 #include "env/roadworks.h"
 #include "env/weather.h"
+#include "exam/maneuvers.h"
 #include "i18n/i18n.h"
 #include "map/router.h"
 #include "rules/country_profile.h"
@@ -65,6 +66,9 @@ typedef struct {
     ds_roadworks_t roadworks;
     ds_transit_t transit;
 
+    /* v0.5.0 German Driving School Maneuvers (Grundfahraufgaben) */
+    ds_maneuvers_t maneuvers;
+
     /* Photo Mode (F) input velocities */
     float photo_fwd;
     float photo_right;
@@ -87,7 +91,7 @@ typedef struct {
     bool pending_click_audio;
 
     /* Cached JSON output buffers for thin JS glue */
-    char hud_json[2816];
+    char hud_json[3200];
     char settings_json[1024];
     char categories_json[2048];
     char route_json[32768];
@@ -108,6 +112,8 @@ void ds_app_teleport_geo(ds_app_t *app, double lat, double lon);
 bool ds_app_teleport_screen(ds_app_t *app, float ndc_x, float ndc_y);
 bool ds_app_route_to(ds_app_t *app, double lat, double lon, const char *label);
 void ds_app_route_clear(ds_app_t *app);
+void ds_app_start_maneuver(ds_app_t *app, ds_maneuver_kind_t kind);
+void ds_app_stop_maneuver(ds_app_t *app);
 const char *ds_app_build_hud_json(ds_app_t *app);
 const char *ds_app_build_categories_json(ds_app_t *app);
 const char *ds_app_build_route_json(ds_app_t *app);

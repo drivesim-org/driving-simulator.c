@@ -84,6 +84,62 @@
         0.1,
         0.15
       ]
+    },
+    {
+      "id": "suv_trailer",
+      "license_category": "BE",
+      "config": "assets/vehicles/suv_trailer/vehicle.json",
+      "model": "assets/vehicles/family_suv/model.glb",
+      "name": {
+        "en": "Stuttgart Crossover + Tandem Trailer (BE)",
+        "de": "Stuttgart SUV + Tandem-Kofferanhänger (BE)",
+        "ru": "Штутгарт Кроссовер + Двухосный прицеп (BE)",
+        "es": "SUV Stuttgart + Remolque Tándem (BE)",
+        "fr": "SUV Stuttgart + Remorque Tandem (BE)"
+      },
+      "description": {
+        "en": "Real articulated tow-hitch physics with 4.2 m tandem box trailer, mirror visibility & StVO 80 km/h trailer limit.",
+        "de": "Realistische Anhänger-Knickphysik mit 4,2 m Tandem-Kofferanhänger, Spiegelblick & 80 km/h StVO-Tempolimit.",
+        "ru": "Реалистичная физика сцепки с двухосным прицепом 4,2 м, обзор в зеркалах F2 и лимит 80 км/ч по StVO.",
+        "es": "Física real de enganche articulado con remolque de 4,2 m, visibilidad en espejos y límite de 80 km/h.",
+        "fr": "Physique articulée d'attelage avec remorque tandem de 4,2 m, visibilité rétroviseurs et limite à 80 km/h."
+      },
+      "power_kw": 150,
+      "length_m": 8.9,
+      "mass_kg": 3150,
+      "body_rgb": [
+        0.58,
+        0.1,
+        0.15
+      ]
+    },
+    {
+      "id": "box_truck_c",
+      "license_category": "C",
+      "config": "assets/vehicles/box_truck_c/vehicle.json",
+      "model": "assets/vehicles/box_truck_c/model.glb",
+      "name": {
+        "en": "Munich Euro-6 Box Truck (12t LKW)",
+        "de": "München Euro-6 Koffer-LKW (12 t)",
+        "ru": "Мюнхен Фургон Euro-6 (12 т LKW)",
+        "es": "Camión Caja Euro-6 Múnich (12 t)",
+        "fr": "Camion Porteur Euro-6 Munich (12 t)"
+      },
+      "description": {
+        "en": "Heavy 7.6 m German commercial distribution truck (C1/C) with cab-over cockpit, air brakes & 60/80 km/h StVO caps.",
+        "de": "Schwerer 7,6 m Verteiler-LKW (Klasse C1/C) mit erhöhter Kabine, großem Wendekreis & 60/80-km/h-Tempolimit.",
+        "ru": "Тяжёлый немецкий грузовик 7,6 м (категория C1/C) с высокой кабиной, большим радиусом разворота и лимитом 60/80 км/ч.",
+        "es": "Camión alemán de 7,6 m (Clase C1/C) con cabina elevada, gran radio de giro y límites StVO de 60/80 km/h.",
+        "fr": "Camion porteur allemand de 7,6 m (Cat. C1/C) à cabine avancée, grand rayon de braquage et limites 60/80 km/h."
+      },
+      "power_kw": 185,
+      "length_m": 7.6,
+      "mass_kg": 8400,
+      "body_rgb": [
+        0.1,
+        0.25,
+        0.44
+      ]
     }
   ]
 }

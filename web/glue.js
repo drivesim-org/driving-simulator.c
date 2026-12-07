@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.4.0)
+// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.5.0)
 // Strictly restricted to browser APIs unavailable directly from WASM:
 // Geolocation, localStorage (settings & favorites), history.pushState/popstate,
 // multi-touch, Web Audio API, Web Speech API, Web Gamepad API, Open-Meteo Live Weather,
 // and reflecting C23 simulation state onto the light-theme HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.4.0-1';
+  const ASSET_VER = '0.5.0-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
   const TILES_BASE = 'https://drivesim-org.github.io/driving-simulator.c';
@@ -50,6 +50,10 @@
     WEATHER: 115, WEATHER_CLEAR: 116, WEATHER_FOG: 117, WEATHER_RAIN: 118,
     WEATHER_SNOW: 119, WEATHER_LIVE: 120, ROADWORKS: 121, PUBLIC_TRANSIT: 122,
     WORKZONE_BADGE: 123, HEADLIGHTS_HINT: 124,
+    MANEUVERS_TITLE: 125, MAN_PARALLEL: 126, MAN_BAY: 127, MAN_EBRAKE: 128,
+    MAN_UTURN: 129, MAN_HINT_PARALLEL: 130, MAN_HINT_BAY: 131,
+    MAN_HINT_EBRAKE: 132, MAN_HINT_UTURN: 133, MAN_STOP_NOW: 134,
+    MAN_PASSED: 135, MAN_FAILED: 136, RETRY: 137, JACKKNIFE_WARN: 138,
   };
 
   const POI_COLORS = [
@@ -60,6 +64,7 @@
 
   let ready = false;
   let vehicleCatalog = [];
+  let selectedCategoryCode = 'B';
   let selectedVehicleId = 'compact_hatch';
   let audioEnabled = true;
   let voiceGuidance = true;
@@ -72,6 +77,7 @@
   let trainCursor = {};
   let lastViolationId = 0;
   let lastExamState = 0;
+  let lastManState = 0;
   let lastLiveWeatherFetchMs = 0;
   let liveWeatherInFlight = false;
 
@@ -352,6 +358,15 @@
       btnStop.classList.add('hidden');
     }
 
+    const doneMask = (latestHud && typeof latestHud.man_done === 'number') ? latestHud.man_done : 0;
+    for (let k = 1; k <= 4; k++) {
+      const done = (doneMask & (1 << k)) !== 0;
+      const b = $(`btn-man-${k}`);
+      const c = $(`chk-man-${k}`);
+      if (b) b.classList.toggle('man-done', done);
+      if (c) c.classList.toggle('hidden', !done);
+    }
+
     const list = $('stvo-log-list');
     list.innerHTML = '';
     const items = Array.isArray(d.items) ? d.items : [];
@@ -514,6 +529,16 @@
     $('btn-reset-stvo').textContent = t(STR.RESET_SCORE);
     $('btn-done-stvo').textContent = t(STR.CLOSE);
 
+    // Grundfahraufgaben (Driving School Maneuvers) labels
+    $('btn-hud-maneuvers').title = t(STR.MANEUVERS_TITLE);
+    $('lbl-maneuvers-title').textContent = t(STR.MANEUVERS_TITLE);
+    $('lbl-man-1').textContent = t(STR.MAN_PARALLEL);
+    $('lbl-man-2').textContent = t(STR.MAN_BAY);
+    $('lbl-man-3').textContent = t(STR.MAN_EBRAKE);
+    $('lbl-man-4').textContent = t(STR.MAN_UTURN);
+    $('btn-man-retry').title = t(STR.RETRY);
+    $('btn-man-close').title = t(STR.CLOSE);
+
     // Map modal & favorites labels
     $('map-modal-title').textContent = t(STR.MAP_TITLE);
     $('inp-map-search').placeholder = t(STR.SEARCH_PLACEHOLDER);
@@ -654,6 +679,15 @@
       if (c.available) {
         btn.addEventListener('click', () => {
           audio.ensure();
+          selectedCategoryCode = c.code;
+          if (Module._ds_set_category) Module._ds_set_category(c.id);
+          const matching = vehicleCatalog.filter((v) => (v.license_category || 'B') === selectedCategoryCode);
+          if (matching.length > 0 && !matching.some((v) => v.id === selectedVehicleId)) {
+            selectedVehicleId = matching[0].id;
+            Module.ccall('ds_select_vehicle', null, ['string'], [selectedVehicleId]);
+            saveSettings();
+          }
+          renderVehicles();
           showScreen(1);
         });
       }
@@ -663,9 +697,13 @@
 
   function renderVehicles() {
     const langCode = LANG_CODES[Module._ds_get_lang()] || 'en';
+    const heading = $('veh-heading');
+    if (heading) heading.textContent = `${t(STR.SELECT_VEHICLE)} (${selectedCategoryCode})`;
     const list = $('vehicle-list');
     list.innerHTML = '';
-    for (const v of vehicleCatalog) {
+    const filtered = vehicleCatalog.filter((v) => (v.license_category || 'B') === selectedCategoryCode);
+    const vehicles = filtered.length > 0 ? filtered : vehicleCatalog;
+    for (const v of vehicles) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `veh-card ${v.id === selectedVehicleId ? 'selected' : ''}`;
@@ -2082,11 +2120,34 @@
       saveSettings();
     });
 
-    // StVO Rules, Violation Log & Practical Exam (TÜV) modal
+    // StVO Rules, Violation Log, Practical Exam (TÜV) & Grundfahraufgaben modal
     $('btn-hud-stvo').addEventListener('click', openStvoModal);
+    $('btn-hud-maneuvers').addEventListener('click', openStvoModal);
     $('hud-exam-pill').addEventListener('click', openStvoModal);
     $('btn-close-stvo').addEventListener('click', closeStvoModal);
     $('btn-done-stvo').addEventListener('click', closeStvoModal);
+    for (let k = 1; k <= 4; k++) {
+      const mb = $(`btn-man-${k}`);
+      if (mb) {
+        mb.addEventListener('click', () => {
+          audio.ensure();
+          lastManState = 1;
+          Module._ds_action_start_maneuver(k);
+          closeStvoModal();
+        });
+      }
+    }
+    $('btn-man-retry').addEventListener('click', () => {
+      if (latestHud && latestHud.man_kind) {
+        audio.ensure();
+        lastManState = 1;
+        Module._ds_action_start_maneuver(latestHud.man_kind);
+      }
+    });
+    $('btn-man-close').addEventListener('click', () => {
+      lastManState = 0;
+      Module._ds_action_stop_maneuver();
+    });
     $('btn-start-exam').addEventListener('click', () => {
       audio.ensure();
       Module._ds_action_start_exam();
@@ -2164,6 +2225,7 @@
           $('btn-hud-mirrors').classList.toggle('active', !!hud.mirrors);
           if (isPhoto) {
             $('hud-stvo-toast').classList.add('hidden');
+            $('hud-maneuver-card').classList.add('hidden');
           }
 
           if (isPhoto) {
@@ -2200,6 +2262,68 @@
 
             $('hud-wz-pill').classList.toggle('hidden', !hud.in_wz);
             $('hud-hl-pill').classList.toggle('hidden', !(hud.hl_req && !hud.low_beam && !hud.high_beam));
+
+            // Category BE Articulated Trailer Hitch Angle & Jackknife Warning Pill
+            const trPill = $('hud-trailer-pill');
+            if (hud.has_trailer) {
+              const deg = Math.round(typeof hud.hitch_deg === 'number' ? hud.hitch_deg : 0);
+              const sgn = deg > 0 ? '+' : '';
+              trPill.classList.remove('hidden');
+              trPill.classList.toggle('trailer-warn', !!hud.jackknife);
+              trPill.textContent = hud.jackknife
+                ? `⚠ ${t(STR.JACKKNIFE_WARN)} (${sgn}${deg}°)`
+                : `🚛 ∠ ${sgn}${deg}°`;
+            } else {
+              trPill.classList.add('hidden');
+              trPill.classList.remove('trailer-warn');
+            }
+
+            // Active German Driving School Maneuver (Grundfahraufgabe) HUD Card
+            const mKind = hud.man_kind || 0;
+            const mState = hud.man_state || 0;
+            const manCard = $('hud-maneuver-card');
+            const manActive = mKind >= 1 && mKind <= 4 && mState >= 1;
+            $('btn-hud-maneuvers').classList.toggle('active', manActive);
+            if (manActive) {
+              const titleIds = [0, STR.MAN_PARALLEL, STR.MAN_BAY, STR.MAN_EBRAKE, STR.MAN_UTURN];
+              const hintIds = [0, STR.MAN_HINT_PARALLEL, STR.MAN_HINT_BAY, STR.MAN_HINT_EBRAKE, STR.MAN_HINT_UTURN];
+              $('hud-man-title').textContent = t(titleIds[mKind]);
+              let cls = 'maneuver-card';
+              let hintTxt = t(hintIds[mKind]);
+              if (mState === 2) {
+                cls += ' man-brake-cue';
+                hintTxt = t(STR.MAN_STOP_NOW);
+              } else if (mState === 3) {
+                cls += ' man-passed';
+                hintTxt = t(STR.MAN_PASSED);
+              } else if (mState === 4) {
+                cls += ' man-failed';
+                hintTxt = t(STR.MAN_FAILED);
+              }
+              manCard.className = cls;
+              $('hud-man-hint').textContent = hintTxt;
+              $('hud-man-prog').style.width = `${Math.min(100, Math.max(0, hud.man_pct || 0))}%`;
+
+              const metEl = $('hud-man-metrics');
+              if (mKind === 3) {
+                metEl.classList.remove('hidden');
+                const targetSpd = Math.round(hud.man_spd || 40);
+                if (mState === 1) {
+                  metEl.textContent = `${spd} / ${targetSpd} ${t(STR.SPEED_UNIT_KMH)} · ≤ ${(hud.man_target || 20).toFixed(1)} m`;
+                } else {
+                  metEl.textContent = `${(hud.man_dist || 0).toFixed(1)} / ${(hud.man_target || 20).toFixed(1)} m · ${(hud.man_react || 0).toFixed(2)} s`;
+                }
+              } else {
+                metEl.classList.add('hidden');
+              }
+
+              if (lastManState !== mState && (mState === 2 || mState === 4)) {
+                audio.playStvoAlert(3);
+              }
+            } else {
+              manCard.classList.add('hidden');
+            }
+            lastManState = mState;
 
             const exState = hud.exam_state || 0;
             const exPill = $('hud-exam-pill');
@@ -2324,6 +2448,10 @@
         if (res.ok) {
           const cat = await res.json();
           vehicleCatalog = cat.vehicles || [];
+          const curVeh = vehicleCatalog.find((v) => v.id === selectedVehicleId);
+          if (curVeh && curVeh.license_category) {
+            selectedCategoryCode = curVeh.license_category;
+          }
         }
       } catch (_) {}
 

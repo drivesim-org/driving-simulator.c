@@ -144,6 +144,21 @@ typedef enum : uint16_t {
     DS_STR_PUBLIC_TRANSIT,
     DS_STR_WORKZONE_BADGE,
     DS_STR_HEADLIGHTS_HINT,
+    /* v0.5.0 License Categories BE & C1/C + Driving School Maneuvers (Grundfahraufgaben) */
+    DS_STR_MANEUVERS_TITLE,
+    DS_STR_MAN_PARALLEL,
+    DS_STR_MAN_BAY,
+    DS_STR_MAN_EBRAKE,
+    DS_STR_MAN_UTURN,
+    DS_STR_MAN_HINT_PARALLEL,
+    DS_STR_MAN_HINT_BAY,
+    DS_STR_MAN_HINT_EBRAKE,
+    DS_STR_MAN_HINT_UTURN,
+    DS_STR_MAN_STOP_NOW,
+    DS_STR_MAN_PASSED,
+    DS_STR_MAN_FAILED,
+    DS_STR_RETRY,
+    DS_STR_JACKKNIFE_WARN,
     DS_STR_COUNT,
 } ds_str_id_t;
 

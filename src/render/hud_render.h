@@ -6,6 +6,7 @@
 
 #include "core/types.h"
 #include "env/roadworks.h"
+#include "exam/maneuvers.h"
 #include "map/router.h"
 #include "map/tile_loader.h"
 #include "render/shaders.h"
@@ -31,6 +32,7 @@ void ds_hud_draw_minimap(
     const ds_ai_traffic_t *traffic,
     const ds_roadworks_t *roadworks,
     const ds_transit_t *transit,
+    const ds_maneuvers_t *maneuvers,
     const ds_route_t *route,
     const ds_driven_trail_t *trail,
     int fb_w,
