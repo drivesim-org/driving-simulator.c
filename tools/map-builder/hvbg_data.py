@@ -20,14 +20,17 @@ from __future__ import annotations
 
 import concurrent.futures
 import hashlib
+import http.client
 import io
 import json
 import math
 import os
 import re
+import ssl
 import struct
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -237,38 +240,153 @@ def latlon_to_mercator(lat: float, lon: float) -> tuple[float, float]:
     return mx, my
 
 
+_TLS_HTTP = threading.local()
+_SSL_CTX = ssl.create_default_context()
+
+
+def _get_ka_conn(scheme: str, host: str, port: int, timeout: float) -> tuple[http.client.HTTPConnection, int]:
+    pool: dict[tuple[str, str, int], list] = getattr(_TLS_HTTP, "pool", None)
+    if pool is None:
+        pool = {}
+        _TLS_HTTP.pool = pool
+    key = (scheme, host, port)
+    entry = pool.get(key)
+    if entry is not None:
+        conn, uses = entry
+        if uses < 85 and conn.sock is not None:
+            conn.timeout = timeout
+            try:
+                conn.sock.settimeout(timeout)
+            except Exception:
+                pass
+            return conn, uses
+        try:
+            conn.close()
+        except Exception:
+            pass
+    if scheme == "https":
+        conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=_SSL_CTX)
+    else:
+        conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    pool[key] = [conn, 0]
+    return conn, 0
+
+
+def _drop_ka_conn(scheme: str, host: str, port: int) -> None:
+    pool = getattr(_TLS_HTTP, "pool", None)
+    if not pool:
+        return
+    entry = pool.pop((scheme, host, port), None)
+    if entry is not None:
+        try:
+            entry[0].close()
+        except Exception:
+            pass
+
+
+def _bump_ka_conn(scheme: str, host: str, port: int, will_close: bool) -> None:
+    pool = getattr(_TLS_HTTP, "pool", None)
+    if not pool:
+        return
+    if will_close:
+        _drop_ka_conn(scheme, host, port)
+        return
+    entry = pool.get((scheme, host, port))
+    if entry is not None:
+        entry[1] += 1
+
+
+def _http_get_once_ka(
+    url: str,
+    timeout: float,
+    hdrs: dict[str, str],
+) -> tuple[int, dict[str, str], bytes]:
+    cur_url = url
+    for _redir in range(6):
+        pu = urllib.parse.urlsplit(cur_url)
+        scheme = pu.scheme.lower()
+        host = pu.hostname or ""
+        port = pu.port or (443 if scheme == "https" else 80)
+        path = pu.path or "/"
+        if pu.query:
+            path = f"{path}?{pu.query}"
+
+        req_hdrs = dict(hdrs)
+        req_hdrs.setdefault("Connection", "keep-alive")
+
+        # Try once on reused socket, and if stale/closed silently reconnect once
+        resp = None
+        body = b""
+        for sock_try in range(2):
+            conn, uses = _get_ka_conn(scheme, host, port, timeout)
+            try:
+                conn.request("GET", path, headers=req_hdrs)
+                resp = conn.getresponse()
+                body = resp.read()
+                _bump_ka_conn(scheme, host, port, bool(resp.will_close))
+                break
+            except (http.client.RemoteDisconnected, http.client.BadStatusLine,
+                    http.client.CannotSendRequest, BrokenPipeError, ConnectionResetError):
+                _drop_ka_conn(scheme, host, port)
+                if uses > 0 and sock_try == 0:
+                    continue
+                raise
+            except Exception:
+                _drop_ka_conn(scheme, host, port)
+                raise
+
+        assert resp is not None
+        status = int(resp.status)
+        resp_hdrs = {k.lower(): v for k, v in resp.getheaders()}
+        if status in (301, 302, 303, 307, 308) and "location" in resp_hdrs:
+            cur_url = urllib.parse.urljoin(cur_url, resp_hdrs["location"])
+            continue
+        if status >= 400:
+            raise urllib.error.HTTPError(cur_url, status, resp.reason, resp.msg, io.BytesIO(body))
+        return status, resp_hdrs, body
+    raise urllib.error.URLError(f"Too many redirects for {url}")
+
+
 def _http_get_full(
     url: str,
     timeout: float = 30.0,
-    retries: int = 3,
+    retries: int = 4,
     extra_headers: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, str], bytes]:
     last_exc: Exception | None = None
-    hdrs = {"User-Agent": USER_AGENT}
+    hdrs = {"User-Agent": USER_AGENT, "Connection": "keep-alive"}
     if extra_headers:
         hdrs.update(extra_headers)
     for attempt in range(retries):
         try:
-            req = urllib.request.Request(url, headers=hdrs)
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return int(resp.status), {k.lower(): v for k, v in resp.headers.items()}, resp.read()
+            return _http_get_once_ka(url, timeout=timeout, hdrs=hdrs)
+        except urllib.error.HTTPError as exc:
+            last_exc = exc
+            # Don't waste retries on permanent 404/400/403/405
+            if exc.code in (400, 401, 403, 404, 405, 410):
+                raise
+            if attempt + 1 < retries:
+                time.sleep(min(12.0, 1.5 * (2 ** attempt)))
         except Exception as exc:
             last_exc = exc
             if attempt + 1 < retries:
-                time.sleep(0.8 * (attempt + 1))
+                # Longer polite backoff on connection refusal / rate limiting
+                is_refused = isinstance(exc, ConnectionRefusedError) or "111" in str(exc) or "refused" in str(exc).lower()
+                delay = (2.5 * (2 ** attempt)) if is_refused else (1.0 * (attempt + 1))
+                time.sleep(min(15.0, delay))
     assert last_exc is not None
     raise last_exc
 
 
-def _http_get(url: str, timeout: float = 30.0, retries: int = 3) -> bytes:
+def _http_get(url: str, timeout: float = 30.0, retries: int = 4) -> bytes:
     _, _, body = _http_get_full(url, timeout=timeout, retries=retries)
     return body
 
 
-def _gds_get_json(uri: str, timeout: float = 20.0) -> dict:
+def _gds_get_json(uri: str, timeout: float = 25.0) -> dict:
     url = uri if uri.startswith("http") else (HVBG_GDS_HOST + uri)
     _, _, body = _http_get_full(
-        url, timeout=timeout, retries=3, extra_headers={"Accept": "application/json"}
+        url, timeout=timeout, retries=4, extra_headers={"Accept": "application/json"}
     )
     return json.loads(body.decode("utf-8"))
 
@@ -819,8 +937,9 @@ class HVBGDGM1Provider:
         if tile_sources:
             done_cnt = 0
             total_fetch = len(tile_sources)
-            with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-                fut_map = {pool.submit(_fetch_one, sq, src): sq for sq, src in sorted(tile_sources.items())}
+            ordered_sources = sorted(tile_sources.items(), key=lambda kv: (kv[1][0], kv[1][5]))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(3, max_workers))) as pool:
+                fut_map = {pool.submit(_fetch_one, sq, src): sq for sq, src in ordered_sources}
                 for fut in concurrent.futures.as_completed(fut_map):
                     sq = fut_map[fut]
                     try:
@@ -847,7 +966,7 @@ class HVBGDGM1Provider:
         max_lon: float,
         chunk_m: int = 2000,
         overlap_m: int = 16,
-        max_workers: int = 6,
+        max_workers: int = 3,
     ) -> int:
         if self.local_dir is not None:
             self.load_local_dir(self.local_dir)
@@ -1714,7 +1833,7 @@ def _gds_lod2_worker(
     t0 = time.monotonic()
     with tempfile.NamedTemporaryFile(suffix=".zip", delete=True) as tmpf:
         last_exc: Exception | None = None
-        for attempt in range(3):
+        for attempt in range(4):
             try:
                 tmpf.seek(0)
                 tmpf.truncate(0)
@@ -1730,8 +1849,8 @@ def _gds_lod2_worker(
                 break
             except Exception as exc:
                 last_exc = exc
-                if attempt + 1 < 3:
-                    time.sleep(1.2 * (attempt + 1))
+                if attempt + 1 < 4:
+                    time.sleep(min(16.0, 2.5 * (2 ** attempt)))
         if last_exc is not None:
             raise last_exc
 
@@ -1912,7 +2031,7 @@ class HVBGLoD2Provider:
             cpath = (self.cache_dir / f"gds_lod2_{slug}_{bbox_tag}.json") if self.cache_dir else None
             jobs.append((mname, zurl, str(cpath) if cpath is not None else None))
 
-        workers = min(4, max(1, os.cpu_count() or 2), len(jobs))
+        workers = min(3, max(1, os.cpu_count() or 2), len(jobs))
         ran_parallel = False
         if workers > 1:
             try:
@@ -2021,7 +2140,7 @@ class HVBGLoD2Provider:
             except Exception:
                 pass
 
-        if cache_path is not None and (wfs_ok or bldgs):
+        if cache_path is not None and bldgs:
             cache_path.parent.mkdir(parents=True, exist_ok=True)
             cache_path.write_text(self._serialize_buildings(bldgs), encoding="utf-8")
         return bldgs, False
@@ -2103,7 +2222,7 @@ class HVBGLoD2Provider:
                 cached_cnt += 1
             else:
                 fetched_cnt += 1
-            if not b0 and not was_cached:
+            if not b0:
                 print("[hvbg-lod2] WFS/OAF probe returned 0 LoD2 buildings; keeping OSM fallback", file=sys.stderr, flush=True)
                 return 0
         except Exception as exc:
@@ -2208,7 +2327,7 @@ class HVBGDOP20Provider:
 
         for url in urls:
             try:
-                raw = _http_get(url, timeout=25.0, retries=2)
+                raw = _http_get(url, timeout=30.0, retries=3)
                 if len(raw) < 1500 or raw[:5].lower() in (b"<?xml", b"<html", b"<!doc"):
                     continue
                 img = Image.open(io.BytesIO(raw)).convert("RGB")
@@ -2234,7 +2353,7 @@ class HVBGDOP20Provider:
         zoom: int,
         tile_bounds_map: dict[tuple[int, int], tuple[float, float, float, float]],
         tiles_out_dir: Path,
-        max_workers: int = 8,
+        max_workers: int = 4,
     ) -> tuple[int, int]:
         """Fetch & encode WebP orthophoto textures for all compiled Slippy tiles. Returns (written, total_bytes)."""
         if Image is None or not tile_bounds_map:

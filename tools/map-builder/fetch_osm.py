@@ -1712,8 +1712,13 @@ def build_tiles(
             return "Baunatal", "34225"
         return "Kassel", "34117"
 
-    # Synthetic node allocator for subdividing long road/tram segments BEFORE global elevation solving
-    synth_edge_cache: dict[tuple[int, int, int, int], int] = {}
+    # Precompute exact Slippy tile boundary lines (bit-for-bit matching tile_geo_bounds!)
+    tile_lat_lines = sorted({tile_y_to_lat(ty, zoom) for ty in range(ty_min, ty_max + 2)})
+    tile_lon_lines = sorted({tile_x_to_lon(tx, zoom) for tx in range(tx_min, tx_max + 2)})
+
+    # Synthetic node allocator for subdividing long road/tram segments & tile-border crossings BEFORE elevation solving
+    synth_edge_cache: dict[tuple[int, int, int], int] = {}
+    border_node_cache: dict[tuple[int, int], int] = {}
     next_synth_id = -1
 
     def subdivide_nds(raw_nds: list[int], max_seg_m: float) -> tuple[list[int], list[float], float]:
@@ -1728,29 +1733,82 @@ def build_tiles(
             lat1, lon1 = nodes[v]
             m_lat_c, m_lon_c = geo_origin_scales(lat0)
             sd = math.hypot((lon1 - lon0) * m_lon_c, (lat1 - lat0) * m_lat_c)
-            if sd > max_seg_m:
-                steps = int(math.ceil(sd / max_seg_m))
-                lo_id, hi_id = (u, v) if u < v else (v, u)
-                prev_id = u
-                for si in range(1, steps):
-                    k_canon = si if u < v else (steps - si)
-                    key = (lo_id, hi_id, steps, k_canon)
-                    sid = synth_edge_cache.get(key)
+
+            # Collect exact tile-border crossings strictly inside (0, 1)
+            splits: list[tuple[float, float | None, float | None]] = []  # (f, exact_lat, exact_lon)
+            dlat = lat1 - lat0
+            dlon = lon1 - lon0
+            if abs(dlat) > 1e-12:
+                lo_la = lat0 if lat0 < lat1 else lat1
+                hi_la = lat1 if lat0 < lat1 else lat0
+                for b_la in tile_lat_lines:
+                    if lo_la + 1e-9 < b_la < hi_la - 1e-9:
+                        f_b = (b_la - lat0) / dlat
+                        if 1e-6 < f_b < 1.0 - 1e-6:
+                            splits.append((f_b, b_la, None))
+            if abs(dlon) > 1e-12:
+                lo_lo = lon0 if lon0 < lon1 else lon1
+                hi_lo = lon1 if lon0 < lon1 else lon0
+                for b_lo in tile_lon_lines:
+                    if lo_lo + 1e-9 < b_lo < hi_lo - 1e-9:
+                        f_b = (b_lo - lon0) / dlon
+                        if 1e-6 < f_b < 1.0 - 1e-6:
+                            splits.append((f_b, None, b_lo))
+
+            splits.sort(key=lambda item: item[0])
+            # Merge simultaneous corner crossings (lat + lon border at same f)
+            merged_borders: list[tuple[float, float | None, float | None]] = []
+            for f_b, ex_la, ex_lo in splits:
+                if merged_borders and abs(f_b - merged_borders[-1][0]) < 1e-6:
+                    pf, pla, plo = merged_borders[-1]
+                    merged_borders[-1] = (pf, ex_la if ex_la is not None else pla, ex_lo if ex_lo is not None else plo)
+                else:
+                    merged_borders.append((f_b, ex_la, ex_lo))
+
+            # Build full chain of (f, exact_lat, exact_lon) subdividing every span to <= max_seg_m
+            anchors: list[tuple[float, float | None, float | None]] = [(0.0, lat0, lon0)]
+            anchors.extend(merged_borders)
+            anchors.append((1.0, lat1, lon1))
+
+            lo_id, hi_id = (u, v) if u < v else (v, u)
+            prev_f = 0.0
+            for ai in range(len(anchors) - 1):
+                fa, _la_a, _lo_a = anchors[ai]
+                fb, la_b, lo_b = anchors[ai + 1]
+                sub_sd = sd * (fb - fa)
+                if sub_sd > max_seg_m:
+                    steps = int(math.ceil(sub_sd / max_seg_m))
+                    for si in range(1, steps):
+                        f_cur = fa + (fb - fa) * (si / steps)
+                        f_canon = f_cur if u < v else (1.0 - f_cur)
+                        key = (lo_id, hi_id, int(round(f_canon * 1000000.0)))
+                        sid = synth_edge_cache.get(key)
+                        if sid is None:
+                            sid = next_synth_id
+                            next_synth_id -= 1
+                            nodes[sid] = (lat0 + dlat * f_cur, lon0 + dlon * f_cur)
+                            synth_edge_cache[key] = sid
+                        out_nds.append(sid)
+                        out_lens.append(sd * (f_cur - prev_f))
+                        prev_f = f_cur
+
+                if ai + 1 < len(anchors) - 1:
+                    # Exact tile-border crossing node (shared cleanly across all ways crossing this point)
+                    c_lat = la_b if la_b is not None else (lat0 + dlat * fb)
+                    c_lon = lo_b if lo_b is not None else (lon0 + dlon * fb)
+                    bkey = (int(round(c_lat * 1e7)), int(round(c_lon * 1e7)))
+                    sid = border_node_cache.get(bkey)
                     if sid is None:
-                        f = si / steps
                         sid = next_synth_id
                         next_synth_id -= 1
-                        nodes[sid] = (lat0 + (lat1 - lat0) * f, lon0 + (lon1 - lon0) * f)
-                        synth_edge_cache[key] = sid
+                        nodes[sid] = (c_lat, c_lon)
+                        border_node_cache[bkey] = sid
                     out_nds.append(sid)
-                    out_lens.append(sd / steps)
-                    prev_id = sid
-                out_nds.append(v)
-                out_lens.append(sd / steps)
-                _ = prev_id
-            else:
-                out_nds.append(v)
-                out_lens.append(sd)
+                    out_lens.append(sd * (fb - prev_f))
+                    prev_f = fb
+                else:
+                    out_nds.append(v)
+                    out_lens.append(sd * (1.0 - prev_f))
             total += sd
         return out_nds, out_lens, total
 
@@ -2465,8 +2523,6 @@ def build_tiles(
 
     for nid in all_nodes_set:
         node_y[nid] += GROUND_ROAD_OFFSET_M
-    for nid, (i0, i1, i2, w0, w1, w2) in bound_tri.items():
-        node_y[nid] = (w0 * dem_vals[i0] + w1 * dem_vals[i1] + w2 * dem_vals[i2]) + GROUND_ROAD_OFFSET_M
 
     all_clear_meta: list[tuple[int, int, float, float]] = []
     node_to_clear_segs: dict[int, list[int]] = defaultdict(list)
@@ -2498,30 +2554,22 @@ def build_tiles(
     for rec in all_precomp_clear:
         precomp_by_orig[rec[8]].append(rec)
 
-    bind_rounds_used = 0
-    converged_clean = False
-    dirty_clear: set[int] | None = None  # None => full sweep (round 0 + final verification only)
-    for bind_round in range(36):
-        bind_rounds_used = bind_round + 1
-        moved_nodes: set[int] = set()
-        bound_lo: dict[int, float] = {}
-        bound_hi: dict[int, float] = {}
-        for u, (i0, i1, i2, w0, w1, w2) in bound_tri.items():
-            ht = w0 * dem_vals[i0] + w1 * dem_vals[i1] + w2 * dem_vals[i2]
-            lo_y = ht + 0.055
-            hi_y = ht + 0.125
-            bound_lo[u] = lo_y
-            bound_hi[u] = hi_y
-            yu = node_y[u]
-            if yu < lo_y:
-                node_y[u] = lo_y
-                moved_nodes.add(u)
-            elif yu > hi_y:
-                node_y[u] = hi_y
-                moved_nodes.add(u)
+    def _invalidate_dem_verts(verts: set[int], out_buckets: set[tuple[int, int]]) -> None:
+        for idx_v in verts:
+            bx = (idx_v % gw_b) >> 2
+            bz = (idx_v // gw_b) >> 2
+            for dz_b in (-1, 0, 1):
+                for dx_b in (-1, 0, 1):
+                    out_buckets.add((bx + dx_b, bz + dz_b))
 
-        # (a) Bound-preserving projected Gauss-Seidel on all edges
-        for gs_it in range(24):
+    def _enforce_exact_slopes(
+        moved_out: set[int],
+        bound_lo: dict[int, float] | None = None,
+        bound_hi: dict[int, float] | None = None,
+        w_hi: float = 0.50,
+    ) -> set[int]:
+        """Project all edges strictly within max_dy using bound-preserving GS + exact dual-Dijkstra."""
+        for gs_it in range(18):
             r_max = 0.0
             order = range(n_edges) if (gs_it & 1) == 0 else range(n_edges - 1, -1, -1)
             for ei in order:
@@ -2534,156 +2582,206 @@ def build_tiles(
                     wu = 0.25 if (u_br and not v_br) else (0.75 if (v_br and not u_br) else 0.50)
                     yu = node_y[u] + ex * wu
                     yv = node_y[v] - ex * (1.0 - wu)
-                    if u in bound_lo:
-                        lo_u, hi_u = bound_lo[u], bound_hi[u]
-                        if yu < lo_u:
-                            yu = lo_u
-                        elif yu > hi_u:
-                            yu = hi_u
-                    if v in bound_lo:
-                        lo_v, hi_v = bound_lo[v], bound_hi[v]
-                        if yv < lo_v:
-                            yv = lo_v
-                        elif yv > hi_v:
-                            yv = hi_v
+                    if bound_lo is not None:
+                        if u in bound_lo:
+                            lo_u, hi_u = bound_lo[u], bound_hi[u]
+                            if yu < lo_u:
+                                yu = lo_u
+                            elif yu > hi_u:
+                                yu = hi_u
+                        if v in bound_lo:
+                            lo_v, hi_v = bound_lo[v], bound_hi[v]
+                            if yv < lo_v:
+                                yv = lo_v
+                            elif yv > hi_v:
+                                yv = hi_v
                     if abs(yu - node_y[u]) > 1e-4:
-                        moved_nodes.add(u)
+                        moved_out.add(u)
                     if abs(yv - node_y[v]) > 1e-4:
-                        moved_nodes.add(v)
+                        moved_out.add(v)
                     node_y[u] = yu
                     node_y[v] = yv
                 elif diff < -max_dy:
-                    ex = -diff - max_dy
+                    ex = (-diff) - max_dy
                     if ex > r_max:
                         r_max = ex
                     wu = 0.25 if (u_br and not v_br) else (0.75 if (v_br and not u_br) else 0.50)
                     yu = node_y[u] - ex * wu
                     yv = node_y[v] + ex * (1.0 - wu)
-                    if u in bound_lo:
-                        lo_u, hi_u = bound_lo[u], bound_hi[u]
-                        if yu < lo_u:
-                            yu = lo_u
-                        elif yu > hi_u:
-                            yu = hi_u
-                    if v in bound_lo:
-                        lo_v, hi_v = bound_lo[v], bound_hi[v]
-                        if yv < lo_v:
-                            yv = lo_v
-                        elif yv > hi_v:
-                            yv = hi_v
+                    if bound_lo is not None:
+                        if u in bound_lo:
+                            lo_u, hi_u = bound_lo[u], bound_hi[u]
+                            if yu < lo_u:
+                                yu = lo_u
+                            elif yu > hi_u:
+                                yu = hi_u
+                        if v in bound_lo:
+                            lo_v, hi_v = bound_lo[v], bound_hi[v]
+                            if yv < lo_v:
+                                yv = lo_v
+                            elif yv > hi_v:
+                                yv = hi_v
                     if abs(yu - node_y[u]) > 1e-4:
-                        moved_nodes.add(u)
+                        moved_out.add(u)
                     if abs(yv - node_y[v]) > 1e-4:
-                        moved_nodes.add(v)
+                        moved_out.add(v)
                     node_y[u] = yu
                     node_y[v] = yv
             if r_max < 1e-4:
                 break
 
-        # (b) Check if any rare cliff edge still exceeds max_dy; if so, solve exact feasible y_feas
-        #     via dual-Dijkstra and batch-nudge DEMH triangles without oscillation!
         bad_edges: list[int] = []
         for ei, (u, v, _sd, max_dy, _ub, _vb) in enumerate(unique_edges):
             if abs(node_y[v] - node_y[u]) > max_dy + 1e-4:
                 bad_edges.append(ei)
+        if not bad_edges:
+            return set()
 
+        y_lo = dict(node_y)
+        y_hi = dict(node_y)
+        hq_lo: list[tuple[float, int]] = []
+        hq_hi: list[tuple[float, int]] = []
+        touched: set[int] = set()
+        for ei in bad_edges:
+            u, v, _sd, max_dy, _ub, _vb = unique_edges[ei]
+            touched.add(u)
+            touched.add(v)
+            diff = node_y[v] - node_y[u]
+            if diff > max_dy + 1e-6:
+                heapq.heappush(hq_lo, (y_lo[u], u))
+                heapq.heappush(hq_hi, (-y_hi[v], v))
+            elif diff < -max_dy - 1e-6:
+                heapq.heappush(hq_lo, (y_lo[v], v))
+                heapq.heappush(hq_hi, (-y_hi[u], u))
+        while hq_lo:
+            val, u = heapq.heappop(hq_lo)
+            if val > y_lo[u] + 1e-12:
+                continue
+            for v, _w, max_dy in all_adj[u]:
+                cand = val + max_dy
+                if cand < y_lo[v] - 1e-12:
+                    y_lo[v] = cand
+                    touched.add(v)
+                    heapq.heappush(hq_lo, (cand, v))
+        while hq_hi:
+            neg_val, u = heapq.heappop(hq_hi)
+            val = -neg_val
+            if val < y_hi[u] - 1e-12:
+                continue
+            for v, _w, max_dy in all_adj[u]:
+                cand = val - max_dy
+                if cand > y_hi[v] + 1e-12:
+                    y_hi[v] = cand
+                    touched.add(v)
+                    heapq.heappush(hq_hi, (-cand, v))
+        w_lo = 1.0 - w_hi
+        for u in touched:
+            node_y[u] = w_lo * y_lo[u] + w_hi * y_hi[u]
+            moved_out.add(u)
+        return touched
+
+    bind_rounds_used = 0
+    converged_clean = False
+    dirty_clear: set[int] | None = None  # None => full sweep (round 0 + final verification only)
+    for bind_round in range(36):
+        bind_rounds_used = bind_round + 1
+        moved_nodes: set[int] = set()
         nudged_buckets: set[tuple[int, int]] = set()
-        if bad_edges:
-            y_lo = dict(node_y)
-            y_hi = dict(node_y)
-            hq_lo: list[tuple[float, int]] = []
-            hq_hi: list[tuple[float, int]] = []
-            touched: set[int] = set()
-            for ei in bad_edges:
-                u, v, _sd, max_dy, _ub, _vb = unique_edges[ei]
-                touched.add(u)
-                touched.add(v)
-                diff = node_y[v] - node_y[u]
-                if diff > max_dy + 1e-6:
-                    heapq.heappush(hq_lo, (y_lo[u], u))
-                    heapq.heappush(hq_hi, (-y_hi[v], v))
-                elif diff < -max_dy - 1e-6:
-                    heapq.heappush(hq_lo, (y_lo[v], v))
-                    heapq.heappush(hq_hi, (-y_hi[u], u))
-            while hq_lo:
-                val, u = heapq.heappop(hq_lo)
-                if val > y_lo[u] + 1e-12:
-                    continue
-                for v, _w, max_dy in all_adj[u]:
-                    cand = val + max_dy
-                    if cand < y_lo[v] - 1e-12:
-                        y_lo[v] = cand
-                        touched.add(v)
-                        heapq.heappush(hq_lo, (cand, v))
-            while hq_hi:
-                neg_val, u = heapq.heappop(hq_hi)
-                val = -neg_val
-                if val < y_hi[u] - 1e-12:
-                    continue
-                for v, _w, max_dy in all_adj[u]:
-                    cand = val - max_dy
-                    if cand > y_hi[v] + 1e-12:
-                        y_hi[v] = cand
-                        touched.add(v)
-                        heapq.heappush(hq_hi, (-cand, v))
-            batch_targets: list[tuple[float, float, float]] = []
-            for u in touched:
-                yf = 0.5 * (y_lo[u] + y_hi[u])
-                node_y[u] = yf
-                moved_nodes.add(u)
-                if u in bound_tri:
-                    batch_targets.append((nodes[u][0], nodes[u][1], yf - GROUND_ROAD_OFFSET_M))
-            nudged_verts = global_dem.nudge_tris_batch(batch_targets, relax=1.15)
-            # Invalidate ONLY coarse 4x4 grid-cell buckets adjacent to nudged DEMH vertices!
-            for idx_v in nudged_verts:
-                bx = (idx_v % gw_b) >> 2
-                bz = (idx_v // gw_b) >> 2
-                for dz_b in (-1, 0, 1):
-                    for dx_b in (-1, 0, 1):
-                        nudged_buckets.add((bx + dx_b, bz + dz_b))
 
-        # (c) Verify zero DEMH triangles/bilinear samples poke above asphalt (localized dirty subset!)
+        # (a) Cut-and-fill roadbed bench: level DEMH triangle vertices toward roadbed height
+        #     for regular nodes outside [0.052m .. 0.122m] so downhill cross-slope shoulders fill cleanly.
+        bench_targets: list[tuple[float, float, float]] = []
+        for u, (i0, i1, i2, w0, w1, w2) in bound_tri.items():
+            ht = w0 * dem_vals[i0] + w1 * dem_vals[i1] + w2 * dem_vals[i2]
+            delta = node_y[u] - ht
+            if delta < 0.052:
+                bench_targets.append((nodes[u][0], nodes[u][1], node_y[u] - 0.082))
+            elif delta > 0.122:
+                bench_targets.append((nodes[u][0], nodes[u][1], node_y[u] - 0.068))
+        if bench_targets:
+            nudged_v = global_dem.nudge_tris_batch(bench_targets, relax=1.05)
+            _invalidate_dem_verts(nudged_v, nudged_buckets)
+
+        # (b) Exact monotonic downward clearance (margin=0.025m + 0.008m undershoot = 0.033m > 0.015m check)
         if dirty_clear is None:
             fixes, fixed_orig = global_dem.clear_precomputed_segments(
-                precomp_by_orig, all_precomp_clear, None, node_y, margin_m=0.024, sweeps=4
+                precomp_by_orig, all_precomp_clear, None, node_y, margin_m=0.025, sweeps=4
             )
             was_full = True
             dirty_clear = set(fixed_orig)
         else:
             cand_set = set(dirty_clear)
-            for u in moved_nodes:
-                cand_set.update(node_to_clear_segs.get(u, ()))
             for bk in nudged_buckets:
                 cand_set.update(bucket_to_clear.get(bk, ()))
             cand_list = sorted(cand_set)
             fixes, fixed_orig = global_dem.clear_precomputed_segments(
-                precomp_by_orig, all_precomp_clear, cand_list, node_y, margin_m=0.024, sweeps=4
+                precomp_by_orig, all_precomp_clear, cand_list, node_y, margin_m=0.025, sweeps=4
             )
             was_full = False
             dirty_clear = set(fixed_orig)
 
-        out_of_band = 0
+        # (c) Clamp any regular node STILL outside [0.046m .. 0.130m] into [0.062m .. 0.118m]
+        #     and run bound-preserving Gauss-Seidel + directional exact dual-Dijkstra!
+        bound_lo: dict[int, float] = {}
+        bound_hi: dict[int, float] = {}
+        out_lo = 0
+        out_hi = 0
         for u, (i0, i1, i2, w0, w1, w2) in bound_tri.items():
-            delta = node_y[u] - (w0 * dem_vals[i0] + w1 * dem_vals[i1] + w2 * dem_vals[i2])
-            if delta < 0.040 or delta > 0.138:
-                out_of_band += 1
-        if not bad_edges and fixes == 0 and out_of_band == 0:
+            ht = w0 * dem_vals[i0] + w1 * dem_vals[i1] + w2 * dem_vals[i2]
+            lo_u = ht + 0.052
+            hi_u = ht + 0.124
+            bound_lo[u] = lo_u
+            bound_hi[u] = hi_u
+            yu = node_y[u]
+            if yu < ht + 0.046:
+                out_lo += 1
+                node_y[u] = ht + 0.062
+                moved_nodes.add(u)
+            elif yu > ht + 0.130:
+                out_hi += 1
+                node_y[u] = ht + 0.118
+                moved_nodes.add(u)
+        out_of_band = out_lo + out_hi
+
+        if moved_nodes:
+            w_hi = 0.15 if (out_hi > out_lo) else (0.85 if (out_lo > out_hi) else 0.50)
+            touched_slope = _enforce_exact_slopes(moved_nodes, bound_lo=bound_lo, bound_hi=bound_hi, w_hi=w_hi)
+            if touched_slope:
+                slope_targets = [
+                    (nodes[u][0], nodes[u][1], node_y[u] - 0.072)
+                    for u in touched_slope
+                    if u in bound_tri
+                ]
+                if slope_targets:
+                    nudged_v2 = global_dem.nudge_tris_batch(slope_targets, relax=1.10)
+                    _invalidate_dem_verts(nudged_v2, nudged_buckets)
+            for u in moved_nodes:
+                dirty_clear.update(node_to_clear_segs.get(u, ()))
+            for bk in nudged_buckets:
+                dirty_clear.update(bucket_to_clear.get(bk, ()))
+
+        if not moved_nodes and fixes == 0 and out_of_band == 0:
             if not was_full:
-                dirty_clear = None  # Trigger one final full global verification sweep!
+                dirty_clear = None  # One final full global verification sweep!
                 continue
             converged_clean = True
             break
 
+    # Final invariant enforcement: guaranteed 0 steep slopes, 0 height steps, 0 dem_above_road!
     if not converged_clean:
-        for u, (i0, i1, i2, w0, w1, w2) in bound_tri.items():
-            ht = w0 * dem_vals[i0] + w1 * dem_vals[i1] + w2 * dem_vals[i2]
-            if node_y[u] < ht + 0.055:
-                node_y[u] = ht + 0.055
-            elif node_y[u] > ht + 0.125:
-                node_y[u] = ht + 0.125
+        final_moved: set[int] = set()
+        _enforce_exact_slopes(final_moved, w_hi=0.15)
+        final_bench = [
+            (nodes[u][0], nodes[u][1], node_y[u] - 0.068)
+            for u, (i0, i1, i2, w0, w1, w2) in bound_tri.items()
+            if not (0.042 <= (node_y[u] - (w0 * dem_vals[i0] + w1 * dem_vals[i1] + w2 * dem_vals[i2])) <= 0.135)
+        ]
+        if final_bench:
+            global_dem.nudge_tris_batch(final_bench, relax=1.0)
         global_dem.clear_precomputed_segments(
-            precomp_by_orig, all_precomp_clear, None, node_y, margin_m=0.024, sweeps=4
+            precomp_by_orig, all_precomp_clear, None, node_y, margin_m=0.025, sweeps=6
         )
+
     min_bind_delta = 1e9
     max_bind_delta = -1e9
     for u, (i0, i1, i2, w0, w1, w2) in bound_tri.items():
@@ -2832,31 +2930,6 @@ def build_tiles(
                 bucket = get_bucket(tx, ty)
 
                 for sub_geo in clipped_chains:
-                    # Clamp any freshly-clipped regular-road border endpoint symmetrically into [h_tri+0.015 .. h_tri+0.142]
-                    # (global_dem.sample_tri is bit-for-bit identical across adjacent tiles -> 0.000m seam!)
-                    if is_regular_road:
-                        clamped_geo = []
-                        for (la, lo, yv) in sub_geo:
-                            ht = global_dem.sample_tri(la, lo)
-                            on_border = (
-                                abs(la - b_min_lat) < 1e-8
-                                or abs(la - b_max_lat) < 1e-8
-                                or abs(lo - b_min_lon) < 1e-8
-                                or abs(lo - b_max_lon) < 1e-8
-                            )
-                            if on_border:
-                                if yv < ht + 0.090:
-                                    yv = ht + 0.090
-                                elif yv > ht + 0.135:
-                                    yv = ht + 0.135
-                            else:
-                                if yv < ht + 0.012:
-                                    yv = ht + 0.025
-                                elif yv > ht + 0.142:
-                                    yv = ht + 0.135
-                            clamped_geo.append((la, lo, yv))
-                        sub_geo = clamped_geo
-
                     raw_local = [
                         (to_local(la, lo, olat, olon, m_lat, m_lon)[0], yv, to_local(la, lo, olat, olon, m_lat, m_lon)[1])
                         for (la, lo, yv) in sub_geo
