@@ -2205,22 +2205,30 @@ static void draw_trailer(
     const ds_shaders_t *sh = &r->shaders;
 
     float lt = vdef->trailer_axle_offset_m > 1.0f ? vdef->trailer_axle_offset_m : 3.35f;
+    float tlen = vdef->trailer_length_m > 2.0f ? vdef->trailer_length_m : 4.20f;
     float tw = vdef->trailer_width_m > 1.2f ? vdef->trailer_width_m : 2.02f;
     float th = vdef->trailer_height_m > 1.2f ? vdef->trailer_height_m : 2.15f;
     float hw = tw * 0.5f;
+    float hitch_y = (vdef->hitch_pos.y > 0.2f && vdef->hitch_pos.y < 1.2f) ? vdef->hitch_pos.y : 0.41f;
+    float box_len = fmaxf(2.4f, tlen - 0.50f);
+    float box_z0 = -box_len * 0.54f;
+    float box_z1 = box_len * 0.46f;
+    float box_zc = 0.5f * (box_z0 + box_z1);
+    float tr_wr = (vdef->license_category == DS_LIC_CE || vdef->license_category == DS_LIC_LT) ? 0.44f : 0.31f;
+    float box_y0 = fmaxf(0.50f, tr_wr * 1.95f);
 
     ds_mat4_t tm = ds_mat4_translate(veh->trailer_pos);
     tm = ds_mat4_mul(tm, ds_mat4_rotate_y(veh->trailer_yaw_rad));
     tm = ds_mat4_mul(tm, ds_mat4_rotate_x(veh->trailer_pitch_rad));
     tm = ds_mat4_mul(tm, ds_mat4_rotate_z(veh->trailer_roll_rad));
 
-    /* 1. Soft ground contact shadow beneath tandem box trailer */
+    /* 1. Soft ground contact shadow beneath tandem trailer */
     if (!is_mirror_pass && r->contact_vao != 0) {
         ds_mat4_t cm = ds_mat4_mul(
             tm,
             ds_mat4_mul(
-                ds_mat4_translate((ds_vec3_t){0.0f, 0.025f, -0.15f}),
-                ds_mat4_scale((ds_vec3_t){tw * 1.18f, 1.0f, 4.15f})
+                ds_mat4_translate((ds_vec3_t){0.0f, 0.025f, box_zc}),
+                ds_mat4_scale((ds_vec3_t){tw * 1.18f, 1.0f, box_len * 1.10f})
             )
         );
         ds_mat4_t cmvp = ds_mat4_mul(cam->vp, cm);
@@ -2250,48 +2258,48 @@ static void draw_trailer(
     glUniform2f(sh->u_pbr_params, 0.35f, 0.28f);
 
     ds_vec3_t zero_em = {0.0f, 0.0f, 0.0f};
-    ds_vec4_t box_white = {0.92f, 0.94f, 0.97f, 1.0f};
+    bool is_agro = (vdef->license_category == DS_LIC_LT);
+    ds_vec4_t box_body = is_agro ? (ds_vec4_t){0.14f, 0.48f, 0.18f, 1.0f} : (ds_vec4_t){0.92f, 0.94f, 0.97f, 1.0f};
     ds_vec4_t trim_dark = {0.14f, 0.16f, 0.20f, 1.0f};
     ds_vec4_t steel = {0.62f, 0.66f, 0.72f, 1.0f};
-    ds_vec4_t accent_blue = {0.08f, 0.38f, 0.78f, 1.0f};
+    ds_vec4_t accent_col = is_agro
+        ? (ds_vec4_t){0.86f, 0.68f, 0.10f, 1.0f}
+        : ((vdef->license_category == DS_LIC_CE) ? (ds_vec4_t){0.95f, 0.76f, 0.08f, 1.0f} : (ds_vec4_t){0.08f, 0.38f, 0.78f, 1.0f});
     ds_vec4_t red_col = {0.86f, 0.08f, 0.08f, 1.0f};
     ds_vec4_t amb_col = {0.98f, 0.58f, 0.04f, 1.0f};
     ds_vec4_t white_col = {0.96f, 0.98f, 1.00f, 1.0f};
 
-    /* 2. Galvanized steel chassis frame & V-drawbar reaching forward to hitch ball at (0, 0.39, -lt) */
-    float box_z0 = -2.02f;
-    float box_z1 = 1.68f;
-    float box_len = box_z1 - box_z0;
-    float box_zc = 0.5f * (box_z0 + box_z1);
-    float box_y0 = 0.50f;
-    float box_h = th - box_y0;
+    /* 2. Galvanized steel chassis frame & V-drawbar reaching forward to tow hitch */
+    float box_h = fmaxf(0.95f, th - box_y0);
     float box_yc = box_y0 + box_h * 0.5f;
 
-    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, 0.44f, box_zc}, 0.0f, (ds_vec3_t){tw - 0.14f, 0.12f, box_len}, steel, zero_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, box_y0 - 0.06f, box_zc}, 0.0f, (ds_vec3_t){tw - 0.14f, 0.12f, box_len}, steel, zero_em);
     /* Steel V-drawbar + hitch coupler head + jockey wheel */
-    float tongue_len = fmaxf(0.95f, lt + box_z0);
+    float tongue_len = fmaxf(0.85f, lt + box_z0);
     float tongue_zc = box_z0 - tongue_len * 0.5f;
-    draw_box_part(r, cam, tm, (ds_vec3_t){-0.28f, 0.41f, tongue_zc}, 0.0f, (ds_vec3_t){0.08f, 0.09f, tongue_len + 0.12f}, steel, zero_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){ 0.28f, 0.41f, tongue_zc}, 0.0f, (ds_vec3_t){0.08f, 0.09f, tongue_len + 0.12f}, steel, zero_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, 0.40f, -lt + 0.08f}, 0.0f, (ds_vec3_t){0.22f, 0.12f, 0.28f}, trim_dark, zero_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){0.14f, 0.46f, -lt + 0.58f}, 0.0f, (ds_vec3_t){0.06f, 0.36f, 0.06f}, steel, zero_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){-0.28f, hitch_y, tongue_zc}, 0.0f, (ds_vec3_t){0.08f, 0.09f, tongue_len + 0.12f}, steel, zero_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){ 0.28f, hitch_y, tongue_zc}, 0.0f, (ds_vec3_t){0.08f, 0.09f, tongue_len + 0.12f}, steel, zero_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, hitch_y, -lt + 0.08f}, 0.0f, (ds_vec3_t){0.22f, 0.12f, 0.28f}, trim_dark, zero_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.14f, hitch_y + 0.06f, -lt + 0.58f}, 0.0f, (ds_vec3_t){0.06f, 0.36f, 0.06f}, steel, zero_em);
 
-    /* 3. Insulated aluminum German Kofferanhänger box + corner rails + livery stripe + tandem fenders */
-    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, box_yc, box_zc}, 0.0f, (ds_vec3_t){tw, box_h, box_len}, box_white, zero_em);
+    /* 3. Trailer body box + corner rails + livery stripe + tandem fenders */
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, box_yc, box_zc}, 0.0f, (ds_vec3_t){tw, box_h, box_len}, box_body, zero_em);
     draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, th + 0.01f, box_zc}, 0.0f, (ds_vec3_t){tw + 0.04f, 0.06f, box_len + 0.04f}, steel, zero_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, box_y0 + 0.34f, box_zc}, 0.0f, (ds_vec3_t){tw + 0.02f, 0.18f, box_len - 0.12f}, accent_blue, zero_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, box_y0 + 0.34f, box_zc}, 0.0f, (ds_vec3_t){tw + 0.02f, 0.18f, box_len - 0.12f}, accent_col, zero_em);
     /* Rear twin doors vertical seam & stainless lock rods */
     draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, box_yc, box_z1 + 0.01f}, 0.0f, (ds_vec3_t){0.03f, box_h - 0.10f, 0.02f}, trim_dark, zero_em);
     draw_box_part(r, cam, tm, (ds_vec3_t){-0.26f, box_yc, box_z1 + 0.025f}, 0.0f, (ds_vec3_t){0.04f, box_h - 0.28f, 0.03f}, steel, zero_em);
     draw_box_part(r, cam, tm, (ds_vec3_t){ 0.26f, box_yc, box_z1 + 0.025f}, 0.0f, (ds_vec3_t){0.04f, box_h - 0.28f, 0.03f}, steel, zero_em);
     /* Tandem wheel fenders on both sides */
-    draw_box_part(r, cam, tm, (ds_vec3_t){-hw - 0.06f, 0.62f, 0.0f}, 0.0f, (ds_vec3_t){0.14f, 0.07f, 1.66f}, trim_dark, zero_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){ hw + 0.06f, 0.62f, 0.0f}, 0.0f, (ds_vec3_t){0.14f, 0.07f, 1.66f}, trim_dark, zero_em);
+    float axle_half = tr_wr * 1.45f;
+    draw_box_part(r, cam, tm, (ds_vec3_t){-hw - 0.05f, tr_wr * 2.0f, 0.0f}, 0.0f, (ds_vec3_t){0.14f, 0.07f, axle_half * 3.6f}, trim_dark, zero_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){ hw + 0.05f, tr_wr * 2.0f, 0.0f}, 0.0f, (ds_vec3_t){0.14f, 0.07f, axle_half * 3.6f}, trim_dark, zero_em);
 
     /* 4. Rear light bar, synchronized brake/tail/blinker lamps & German red trailer reflectors */
     glUniform1i(sh->u_asphalt_mode, 0);
-    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, 0.42f, box_z1 + 0.03f}, 0.0f, (ds_vec3_t){tw - 0.04f, 0.18f, 0.06f}, trim_dark, zero_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, 0.42f, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.56f, 0.13f, 0.02f}, white_col, zero_em);
+    float light_y = fmaxf(0.42f, box_y0 - 0.08f);
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, light_y, box_z1 + 0.03f}, 0.0f, (ds_vec3_t){tw - 0.04f, 0.18f, 0.06f}, trim_dark, zero_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, light_y, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.56f, 0.13f, 0.02f}, white_col, zero_em);
 
     bool brake_on = veh->lights.brake_lights;
     bool tail_on = veh->lights.low_beam || veh->lights.high_beam;
@@ -2301,10 +2309,10 @@ static void draw_trailer(
     ds_vec3_t bl_l_em = bl_l ? (ds_vec3_t){1.55f, 0.80f, 0.04f} : zero_em;
     ds_vec3_t bl_r_em = bl_r ? (ds_vec3_t){1.55f, 0.80f, 0.04f} : zero_em;
 
-    draw_box_part(r, cam, tm, (ds_vec3_t){-hw + 0.28f, 0.42f, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.26f, 0.12f, 0.04f}, red_col, tl_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){ hw - 0.28f, 0.42f, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.26f, 0.12f, 0.04f}, red_col, tl_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){-hw + 0.10f, 0.42f, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.11f, 0.12f, 0.04f}, amb_col, bl_l_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){ hw - 0.10f, 0.42f, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.11f, 0.12f, 0.04f}, amb_col, bl_r_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){-hw + 0.28f, light_y, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.26f, 0.12f, 0.04f}, red_col, tl_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){ hw - 0.28f, light_y, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.26f, 0.12f, 0.04f}, red_col, tl_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){-hw + 0.10f, light_y, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.11f, 0.12f, 0.04f}, amb_col, bl_l_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){ hw - 0.10f, light_y, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.11f, 0.12f, 0.04f}, amb_col, bl_r_em);
     /* Upper rear marker lamps (StVZO Umrissleuchten) */
     ds_vec3_t mrk_em = tail_on ? (ds_vec3_t){0.85f, 0.08f, 0.06f} : (ds_vec3_t){0.16f, 0.02f, 0.02f};
     draw_box_part(r, cam, tm, (ds_vec3_t){-hw + 0.10f, th - 0.08f, box_z1 + 0.03f}, 0.0f, (ds_vec3_t){0.12f, 0.08f, 0.05f}, red_col, mrk_em);
@@ -2318,11 +2326,11 @@ static void draw_trailer(
         glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
         glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
         const float wx[4] = {-hw + 0.02f, hw - 0.02f, -hw + 0.02f, hw - 0.02f};
-        const float wz[4] = {-0.44f, -0.44f, 0.44f, 0.44f};
+        const float wz[4] = {-axle_half, -axle_half, axle_half, axle_half};
         for (int w = 0; w < 4; ++w) {
-            ds_mat4_t wm = ds_mat4_mul(tm, ds_mat4_translate((ds_vec3_t){wx[w], 0.31f, wz[w]}));
+            ds_mat4_t wm = ds_mat4_mul(tm, ds_mat4_translate((ds_vec3_t){wx[w], tr_wr, wz[w]}));
             wm = ds_mat4_mul(wm, ds_mat4_rotate_x(veh->trailer_wheel_roll_rad));
-            wm = ds_mat4_mul(wm, ds_mat4_scale((ds_vec3_t){0.31f, 0.31f, 0.31f}));
+            wm = ds_mat4_mul(wm, ds_mat4_scale((ds_vec3_t){tr_wr, tr_wr, tr_wr}));
             ds_mat4_t wmvp = ds_mat4_mul(cam->vp, wm);
             glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, wm.m);
             glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, wmvp.m);

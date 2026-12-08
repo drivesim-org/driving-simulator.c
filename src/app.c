@@ -233,13 +233,19 @@ void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
     ds_vehicle_def_init_builtin(&app->vehicle_def, app->settings.selected_vehicle);
     app->selected_category = app->vehicle_def.license_category;
     ds_vehicle_reset_trailer(&app->vehicle, &app->vehicle_def);
+    if (app->vehicle.trailer_active && app->snapped_once) {
+        float ty = ds_tile_mgr_sample_surface(
+            &app->tiles, app->vehicle.trailer_pos, app->vehicle.pos.y, true, nullptr, nullptr
+        ) + DS_TIRE_SURFACE_BIAS_M;
+        ds_vehicle_update_trailer_ground(&app->vehicle, &app->vehicle_def, ty);
+    }
 
     char cfg_url[160];
-    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.6.4-1", app->settings.selected_vehicle);
+    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.6.5-1", app->settings.selected_vehicle);
     fetch_asset(cfg_url, on_vehicle_json_fetched, app);
 
     char glb_url[192];
-    snprintf(glb_url, sizeof(glb_url), "%s?v=0.6.4-1", app->vehicle_def.model_path);
+    snprintf(glb_url, sizeof(glb_url), "%s?v=0.6.5-1", app->vehicle_def.model_path);
     fetch_asset(glb_url, on_vehicle_glb_fetched, app);
 }
 
@@ -404,10 +410,10 @@ ds_result_t ds_app_init(ds_app_t *app) {
     app->pending_snap = true;
 
     /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb). */
-    fetch_asset("assets/rules/DE/profile.json?v=0.6.4-1", on_profile_fetched, app);
-    fetch_asset("assets/signs/DE/atlas.png?v=0.6.4-1", on_signs_atlas_fetched, app);
-    fetch_asset("assets/textures/facade_de.png?v=0.6.4-1", on_facade_tex_fetched, app);
-    fetch_asset("assets/textures/roof_tiles_de.png?v=0.6.4-1", on_roof_tex_fetched, app);
+    fetch_asset("assets/rules/DE/profile.json?v=0.6.5-1", on_profile_fetched, app);
+    fetch_asset("assets/signs/DE/atlas.png?v=0.6.5-1", on_signs_atlas_fetched, app);
+    fetch_asset("assets/textures/facade_de.png?v=0.6.5-1", on_facade_tex_fetched, app);
+    fetch_asset("assets/textures/roof_tiles_de.png?v=0.6.5-1", on_roof_tex_fetched, app);
 
     char rg_url[256];
     snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg?v=0.6.3", DS_TILES_BASE_URL);
@@ -426,15 +432,26 @@ static uint16_t apply_category_speed_cap(const ds_vehicle_def_t *vdef, uint16_t 
     if (vdef == nullptr) return lim;
     const ds_license_cat_t *cat = ds_license_cat_get(vdef->license_category);
     if (cat == nullptr) return lim;
-    if (vdef->license_category == DS_LIC_BE) {
+    if (vdef->license_category == DS_LIC_AM) {
+        if (lim > 45U) lim = 45U;
+    } else if (vdef->license_category == DS_LIC_BE || vdef->license_category == DS_LIC_DE) {
         if (lim > cat->max_speed_rural_kmh) lim = cat->max_speed_rural_kmh;
-    } else if (vdef->license_category == DS_LIC_C) {
+    } else if (vdef->license_category == DS_LIC_C || vdef->license_category == DS_LIC_CE) {
         /* German StVO § 3 Abs. 3 & § 18 Abs. 5: LKW > 7.5t max 60 km/h rural, 80 km/h Autobahn */
         if (lim >= 110U) {
             if (cat->max_speed_motorway_kmh > 0U && lim > cat->max_speed_motorway_kmh) lim = cat->max_speed_motorway_kmh;
         } else if (lim > cat->max_speed_rural_kmh && cat->max_speed_rural_kmh > 0U) {
             lim = cat->max_speed_rural_kmh;
         }
+    } else if (vdef->license_category == DS_LIC_D) {
+        if (lim >= 110U) {
+            if (cat->max_speed_motorway_kmh > 0U && lim > cat->max_speed_motorway_kmh) lim = cat->max_speed_motorway_kmh;
+        } else if (lim > cat->max_speed_rural_kmh && cat->max_speed_rural_kmh > 0U) {
+            lim = cat->max_speed_rural_kmh;
+        }
+    } else if (vdef->license_category == DS_LIC_LT) {
+        uint16_t cap = (vdef->max_speed_kmh > 45.0f) ? 60U : 40U;
+        if (lim > cap) lim = cap;
     }
     return lim;
 }
@@ -669,29 +686,70 @@ void ds_app_frame(ds_app_t *app) {
                 true, force_hl, app->sim_time_s, dt
             );
         }
-        app->preview_angle += dt * 0.28f;
-        float ang = (app->screen == DS_SCREEN_VEHICLE)
-            ? (app->vehicle.yaw_rad + sinf(app->preview_angle) * 0.72f)
-            : (app->vehicle.yaw_rad + app->preview_angle * 0.5f);
-        bool big_veh = app->vehicle_def.has_trailer || app->vehicle_def.length_m > 6.0f;
-        float dist = (app->screen == DS_SCREEN_VEHICLE) ? (big_veh ? 10.2f : 6.2f) : 11.5f;
-        float h = (app->screen == DS_SCREEN_VEHICLE) ? (big_veh ? 3.25f : 2.15f) : 4.2f;
-        float tgt_y = (app->vehicle_def.height_m > 2.4f) ? 1.55f : 0.85f;
+        /* Keep articulated trailer flush on sloped terrain during start-screen 3D preview. */
+        if (app->vehicle.trailer_active && app->snapped_once) {
+            float ty = ds_tile_mgr_sample_surface(
+                &app->tiles, app->vehicle.trailer_pos, app->vehicle.pos.y, true, nullptr, nullptr
+            ) + DS_TIRE_SURFACE_BIAS_M;
+            ds_vehicle_update_trailer_ground(&app->vehicle, &app->vehicle_def, ty);
+        }
+
+        /* Smooth, slow continuous 360-degree circular orbit around the selected 3D vehicle. */
+        app->preview_angle += dt * 0.24f;
+        if (app->preview_angle > 2.0f * DS_PI_F) {
+            app->preview_angle -= 2.0f * DS_PI_F;
+        }
+        float ang = app->vehicle.yaw_rad + (DS_PI_F - 0.92f) + app->preview_angle;
+
+        float rig_len = app->vehicle_def.length_m;
+        float rig_h = app->vehicle_def.height_m;
+        float want_shift_z = 0.0f;
+        if (app->vehicle.trailer_active) {
+            rig_len += app->vehicle_def.trailer_length_m + 0.9f;
+            if (app->vehicle_def.trailer_height_m > rig_h) rig_h = app->vehicle_def.trailer_height_m;
+            want_shift_z = 0.5f * (app->vehicle_def.trailer_axle_offset_m + 1.15f);
+        }
+
+        float fov_deg = (aspect < 0.85f) ? 50.0f : 46.0f;
+        float base_dist = ds_clampf(rig_len * 1.38f + 0.75f, 3.65f, 16.0f);
+        float aspect_boost = (aspect < 1.0f) ? ds_clampf(0.88f / fmaxf(aspect, 0.48f), 1.0f, 1.72f) : 1.0f;
+        float want_dist = base_dist * aspect_boost;
+        float want_height = fmaxf(rig_h * 0.82f + want_dist * 0.24f, 1.45f);
+        /* Aim slightly below vehicle midpoint so the 3D model frames cleanly above the 3 bottom control rows. */
+        float y_shift = (aspect < 0.85f) ? (want_dist * 0.14f) : ((aspect > 1.85f) ? (want_dist * 0.13f) : (want_dist * 0.10f));
+        float want_tgt_y = rig_h * 0.46f - y_shift;
+
+        if (!app->preview_cam_init) {
+            app->preview_dist = want_dist;
+            app->preview_height = want_height;
+            app->preview_shift_z = want_shift_z;
+            app->preview_tgt_y = want_tgt_y;
+            app->preview_cam_init = true;
+        } else {
+            float k = 1.0f - expf(-dt * 7.0f);
+            app->preview_dist = ds_lerpf(app->preview_dist, want_dist, k);
+            app->preview_height = ds_lerpf(app->preview_height, want_height, k);
+            app->preview_shift_z = ds_lerpf(app->preview_shift_z, want_shift_z, k);
+            app->preview_tgt_y = ds_lerpf(app->preview_tgt_y, want_tgt_y, k);
+        }
+
+        float pivot_x = app->vehicle.pos.x + sinf(app->vehicle.yaw_rad) * app->preview_shift_z;
+        float pivot_z = app->vehicle.pos.z + cosf(app->vehicle.yaw_rad) * app->preview_shift_z;
         ds_vec3_t eye = {
-            app->vehicle.pos.x + sinf(ang) * dist,
-            app->vehicle.pos.y + h,
-            app->vehicle.pos.z + cosf(ang) * dist,
+            pivot_x + sinf(ang) * app->preview_dist,
+            app->vehicle.pos.y + app->preview_height,
+            pivot_z + cosf(ang) * app->preview_dist,
         };
-        ds_vec3_t target = {app->vehicle.pos.x, app->vehicle.pos.y + tgt_y, app->vehicle.pos.z};
+        ds_vec3_t target = {pivot_x, app->vehicle.pos.y + app->preview_tgt_y, pivot_z};
         app->camera.eye = eye;
         app->camera.target = target;
         app->camera.view = ds_mat4_look_at(eye, target, (ds_vec3_t){0, 1, 0});
-        app->camera.proj = ds_mat4_perspective(52.0f * DS_DEG2RAD_F, aspect, 0.15f, 900.0f);
+        app->camera.proj = ds_mat4_perspective(fov_deg * DS_DEG2RAD_F, aspect, 0.15f, 900.0f);
         app->camera.vp = ds_mat4_mul(app->camera.proj, app->camera.view);
         ds_vec3_t f = ds_vec3_norm(ds_vec3_sub(target, eye));
         ds_vec3_t r = ds_vec3_norm(ds_vec3_cross(f, (ds_vec3_t){0, 1, 0}));
         ds_vec3_t u = ds_vec3_cross(r, f);
-        float th = tanf(52.0f * DS_DEG2RAD_F * 0.5f);
+        float th = tanf(fov_deg * DS_DEG2RAD_F * 0.5f);
         ds_vec3_t rx = ds_vec3_scale(r, th * aspect);
         ds_vec3_t uy = ds_vec3_scale(u, th);
         app->camera.inv_vp = (ds_mat4_t){.m = {

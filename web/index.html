@@ -6,7 +6,7 @@
   <title>DriveSim 2: Your Streets</title>
   <meta name="theme-color" content="#1463ff">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=0.6.4-1">
+  <link rel="stylesheet" href="style.css?v=0.6.5-1">
 </head>
 <body>
   <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
@@ -19,49 +19,133 @@
     </div>
   </div>
 
-  <!-- Screen 1: Driving License Category Selection -->
-  <div id="screen-category" class="screen-overlay hidden">
-    <div class="panel menu-panel">
-      <header class="panel-header">
-        <div>
-          <h1 id="cat-app-title" class="brand-title">DriveSim 2: Your Streets</h1>
-          <p id="cat-subtitle" class="brand-subtitle"></p>
-        </div>
-        <div class="header-actions">
-          <button id="btn-whats-new-cat" class="btn btn-secondary" type="button"></button>
-          <button id="btn-settings-cat" class="btn btn-secondary" type="button"></button>
-        </div>
-      </header>
+  <!-- Screen 0: Minimalist Start Screen over live 360° 3D Vehicle Showcase -->
+  <div id="screen-start" class="start-screen hidden">
+    <!-- Top bar: Settings (top-left, houses Version History) & Fullscreen (top-right) -->
+    <div class="start-top-bar">
+      <button id="btn-start-settings" class="start-icon-btn" type="button" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.2"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
 
-      <h2 id="cat-heading" class="section-title"></h2>
-      <div id="category-grid" class="category-grid"></div>
+      <div id="start-toast" class="start-toast hidden" role="status" aria-live="polite"></div>
 
-      <footer class="panel-footer">
-        <span id="cat-country-badge" class="pill"></span>
-        <span id="cat-license-badge" class="pill pill-muted"></span>
-        <button id="cat-version-badge" class="pill pill-btn" type="button"></button>
-      </footer>
+      <button id="btn-start-fullscreen" class="start-icon-btn" type="button" aria-label="Fullscreen" title="Fullscreen" aria-pressed="false">
+        <svg id="ico-fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="4" width="16" height="16" rx="2.5"/>
+        </svg>
+        <svg id="ico-fs-exit" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 3v3a2 2 0 0 1-2 2H3"/>
+          <path d="M21 8h-3a2 2 0 0 1-2-2V3"/>
+          <path d="M3 16h3a2 2 0 0 1 2 2v3"/>
+          <path d="M16 21v-3a2 2 0 0 1 2-2h3"/>
+        </svg>
+      </button>
     </div>
-  </div>
 
-  <!-- Screen 2: Vehicle Selection (live 3D rotating vehicle preview on canvas) -->
-  <div id="screen-vehicle" class="screen-overlay screen-vehicle hidden">
-    <div class="panel vehicle-panel">
-      <header class="panel-header">
-        <div>
-          <button id="btn-back-cat" class="btn btn-ghost btn-sm" type="button"></button>
-          <h2 id="veh-heading" class="section-title"></h2>
+    <!-- Bottom 3-row floating controls (no background panel; black controls with white symbols + yellow Play) -->
+    <div class="start-bottom">
+      <!-- Row 1: 5 Main Categories strictly AM - B - C - D - L -->
+      <div id="start-cat-row" class="start-cat-row" role="tablist" aria-label="Categories"></div>
+
+      <!-- Row 2: Localized Category Description + Subcategory Circular Icons + Vehicle Parameters Button -->
+      <div class="start-sub-section">
+        <div id="start-cat-desc" class="start-cat-desc" aria-live="polite"></div>
+        <div class="start-sub-row-wrap">
+          <div id="start-sub-row" class="start-sub-row" role="radiogroup"></div>
+          <div id="start-veh-params-wrap" class="start-popover-anchor">
+            <button id="btn-veh-params" class="start-sub-btn start-veh-params-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Vehicle parameters" title="Vehicle parameters">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="4" y1="6" x2="20" y2="6"/>
+                <circle cx="9" cy="6" r="2.2" fill="currentColor"/>
+                <line x1="4" y1="12" x2="20" y2="12"/>
+                <circle cx="15" cy="12" r="2.2" fill="currentColor"/>
+                <line x1="4" y1="18" x2="20" y2="18"/>
+                <circle cx="11" cy="18" r="2.2" fill="currentColor"/>
+              </svg>
+            </button>
+            <div id="popover-veh-params" class="start-popover start-popover-veh hidden" role="dialog">
+              <div class="start-popover-head">
+                <strong id="lbl-veh-params-title">Vehicle parameters</strong>
+                <button id="btn-close-veh-params" class="start-popover-close" type="button" aria-label="Close">✕</button>
+              </div>
+              <div id="veh-params-models-wrap" class="veh-params-section hidden">
+                <div id="lbl-veh-model" class="veh-params-label">Vehicle model</div>
+                <div id="veh-params-models" class="veh-params-models"></div>
+              </div>
+              <div class="veh-params-section">
+                <div class="veh-params-row">
+                  <span id="lbl-veh-trans" class="veh-params-label">Transmission</span>
+                  <div class="veh-params-seg">
+                    <button id="btn-vp-at" class="vp-seg-btn active" type="button">AT</button>
+                    <button id="btn-vp-mt" class="vp-seg-btn" type="button">MT</button>
+                  </div>
+                </div>
+              </div>
+              <div id="lbl-veh-params-soon" class="veh-params-soon">Full vehicle customization coming in v0.6.6</div>
+            </div>
+          </div>
         </div>
-        <div class="header-actions">
-          <button id="btn-whats-new-veh" class="btn btn-secondary btn-sm" type="button"></button>
-          <button id="btn-settings-veh" class="btn btn-secondary btn-sm" type="button"></button>
+      </div>
+
+      <!-- Row 3: Address Pill (left) + Yellow Play Circle (center) + Game Modes Button (right) -->
+      <div class="start-action-row">
+        <div id="start-addr-wrap" class="start-action-left start-popover-anchor">
+          <button id="btn-start-addr" class="start-addr-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Address">
+            <svg class="start-addr-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 1 1 13 0c0 5.4-6.5 11-6.5 11z"/>
+              <circle cx="12" cy="10" r="2.2" fill="currentColor"/>
+            </svg>
+            <span id="start-addr-text" class="start-addr-text">Friedrich-Ebert-Allee</span>
+          </button>
+          <div id="popover-start-addr" class="start-popover start-popover-addr hidden" role="dialog">
+            <div class="start-addr-search-row">
+              <input id="inp-start-search" type="search" class="start-dark-input" autocomplete="off" placeholder="Search address...">
+              <button id="btn-start-geo" class="start-geo-btn" type="button" aria-label="Current location" title="Current location">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4"/>
+                  <line x1="12" y1="2" x2="12" y2="5.5"/>
+                  <line x1="12" y1="18.5" x2="12" y2="22"/>
+                  <line x1="2" y1="12" x2="5.5" y2="12"/>
+                  <line x1="18.5" y1="12" x2="22" y2="12"/>
+                </svg>
+              </button>
+            </div>
+            <div id="start-search-results" class="start-search-results hidden" role="listbox"></div>
+            <button id="btn-start-pick-map" class="start-pick-map-btn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/>
+                <line x1="9" y1="3" x2="9" y2="18"/>
+                <line x1="15" y1="6" x2="15" y2="21"/>
+              </svg>
+              <span id="lbl-start-pick-map">Pick on map</span>
+            </button>
+          </div>
         </div>
-      </header>
 
-      <div id="vehicle-list" class="vehicle-list"></div>
+        <div class="start-action-center">
+          <button id="btn-start-play" class="start-play-btn" type="button" aria-label="Start Driving" title="Start Driving">
+            <svg class="start-play-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M8 5.14v13.72c0 .84.91 1.36 1.63.93l11.02-6.86a1.08 1.08 0 0 0 0-1.86L9.63 4.21A1.08 1.08 0 0 0 8 5.14z"/>
+            </svg>
+          </button>
+        </div>
 
-      <div class="vehicle-actions">
-        <button id="btn-start-drive" class="btn btn-primary btn-lg" type="button"></button>
+        <div id="start-modes-wrap" class="start-action-right start-popover-anchor">
+          <button id="btn-start-modes" class="start-modes-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Game modes" title="Game modes">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 21V4"/>
+              <path d="M4 4h13l-2.5 4.5L17 13H4"/>
+            </svg>
+            <span id="start-modes-dot" class="start-modes-dot hidden" aria-hidden="true"></span>
+          </button>
+          <div id="popover-start-modes" class="start-popover start-popover-modes hidden" role="menu">
+            <div id="lbl-modes-title" class="start-modes-head">Game modes</div>
+            <div id="start-modes-list" class="start-modes-list"></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -551,6 +635,10 @@
         <button id="btn-open-changelog-from-set" class="btn btn-secondary btn-sm" type="button"></button>
         <button id="set-version-badge" class="pill pill-btn" type="button"></button>
       </div>
+      <div class="settings-meta-pills">
+        <span id="set-country-badge" class="pill"></span>
+        <span id="set-license-badge" class="pill pill-muted"></span>
+      </div>
 
       <div class="modal-footer modal-footer-split">
         <button id="btn-open-seat-from-set" class="btn btn-secondary" type="button"></button>
@@ -648,7 +736,7 @@
     </div>
   </div>
 
-  <script src="glue.js?v=0.6.4-1"></script>
-  <script async src="drivesim.js?v=0.6.4-1"></script>
+  <script src="glue.js?v=0.6.5-1"></script>
+  <script async src="drivesim.js?v=0.6.5-1"></script>
 </body>
 </html>

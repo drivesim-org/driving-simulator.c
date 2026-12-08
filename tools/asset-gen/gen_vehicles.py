@@ -1887,12 +1887,764 @@ def generate_suv_trailer(out_root: Path) -> dict:
     }
 
 
+def generate_city_scooter(out_root: Path, plate_png: bytes) -> dict:
+    """Generate a sleek European 45 km/h urban scooter / moped (Category AM, AGPLv3 debadged)."""
+    vid = "city_scooter_am"
+    vdir = out_root / vid
+    vdir.mkdir(parents=True, exist_ok=True)
+
+    L = 1.88
+    W = 0.72
+    H = 1.14
+    wr = 0.25
+    tire_hw = 0.055
+    wz_front = -0.64
+    wz_rear = 0.62
+
+    materials = [
+        {"name": "body_paint", "pbrMetallicRoughness": {"baseColorFactor": [0.10, 0.56, 0.78, 1.0], "metallicFactor": 0.52, "roughnessFactor": 0.20}},
+        {"name": "dark_trim", "pbrMetallicRoughness": {"baseColorFactor": [0.11, 0.12, 0.14, 1.0], "metallicFactor": 0.15, "roughnessFactor": 0.65}},
+        {"name": "tinted_glass", "pbrMetallicRoughness": {"baseColorFactor": [0.18, 0.28, 0.36, 0.44], "metallicFactor": 0.08, "roughnessFactor": 0.08}, "alphaMode": "BLEND"},
+        {"name": "tire_rubber", "pbrMetallicRoughness": {"baseColorFactor": [0.09, 0.095, 0.10, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.88}},
+        {"name": "alloy_chrome", "pbrMetallicRoughness": {"baseColorFactor": [0.86, 0.88, 0.91, 1.0], "metallicFactor": 0.90, "roughnessFactor": 0.16}},
+        {"name": "headlight_lens", "pbrMetallicRoughness": {"baseColorFactor": [0.97, 0.99, 1.00, 1.0], "metallicFactor": 0.08, "roughnessFactor": 0.08}},
+        {"name": "taillight_red", "pbrMetallicRoughness": {"baseColorFactor": [0.88, 0.08, 0.08, 1.0], "metallicFactor": 0.10, "roughnessFactor": 0.15}},
+        {"name": "blinker_amber", "pbrMetallicRoughness": {"baseColorFactor": [0.98, 0.58, 0.04, 1.0], "metallicFactor": 0.10, "roughnessFactor": 0.15}},
+        {"name": "rear_bumper_brand", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.05, "roughnessFactor": 0.28}},
+        {"name": "saddle_tan", "pbrMetallicRoughness": {"baseColorFactor": [0.22, 0.16, 0.12, 1.0], "metallicFactor": 0.02, "roughnessFactor": 0.78}},
+    ]
+
+    body_mb = MeshBuilder()
+    trim_mb = MeshBuilder()
+    chrome_mb = MeshBuilder()
+    glass_mb = MeshBuilder()
+    saddle_mb = MeshBuilder()
+    hl_l, hl_r = MeshBuilder(), MeshBuilder()
+    tl_l, tl_r = MeshBuilder(), MeshBuilder()
+    bl_fl, bl_fr = MeshBuilder(), MeshBuilder()
+    bl_rl, bl_rr = MeshBuilder(), MeshBuilder()
+
+    # 1. Step-through floorboard & lower frame pan
+    trim_mb.add_box(-0.22, 0.22, -0.34, 0.22, 0.30, 0.34)
+    body_mb.add_beveled_prism(-0.24, 0.24, -0.36, 0.34, 0.20, -0.22, 0.22, -0.34, 0.34, 0.26)
+    # 2. Curved European front leg-shield apron & front mudguard
+    body_mb.add_beveled_prism(-0.24, 0.24, -0.60, -0.32, 0.26, -0.21, 0.21, -0.50, -0.26, 0.94)
+    body_mb.add_beveled_prism(-0.11, 0.11, -0.86, -0.44, 0.44, -0.09, 0.09, -0.78, -0.46, 0.54)
+    chrome_mb.add_box(-0.04, 0.36, -0.62, 0.04, 0.88, -0.54)  # front decorative tie
+    # Fork stanchion & steering stem
+    chrome_mb.add_box(-0.075, 0.26, -0.66, -0.045, 0.96, -0.58)
+    chrome_mb.add_box(0.045, 0.26, -0.66, 0.075, 0.96, -0.58)
+    # Handlebar nacelle, grips, mirrors & compact clear windscreen
+    body_mb.add_beveled_prism(-0.16, 0.16, -0.52, -0.34, 0.92, -0.14, 0.14, -0.48, -0.34, 1.04)
+    trim_mb.add_box(-0.34, 0.95, -0.44, 0.34, 1.01, -0.38)
+    chrome_mb.add_box(-0.26, 1.00, -0.42, -0.24, 1.15, -0.40)
+    chrome_mb.add_box(0.24, 1.00, -0.42, 0.26, 1.15, -0.40)
+    trim_mb.add_box(-0.31, 1.12, -0.43, -0.21, 1.19, -0.39)
+    trim_mb.add_box(0.21, 1.12, -0.43, 0.31, 1.19, -0.39)
+    glass_mb.add_quad((-0.18, 1.03, -0.50), (0.18, 1.03, -0.50), (0.15, 1.24, -0.42), (-0.15, 1.24, -0.42))
+    glass_mb.add_quad((0.18, 1.03, -0.50), (-0.18, 1.03, -0.50), (-0.15, 1.24, -0.42), (0.15, 1.24, -0.42))
+    # 3. Sculpted rear body side cowls, engine casing, exhaust & rear grab rail
+    body_mb.add_beveled_prism(-0.23, 0.23, 0.16, 0.84, 0.30, -0.20, 0.20, 0.12, 0.88, 0.74)
+    saddle_mb.add_beveled_prism(-0.17, 0.17, 0.08, 0.78, 0.73, -0.15, 0.15, 0.12, 0.74, 0.84)
+    chrome_mb.add_box(-0.17, 0.76, 0.76, 0.17, 0.80, 0.88)
+    trim_mb.add_box(-0.14, 0.22, 0.34, 0.14, 0.40, 0.68)  # CVT drivetrain
+    chrome_mb.add_cylinder_z(0.16, 0.30, 0.30, 0.80, 0.045, segs=12)  # exhaust silencer
+    trim_mb.add_box(-0.08, 0.36, 0.78, 0.08, 0.56, 0.88)  # rear fender bracket
+
+    # 4. Lights (round headlamp + rear lamp + blinkers)
+    hl_l.add_box(-0.08, 0.94, -0.55, 0.00, 1.03, -0.49)
+    hl_r.add_box(0.00, 0.94, -0.55, 0.08, 1.03, -0.49)
+    bl_fl.add_box(-0.22, 0.78, -0.56, -0.14, 0.84, -0.50)
+    bl_fr.add_box(0.14, 0.78, -0.56, 0.22, 0.84, -0.50)
+    tl_l.add_box(-0.09, 0.62, 0.85, 0.00, 0.71, 0.90)
+    tl_r.add_box(0.00, 0.62, 0.85, 0.09, 0.71, 0.90)
+    bl_rl.add_box(-0.17, 0.62, 0.84, -0.10, 0.69, 0.89)
+    bl_rr.add_box(0.10, 0.62, 0.84, 0.17, 0.69, 0.89)
+
+    # 5. Rear EU plate
+    badge_mb = MeshBuilder()
+    badge_mb.add_quad((-0.09, 0.42, 0.895), (0.09, 0.42, 0.895), (0.09, 0.52, 0.895), (-0.09, 0.52, 0.895),
+                      uv0=(0.0, 1.0), uv1=(1.0, 1.0), uv2=(1.0, 0.0), uv3=(0.0, 0.0))
+
+    # 6. Centered scooter wheels
+    wt_f, wb_f, wr_f, wc_f = build_wheel_meshes(wr, tire_hw, 1.0, "golf")
+    wt_r, wb_r, wr_r, wc_r = build_wheel_meshes(wr, tire_hw * 1.15, 1.0, "golf")
+
+    # 7. Handlebar cockpit & dash
+    cockpit_mb = MeshBuilder()
+    cockpit_mb.add_box(-0.16, 0.92, -0.46, 0.16, 1.03, -0.34)
+    sw_mb = MeshBuilder()
+    sw_mb.add_box(-0.34, -0.02, -0.02, 0.34, 0.02, 0.02)
+
+    nodes_spec = [
+        {"name": "chassis", "primitives": [(body_mb, 0), (trim_mb, 1), (chrome_mb, 4), (saddle_mb, 9), (glass_mb, 2)]},
+        {"name": "bumper_badge", "primitives": [(badge_mb, 8)]},
+        {"name": "wheel_fl", "translation": [0.0, wr, wz_front], "primitives": [(wt_f, 3), (wb_f, 1), (wr_f, 4), (wc_f, 1)]},
+        {"name": "wheel_rl", "translation": [0.0, wr, wz_rear], "primitives": [(wt_r, 3), (wb_r, 1), (wr_r, 4), (wc_r, 1)]},
+        {"name": "headlight_l", "primitives": [(hl_l, 5)]},
+        {"name": "headlight_r", "primitives": [(hl_r, 5)]},
+        {"name": "taillight_l", "primitives": [(tl_l, 6)]},
+        {"name": "taillight_r", "primitives": [(tl_r, 6)]},
+        {"name": "blinker_fl", "primitives": [(bl_fl, 7)]},
+        {"name": "blinker_fr", "primitives": [(bl_fr, 7)]},
+        {"name": "blinker_rl", "primitives": [(bl_rl, 7)]},
+        {"name": "blinker_rr", "primitives": [(bl_rr, 7)]},
+        {"name": "steering_wheel", "translation": [0.0, 0.98, -0.41], "primitives": [(sw_mb, 1)]},
+        {"name": "cockpit_interior", "primitives": [(cockpit_mb, 1)]},
+    ]
+
+    glb_bytes = build_glb(materials, nodes_spec, [plate_png])
+    glb_path = vdir / "model.glb"
+    glb_path.write_bytes(glb_bytes)
+
+    name_i18n = {
+        "en": "Berlin Urban Scooter (45 km/h · AM)",
+        "de": "Berlin Stadtroller (45 km/h · AM)",
+        "ru": "Берлин Городской скутер (45 км/ч · AM)",
+        "es": "Scooter Urbano Berlín (45 km/h · AM)",
+        "fr": "Scooter Urbain Berlin (45 km/h · AM)",
+    }
+    desc_i18n = {
+        "en": "Nimble European 50 cc / electric city moped capped at 45 km/h for Category AM.",
+        "de": "Wendiger Kleinkraftroller bis 45 km/h für die Führerscheinklasse AM.",
+        "ru": "Лёгкий городской мопед/скутер до 45 км/ч для категории AM.",
+        "es": "Ciclomotor urbano ágil limitado a 45 km/h para la categoría AM.",
+        "fr": "Cyclomoteur urbain agile limité à 45 km/h pour la catégorie AM.",
+    }
+    vjson = {
+        "id": vid, "license_category": "AM", "name": name_i18n, "description": desc_i18n,
+        "model": f"assets/vehicles/{vid}/model.glb", "branding": {"rear_bumper_text": "maureranton.com"},
+        "dimensions": {"length_m": L, "width_m": W, "height_m": H, "wheelbase_m": 1.26, "track_width_m": 0.40, "ground_clearance_m": 0.16, "mass_kg": 108},
+        "wheels": [
+            {"node": "wheel_fl", "pos": [0.0, wr, wz_front], "radius_m": wr, "steerable": True, "driven": False},
+            {"node": "wheel_rl", "pos": [0.0, wr, wz_rear], "radius_m": wr, "steerable": False, "driven": True},
+        ],
+        "cameras": {
+            "chase": {"offset": [0.0, 1.45, 3.9], "look_at": [0.0, 0.85, -1.2]},
+            "hood": {"pos": [0.0, 1.10, -0.35]},
+            "cockpit": {"pos": [0.0, 1.32, 0.12], "fov_deg": 72.0},
+        },
+        "physics": {"engine_power_kw": 3.5, "max_speed_kmh": 45, "max_steer_deg": 40.0, "accel_mps2": 3.2, "brake_mps2": 8.0, "drag_coeff": 0.42, "default_transmission": "auto", "supports_manual": False},
+    }
+    (vdir / "vehicle.json").write_text(json.dumps(vjson, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"[asset-gen] Generated {glb_path.name} ({vid}: {len(glb_bytes) // 1024} KiB) & vehicle.json")
+    return {
+        "id": vid, "license_category": "AM", "config": f"assets/vehicles/{vid}/vehicle.json",
+        "model": f"assets/vehicles/{vid}/model.glb", "name": name_i18n, "description": desc_i18n,
+        "power_kw": 4, "length_m": L, "mass_kg": 108, "body_rgb": [0.10, 0.56, 0.78],
+    }
+
+
+def generate_sport_moto(out_root: Path, plate_png: bytes) -> dict:
+    """Generate a German naked/sport motorcycle (Categories A1 / A2 / A, AGPLv3 debadged)."""
+    vid = "sport_moto_a"
+    vdir = out_root / vid
+    vdir.mkdir(parents=True, exist_ok=True)
+
+    L = 2.12
+    W = 0.80
+    H = 1.12
+    wr = 0.31
+    tire_hw = 0.068
+    wz_front = -0.73
+    wz_rear = 0.72
+
+    materials = [
+        {"name": "body_paint", "pbrMetallicRoughness": {"baseColorFactor": [0.76, 0.10, 0.12, 1.0], "metallicFactor": 0.62, "roughnessFactor": 0.18}},
+        {"name": "dark_trim", "pbrMetallicRoughness": {"baseColorFactor": [0.10, 0.11, 0.14, 1.0], "metallicFactor": 0.20, "roughnessFactor": 0.60}},
+        {"name": "tinted_glass", "pbrMetallicRoughness": {"baseColorFactor": [0.12, 0.16, 0.22, 0.55], "metallicFactor": 0.10, "roughnessFactor": 0.08}, "alphaMode": "BLEND"},
+        {"name": "tire_rubber", "pbrMetallicRoughness": {"baseColorFactor": [0.085, 0.09, 0.095, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.88}},
+        {"name": "alloy_chrome", "pbrMetallicRoughness": {"baseColorFactor": [0.85, 0.87, 0.90, 1.0], "metallicFactor": 0.90, "roughnessFactor": 0.16}},
+        {"name": "headlight_lens", "pbrMetallicRoughness": {"baseColorFactor": [0.97, 0.99, 1.00, 1.0], "metallicFactor": 0.08, "roughnessFactor": 0.08}},
+        {"name": "taillight_red", "pbrMetallicRoughness": {"baseColorFactor": [0.88, 0.08, 0.08, 1.0], "metallicFactor": 0.10, "roughnessFactor": 0.15}},
+        {"name": "blinker_amber", "pbrMetallicRoughness": {"baseColorFactor": [0.98, 0.58, 0.04, 1.0], "metallicFactor": 0.10, "roughnessFactor": 0.15}},
+        {"name": "rear_bumper_brand", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.05, "roughnessFactor": 0.28}},
+        {"name": "gold_fork", "pbrMetallicRoughness": {"baseColorFactor": [0.82, 0.64, 0.20, 1.0], "metallicFactor": 0.85, "roughnessFactor": 0.22}},
+    ]
+
+    body_mb = MeshBuilder()
+    trim_mb = MeshBuilder()
+    chrome_mb = MeshBuilder()
+    glass_mb = MeshBuilder()
+    gold_mb = MeshBuilder()
+    hl_l, hl_r = MeshBuilder(), MeshBuilder()
+    tl_l, tl_r = MeshBuilder(), MeshBuilder()
+    bl_fl, bl_fr = MeshBuilder(), MeshBuilder()
+    bl_rl, bl_rr = MeshBuilder(), MeshBuilder()
+
+    # 1. Engine block, radiator, trellis frame & rear swingarm
+    trim_mb.add_box(-0.18, 0.28, -0.26, 0.18, 0.68, 0.26)
+    chrome_mb.add_box(-0.19, 0.34, -0.18, 0.19, 0.52, 0.14)  # cylinder fins / crankcase
+    trim_mb.add_box(-0.16, 0.38, -0.44, 0.16, 0.66, -0.34)  # radiator
+    trim_mb.add_box(-0.13, 0.29, 0.22, -0.08, 0.37, 0.74)   # swingarm L
+    trim_mb.add_box(0.08, 0.29, 0.22, 0.13, 0.37, 0.74)     # swingarm R
+    # Brushed aluminum sport exhaust canister
+    chrome_mb.add_cylinder_z(0.18, 0.42, 0.16, 0.78, 0.055, segs=14)
+    # 2. Sculpted fuel tank & sharp sport tail cowl
+    body_mb.add_beveled_prism(-0.22, 0.22, -0.38, 0.16, 0.66, -0.16, 0.16, -0.28, 0.12, 0.96)
+    body_mb.add_beveled_prism(-0.24, 0.24, -0.46, -0.12, 0.56, -0.18, 0.18, -0.38, -0.10, 0.80)  # side shrouds
+    trim_mb.add_beveled_prism(-0.15, 0.15, 0.12, 0.54, 0.72, -0.14, 0.14, 0.14, 0.52, 0.81)     # rider saddle
+    body_mb.add_beveled_prism(-0.16, 0.16, 0.48, 0.94, 0.78, -0.11, 0.11, 0.52, 0.98, 0.92)     # upswept sport tail
+    trim_mb.add_box(-0.07, 0.58, 0.88, 0.07, 0.80, 0.96)  # tail tidy plate holder
+    # 3. USD gold forks, front fender, headlamp cowl, handlebars & mirrors
+    gold_mb.add_beveled_prism(-0.11, -0.07, -0.75, -0.70, 0.31, -0.11, -0.07, -0.48, -0.42, 0.92)
+    gold_mb.add_beveled_prism(0.07, 0.11, -0.75, -0.70, 0.31, 0.07, 0.11, -0.48, -0.42, 0.92)
+    body_mb.add_beveled_prism(-0.09, 0.09, -0.92, -0.56, 0.56, -0.08, 0.08, -0.84, -0.58, 0.64)  # front fender
+    body_mb.add_beveled_prism(-0.15, 0.15, -0.68, -0.44, 0.76, -0.12, 0.12, -0.56, -0.42, 0.98)  # headlamp mask
+    glass_mb.add_quad((-0.12, 0.94, -0.58), (0.12, 0.94, -0.58), (0.09, 1.12, -0.46), (-0.09, 1.12, -0.46))
+    trim_mb.add_box(-0.38, 0.90, -0.48, 0.38, 0.95, -0.42)  # wide naked handlebars
+    chrome_mb.add_box(-0.28, 0.94, -0.46, -0.26, 1.08, -0.44)
+    chrome_mb.add_box(0.26, 0.94, -0.46, 0.28, 1.08, -0.44)
+    trim_mb.add_box(-0.34, 1.05, -0.47, -0.23, 1.11, -0.43)
+    trim_mb.add_box(0.23, 1.05, -0.47, 0.34, 1.11, -0.43)
+
+    # 4. Lights
+    hl_l.add_box(-0.10, 0.80, -0.70, -0.01, 0.90, -0.64)
+    hl_r.add_box(0.01, 0.80, -0.70, 0.10, 0.90, -0.64)
+    bl_fl.add_box(-0.24, 0.82, -0.58, -0.16, 0.86, -0.53)
+    bl_fr.add_box(0.16, 0.82, -0.58, 0.24, 0.86, -0.53)
+    tl_l.add_box(-0.08, 0.83, 0.94, 0.00, 0.89, 0.99)
+    tl_r.add_box(0.00, 0.83, 0.94, 0.08, 0.89, 0.99)
+    bl_rl.add_box(-0.18, 0.72, 0.91, -0.10, 0.76, 0.95)
+    bl_rr.add_box(0.10, 0.72, 0.91, 0.18, 0.76, 0.95)
+
+    # 5. Rear EU plate
+    badge_mb = MeshBuilder()
+    badge_mb.add_quad((-0.10, 0.62, 0.97), (0.10, 0.62, 0.97), (0.10, 0.73, 0.97), (-0.10, 0.73, 0.97),
+                      uv0=(0.0, 1.0), uv1=(1.0, 1.0), uv2=(1.0, 0.0), uv3=(0.0, 0.0))
+
+    # 6. Wide motorcycle alloy wheels
+    wt_f, wb_f, wr_f, wc_f = build_wheel_meshes(wr, tire_hw, 1.0, "bmw")
+    wt_r, wb_r, wr_r, wc_r = build_wheel_meshes(wr, tire_hw * 1.38, 1.0, "bmw")
+
+    cockpit_mb = MeshBuilder()
+    cockpit_mb.add_box(-0.14, 0.88, -0.50, 0.14, 0.98, -0.38)
+    sw_mb = MeshBuilder()
+    sw_mb.add_box(-0.38, -0.02, -0.02, 0.38, 0.02, 0.02)
+
+    nodes_spec = [
+        {"name": "chassis", "primitives": [(body_mb, 0), (trim_mb, 1), (chrome_mb, 4), (gold_mb, 9), (glass_mb, 2)]},
+        {"name": "bumper_badge", "primitives": [(badge_mb, 8)]},
+        {"name": "wheel_fl", "translation": [0.0, wr, wz_front], "primitives": [(wt_f, 3), (wb_f, 1), (wr_f, 4), (wc_f, 1)]},
+        {"name": "wheel_rl", "translation": [0.0, wr, wz_rear], "primitives": [(wt_r, 3), (wb_r, 1), (wr_r, 4), (wc_r, 1)]},
+        {"name": "headlight_l", "primitives": [(hl_l, 5)]},
+        {"name": "headlight_r", "primitives": [(hl_r, 5)]},
+        {"name": "taillight_l", "primitives": [(tl_l, 6)]},
+        {"name": "taillight_r", "primitives": [(tl_r, 6)]},
+        {"name": "blinker_fl", "primitives": [(bl_fl, 7)]},
+        {"name": "blinker_fr", "primitives": [(bl_fr, 7)]},
+        {"name": "blinker_rl", "primitives": [(bl_rl, 7)]},
+        {"name": "blinker_rr", "primitives": [(bl_rr, 7)]},
+        {"name": "steering_wheel", "translation": [0.0, 0.93, -0.45], "primitives": [(sw_mb, 1)]},
+        {"name": "cockpit_interior", "primitives": [(cockpit_mb, 1)]},
+    ]
+
+    glb_bytes = build_glb(materials, nodes_spec, [plate_png])
+    glb_path = vdir / "model.glb"
+    glb_path.write_bytes(glb_bytes)
+
+    name_i18n = {
+        "en": "Bavaria Naked Sport (A1 / A2 / A)",
+        "de": "Bayern Naked-Bike (A1 / A2 / A)",
+        "ru": "Бавария Нейкед-Спорт (A1 / A2 / A)",
+        "es": "Moto Naked Baviera (A1 / A2 / A)",
+        "fr": "Roadster Bavière (A1 / A2 / A)",
+    }
+    desc_i18n = {
+        "en": "Agile German naked roadster motorcycle with USD forks and responsive acceleration.",
+        "de": "Dynamisches deutsches Naked-Bike mit USD-Gabel und direktem Handling.",
+        "ru": "Динамичный немецкий дорожный мотоцикл с перевёрнутой вилкой и резким разгоном.",
+        "es": "Motocicleta naked alemana ágil con horquilla invertida y gran respuesta.",
+        "fr": "Roadster allemand agile à fourche inversée et accélération vive.",
+    }
+    vjson = {
+        "id": vid, "license_category": "A", "name": name_i18n, "description": desc_i18n,
+        "model": f"assets/vehicles/{vid}/model.glb", "branding": {"rear_bumper_text": "maureranton.com"},
+        "dimensions": {"length_m": L, "width_m": W, "height_m": H, "wheelbase_m": 1.45, "track_width_m": 0.45, "ground_clearance_m": 0.18, "mass_kg": 198},
+        "wheels": [
+            {"node": "wheel_fl", "pos": [0.0, wr, wz_front], "radius_m": wr, "steerable": True, "driven": False},
+            {"node": "wheel_rl", "pos": [0.0, wr, wz_rear], "radius_m": wr, "steerable": False, "driven": True},
+        ],
+        "cameras": {
+            "chase": {"offset": [0.0, 1.50, 4.3], "look_at": [0.0, 0.90, -1.5]},
+            "hood": {"pos": [0.0, 1.06, -0.38]},
+            "cockpit": {"pos": [0.0, 1.28, 0.14], "fov_deg": 72.0},
+        },
+        "physics": {"engine_power_kw": 62, "max_speed_kmh": 195, "max_steer_deg": 35.0, "accel_mps2": 6.8, "brake_mps2": 9.8, "drag_coeff": 0.38, "default_transmission": "auto", "supports_manual": True},
+    }
+    (vdir / "vehicle.json").write_text(json.dumps(vjson, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"[asset-gen] Generated {glb_path.name} ({vid}: {len(glb_bytes) // 1024} KiB) & vehicle.json")
+    return {
+        "id": vid, "license_category": "A", "config": f"assets/vehicles/{vid}/vehicle.json",
+        "model": f"assets/vehicles/{vid}/model.glb", "name": name_i18n, "description": desc_i18n,
+        "power_kw": 62, "length_m": L, "mass_kg": 198, "body_rgb": [0.76, 0.10, 0.12],
+    }
+
+
+def generate_box_truck_ce(out_root: Path) -> dict:
+    """Create Category C1E/CE vehicle package (reuses box_truck_c/model.glb + heavy 6.2m freight trailer)."""
+    vid = "box_truck_ce"
+    vdir = out_root / vid
+    vdir.mkdir(parents=True, exist_ok=True)
+    name_i18n = {
+        "en": "Munich Euro-6 Truck + Freight Trailer (C1E / CE)",
+        "de": "München Euro-6 LKW + Anhänger (C1E / CE)",
+        "ru": "Мюнхен Фургон + Грузовой прицеп (C1E / CE)",
+        "es": "Camión Múnich + Remolque Pesado (C1E / CE)",
+        "fr": "Camion Porteur + Remorque Lourde (C1E / CE)",
+    }
+    desc_i18n = {
+        "en": "Heavy commercial distribution truck coupled to a 6.2 m tandem box trailer (C1E / CE).",
+        "de": "Schwerer Verteiler-LKW mit 6,2-m-Tandem-Kofferanhänger (Klasse C1E / CE).",
+        "ru": "Тяжёлый автопоезд: фургон 12 т с двухосным грузовым прицепом 6,2 м (C1E / CE).",
+        "es": "Camión comercial con remolque tándem de 6,2 m para categorías C1E / CE.",
+        "fr": "Camion porteur attelé à une remorque tandem de 6,2 m (catégories C1E / CE).",
+    }
+    vjson = {
+        "id": vid, "license_category": "CE", "name": name_i18n, "description": desc_i18n,
+        "model": "assets/vehicles/box_truck_c/model.glb", "branding": {"rear_bumper_text": "maureranton.com"},
+        "dimensions": {"length_m": 7.6, "width_m": 2.48, "height_m": 3.32, "wheelbase_m": 4.3, "track_width_m": 2.13, "ground_clearance_m": 0.42, "mass_kg": 14800},
+        "hitch": {"supported": True, "pos": [0.0, 0.62, 3.94]},
+        "trailer": {"enabled": True, "length_m": 6.20, "width_m": 2.48, "height_m": 3.25, "axle_offset_m": 4.65},
+        "cameras": {
+            "chase": {"offset": [0.0, 4.10, 14.5], "look_at": [0.0, 1.85, 1.2]},
+            "hood": {"pos": [0.0, 2.22, -3.55]},
+            "cockpit": {"pos": [-0.68, 2.24, -2.85], "fov_deg": 70.0},
+        },
+        "physics": {"engine_power_kw": 265, "max_speed_kmh": 88, "max_steer_deg": 38.0, "accel_mps2": 2.05, "brake_mps2": 6.2, "drag_coeff": 0.68, "default_transmission": "auto", "supports_manual": True},
+    }
+    (vdir / "vehicle.json").write_text(json.dumps(vjson, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"[asset-gen] Generated {vid}/vehicle.json (reuses box_truck_c/model.glb + 6.2m trailer)")
+    return {
+        "id": vid, "license_category": "CE", "config": f"assets/vehicles/{vid}/vehicle.json",
+        "model": "assets/vehicles/box_truck_c/model.glb", "name": name_i18n, "description": desc_i18n,
+        "power_kw": 265, "length_m": 14.2, "mass_kg": 14800, "body_rgb": [0.10, 0.25, 0.44],
+    }
+
+
+def generate_city_bus(out_root: Path, plate_png: bytes) -> dict:
+    """Generate a German 11.4m low-floor city transit bus (Category D1 / D, AGPLv3 debadged)."""
+    vid = "city_bus_d"
+    vdir = out_root / vid
+    vdir.mkdir(parents=True, exist_ok=True)
+
+    L = 11.40
+    W = 2.55
+    H = 3.12
+    hl = L * 0.5
+    hw = W * 0.5
+    wr = 0.50
+    tire_hw = 0.145
+    wz_front = -2.95
+    wz_rear = 2.90
+    wx_f = hw - tire_hw - 0.04
+    wx_r = hw - tire_hw - 0.05
+
+    materials = [
+        {"name": "bus_white", "pbrMetallicRoughness": {"baseColorFactor": [0.93, 0.95, 0.97, 1.0], "metallicFactor": 0.28, "roughnessFactor": 0.24}},
+        {"name": "dark_trim", "pbrMetallicRoughness": {"baseColorFactor": [0.11, 0.13, 0.16, 1.0], "metallicFactor": 0.15, "roughnessFactor": 0.62}},
+        {"name": "tinted_glass", "pbrMetallicRoughness": {"baseColorFactor": [0.10, 0.18, 0.26, 0.58], "metallicFactor": 0.12, "roughnessFactor": 0.06}, "alphaMode": "BLEND"},
+        {"name": "tire_rubber", "pbrMetallicRoughness": {"baseColorFactor": [0.09, 0.095, 0.10, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.88}},
+        {"name": "alloy_chrome", "pbrMetallicRoughness": {"baseColorFactor": [0.85, 0.87, 0.90, 1.0], "metallicFactor": 0.88, "roughnessFactor": 0.18}},
+        {"name": "headlight_lens", "pbrMetallicRoughness": {"baseColorFactor": [0.97, 0.99, 1.00, 1.0], "metallicFactor": 0.08, "roughnessFactor": 0.08}},
+        {"name": "taillight_red", "pbrMetallicRoughness": {"baseColorFactor": [0.88, 0.08, 0.08, 1.0], "metallicFactor": 0.10, "roughnessFactor": 0.15}},
+        {"name": "blinker_amber", "pbrMetallicRoughness": {"baseColorFactor": [0.98, 0.58, 0.04, 1.0], "metallicFactor": 0.10, "roughnessFactor": 0.15}},
+        {"name": "rear_bumper_brand", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.05, "roughnessFactor": 0.28}},
+        {"name": "livery_blue", "pbrMetallicRoughness": {"baseColorFactor": [0.06, 0.42, 0.78, 1.0], "metallicFactor": 0.44, "roughnessFactor": 0.24}},
+        {"name": "led_amber", "pbrMetallicRoughness": {"baseColorFactor": [0.98, 0.72, 0.10, 1.0], "metallicFactor": 0.05, "roughnessFactor": 0.20}},
+    ]
+
+    body_mb = MeshBuilder()
+    trim_mb = MeshBuilder()
+    chrome_mb = MeshBuilder()
+    glass_mb = MeshBuilder()
+    blue_mb = MeshBuilder()
+    amber_mb = MeshBuilder()
+    hl_l, hl_r = MeshBuilder(), MeshBuilder()
+    tl_l, tl_r = MeshBuilder(), MeshBuilder()
+    bl_fl, bl_fr = MeshBuilder(), MeshBuilder()
+    bl_rl, bl_rr = MeshBuilder(), MeshBuilder()
+
+    # 1. Lower skirt, cobalt livery belt & body shell
+    trim_mb.add_box(-hw + 0.04, 0.34, -hl + 0.08, hw - 0.04, 0.48, hl - 0.08)
+    blue_mb.add_box(-hw, 0.46, -hl + 0.04, hw, 1.18, hl - 0.04)
+    # Upper body pillar shell & roof header
+    body_mb.add_beveled_prism(-hw, hw, -hl + 0.08, hl - 0.04, 2.54, -hw + 0.08, hw - 0.08, -hl + 0.22, hl - 0.12, 2.94)
+    # Corner & window structural pillars
+    for pz in (-hl + 0.12, -4.15, -2.05, -0.15, 1.65, 3.65, hl - 0.28):
+        trim_mb.add_box(-hw + 0.01, 1.18, pz - 0.08, -hw + 0.09, 2.56, pz + 0.08)
+        trim_mb.add_box(hw - 0.09, 1.18, pz - 0.08, hw - 0.01, 2.56, pz + 0.08)
+    # Rear solid engine bulkhead wall
+    body_mb.add_box(-hw, 1.16, hl - 0.32, hw, 2.58, hl)
+    trim_mb.add_box(-0.95, 1.24, hl - 0.02, 0.95, 1.88, hl + 0.02)  # engine ventilation louver
+    # Rooftop HVAC air-conditioning pod
+    body_mb.add_beveled_prism(-0.88, 0.88, -2.20, 1.90, 2.92, -0.76, 0.76, -1.95, 1.68, 3.16)
+    trim_mb.add_box(-0.74, 2.94, -1.80, 0.74, 3.12, 1.55)
+    # Front LED destination matrix bar above windshield
+    trim_mb.add_box(-0.98, 2.48, -hl + 0.01, 0.98, 2.78, -hl + 0.16)
+    amber_mb.add_box(-0.82, 2.56, -hl - 0.005, 0.82, 2.70, -hl + 0.02)
+    # Extended transit bus front mirrors ("rabbit-ear" arms)
+    for sgn in (-1.0, 1.0):
+        trim_mb.add_box(sgn * (hw - 0.04), 2.38, -hl - 0.18, sgn * (hw + 0.20), 2.44, -hl + 0.12)
+        trim_mb.add_box(sgn * (hw + 0.14), 1.88, -hl - 0.24, sgn * (hw + 0.24), 2.42, -hl - 0.10)
+
+    # 2. Panoramic wrap-around glass (windshield + left/right side windows + double doors)
+    glass_mb.add_quad((-hw + 0.10, 1.18, -hl + 0.03), (hw - 0.10, 1.18, -hl + 0.03),
+                      (hw - 0.10, 2.48, -hl + 0.08), (-hw + 0.10, 2.48, -hl + 0.08))
+    for sgn in (-1.0, 1.0):
+        gx = sgn * (hw - 0.02)
+        if sgn < 0:
+            glass_mb.add_quad((gx, 1.18, hl - 0.30), (gx, 1.18, -hl + 0.18), (gx, 2.54, -hl + 0.20), (gx, 2.54, hl - 0.30))
+        else:
+            glass_mb.add_quad((gx, 1.18, -hl + 0.18), (gx, 1.18, hl - 0.30), (gx, 2.54, hl - 0.30), (gx, 2.54, -hl + 0.20))
+
+    # 3. Lights
+    hl_l.add_box(-1.12, 0.62, -hl - 0.01, -0.74, 0.82, -hl + 0.05)
+    hl_r.add_box(0.74, 0.62, -hl - 0.01, 1.12, 0.82, -hl + 0.05)
+    bl_fl.add_box(-1.24, 0.62, -hl - 0.01, -1.12, 0.82, -hl + 0.08)
+    bl_fr.add_box(1.12, 0.62, -hl - 0.01, 1.24, 0.82, -hl + 0.08)
+    tl_l.add_box(-1.18, 0.72, hl, -0.96, 1.22, hl + 0.05)
+    tl_r.add_box(0.96, 0.72, hl, 1.18, 1.22, hl + 0.05)
+    bl_rl.add_box(-1.25, 0.72, hl, -1.18, 1.02, hl + 0.05)
+    bl_rr.add_box(1.18, 0.72, hl, 1.25, 1.02, hl + 0.05)
+
+    # 4. Rear EU plate
+    badge_mb = MeshBuilder()
+    badge_mb.add_quad((-0.62, 0.56, hl + 0.03), (0.62, 0.56, hl + 0.03), (0.62, 0.84, hl + 0.03), (-0.62, 0.84, hl + 0.03),
+                      uv0=(0.0, 1.0), uv1=(1.0, 1.0), uv2=(1.0, 0.0), uv3=(0.0, 0.0))
+
+    # 5. Commercial bus wheels
+    wt_fl, wb_fl, wr_fl, wc_fl = build_wheel_meshes(wr, tire_hw, -1.0, "golf")
+    wt_fr, wb_fr, wr_fr, wc_fr = build_wheel_meshes(wr, tire_hw, 1.0, "golf")
+    wt_rl, wb_rl, wr_rl, wc_rl = build_wheel_meshes(wr, tire_hw * 1.45, -1.0, "golf")
+    wt_rr, wb_rr, wr_rr, wc_rr = build_wheel_meshes(wr, tire_hw * 1.45, 1.0, "golf")
+
+    # 6. Driver cab & steering wheel
+    sw_rim, sw_acc = build_steering_wheel()
+    cockpit_mb = MeshBuilder()
+    cockpit_mb.add_box(-hw + 0.14, 1.16, -hl + 0.16, hw - 0.14, 1.46, -hl + 0.76)
+
+    nodes_spec = [
+        {"name": "chassis", "primitives": [(body_mb, 0), (trim_mb, 1), (chrome_mb, 4), (blue_mb, 9), (amber_mb, 10), (glass_mb, 2)]},
+        {"name": "bumper_badge", "primitives": [(badge_mb, 8)]},
+        {"name": "wheel_fl", "translation": [-wx_f, wr, wz_front], "primitives": [(wt_fl, 3), (wb_fl, 1), (wr_fl, 4), (wc_fl, 1)]},
+        {"name": "wheel_fr", "translation": [wx_f, wr, wz_front], "primitives": [(wt_fr, 3), (wb_fr, 1), (wr_fr, 4), (wc_fr, 1)]},
+        {"name": "wheel_rl", "translation": [-wx_r, wr, wz_rear], "primitives": [(wt_rl, 3), (wb_rl, 1), (wr_rl, 4), (wc_rl, 1)]},
+        {"name": "wheel_rr", "translation": [wx_r, wr, wz_rear], "primitives": [(wt_rr, 3), (wb_rr, 1), (wr_rr, 4), (wc_rr, 1)]},
+        {"name": "headlight_l", "primitives": [(hl_l, 5)]},
+        {"name": "headlight_r", "primitives": [(hl_r, 5)]},
+        {"name": "taillight_l", "primitives": [(tl_l, 6)]},
+        {"name": "taillight_r", "primitives": [(tl_r, 6)]},
+        {"name": "blinker_fl", "primitives": [(bl_fl, 7)]},
+        {"name": "blinker_fr", "primitives": [(bl_fr, 7)]},
+        {"name": "blinker_rl", "primitives": [(bl_rl, 7)]},
+        {"name": "blinker_rr", "primitives": [(bl_rr, 7)]},
+        {"name": "steering_wheel", "translation": [-0.74, 1.62, -hl + 0.78], "primitives": [(sw_rim, 1), (sw_acc, 4)]},
+        {"name": "cockpit_interior", "primitives": [(cockpit_mb, 1)]},
+    ]
+
+    glb_bytes = build_glb(materials, nodes_spec, [plate_png])
+    glb_path = vdir / "model.glb"
+    glb_path.write_bytes(glb_bytes)
+
+    name_i18n = {
+        "en": "Hesse City Low-Floor Bus (11.4m · D1 / D)",
+        "de": "Hessen Niederflur-Stadtbus (11,4 m · D1 / D)",
+        "ru": "Гессен Низкопольный автобус (11,4 м · D1 / D)",
+        "es": "Autobús Urbano Hesse (11,4 m · D1 / D)",
+        "fr": "Bus Urbain Plancher Bas (11,4 m · D1 / D)",
+    }
+    desc_i18n = {
+        "en": "Modern 11.4 m German city transit bus with panoramic glazing and long 5.85 m wheelbase.",
+        "de": "Moderner 11,4-m-Linienbus mit Panoramaverglasung und langem 5,85-m-Radstand.",
+        "ru": "Современный немецкий городской автобус 11,4 м с панорамным остеклением и длинной базой.",
+        "es": "Autobús urbano alemán de 11,4 m con grandes ventanas panorámicas.",
+        "fr": "Autobus urbain allemand de 11,4 m à vitrage panoramique et empattement long.",
+    }
+    vjson = {
+        "id": vid, "license_category": "D", "name": name_i18n, "description": desc_i18n,
+        "model": f"assets/vehicles/{vid}/model.glb", "branding": {"rear_bumper_text": "maureranton.com"},
+        "dimensions": {"length_m": L, "width_m": W, "height_m": H, "wheelbase_m": 5.85, "track_width_m": round(wx_f * 2.0, 2), "ground_clearance_m": 0.34, "mass_kg": 12800},
+        "wheels": [
+            {"node": "wheel_fl", "pos": [round(-wx_f, 3), wr, wz_front], "radius_m": wr, "steerable": True, "driven": False},
+            {"node": "wheel_fr", "pos": [round(wx_f, 3), wr, wz_front], "radius_m": wr, "steerable": True, "driven": False},
+            {"node": "wheel_rl", "pos": [round(-wx_r, 3), wr, wz_rear], "radius_m": wr, "steerable": False, "driven": True},
+            {"node": "wheel_rr", "pos": [round(wx_r, 3), wr, wz_rear], "radius_m": wr, "steerable": False, "driven": True},
+        ],
+        "hitch": {"supported": True, "pos": [0.0, 0.56, round(hl + 0.14, 2)]},
+        "cameras": {
+            "chase": {"offset": [0.0, 3.85, 13.8], "look_at": [0.0, 1.85, -2.5]},
+            "hood": {"pos": [0.0, 2.05, -5.50]},
+            "cockpit": {"pos": [-0.74, 2.05, -4.80], "fov_deg": 72.0},
+        },
+        "physics": {"engine_power_kw": 220, "max_speed_kmh": 100, "max_steer_deg": 42.0, "accel_mps2": 2.25, "brake_mps2": 6.6, "drag_coeff": 0.58, "default_transmission": "auto", "supports_manual": False},
+    }
+    (vdir / "vehicle.json").write_text(json.dumps(vjson, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"[asset-gen] Generated {glb_path.name} ({vid}: {len(glb_bytes) // 1024} KiB) & vehicle.json")
+    return {
+        "id": vid, "license_category": "D", "config": f"assets/vehicles/{vid}/vehicle.json",
+        "model": f"assets/vehicles/{vid}/model.glb", "name": name_i18n, "description": desc_i18n,
+        "power_kw": 220, "length_m": L, "mass_kg": 12800, "body_rgb": [0.06, 0.42, 0.78],
+    }
+
+
+def generate_city_bus_de(out_root: Path) -> dict:
+    """Create Category D1E/DE vehicle package (reuses city_bus_d/model.glb + 3.8m luggage trailer)."""
+    vid = "city_bus_de"
+    vdir = out_root / vid
+    vdir.mkdir(parents=True, exist_ok=True)
+    name_i18n = {
+        "en": "Hesse Bus + Luggage Trailer (D1E / DE)",
+        "de": "Hessen Bus + Gepäckanhänger (D1E / DE)",
+        "ru": "Гессен Автобус + Багажный прицеп (D1E / DE)",
+        "es": "Autobús Hesse + Remolque (D1E / DE)",
+        "fr": "Bus Hesse + Remorque Bagages (D1E / DE)",
+    }
+    desc_i18n = {
+        "en": "11.4 m city/touring bus coupled with an articulated 3.8 m tandem luggage trailer (D1E / DE).",
+        "de": "11,4-m-Bus mit 3,8-m-Gepäckanhänger (Klasse D1E / DE, StVO-Limit 80 km/h).",
+        "ru": "Автобус 11,4 м с двухосным багажным прицепом 3,8 м (D1E / DE, лимит 80 км/ч).",
+        "es": "Autobús de 11,4 m con remolque de equipaje de 3,8 m (D1E / DE).",
+        "fr": "Autobus de 11,4 m attelé à une remorque à bagages de 3,8 m (D1E / DE).",
+    }
+    vjson = {
+        "id": vid, "license_category": "DE", "name": name_i18n, "description": desc_i18n,
+        "model": "assets/vehicles/city_bus_d/model.glb", "branding": {"rear_bumper_text": "maureranton.com"},
+        "dimensions": {"length_m": 11.4, "width_m": 2.55, "height_m": 3.12, "wheelbase_m": 5.85, "track_width_m": 2.18, "ground_clearance_m": 0.34, "mass_kg": 15200},
+        "hitch": {"supported": True, "pos": [0.0, 0.56, 5.84]},
+        "trailer": {"enabled": True, "length_m": 3.80, "width_m": 2.15, "height_m": 2.05, "axle_offset_m": 3.05},
+        "cameras": {
+            "chase": {"offset": [0.0, 4.20, 16.5], "look_at": [0.0, 1.85, 0.6]},
+            "hood": {"pos": [0.0, 2.05, -5.50]},
+            "cockpit": {"pos": [-0.74, 2.05, -4.80], "fov_deg": 72.0},
+        },
+        "physics": {"engine_power_kw": 240, "max_speed_kmh": 85, "max_steer_deg": 42.0, "accel_mps2": 2.0, "brake_mps2": 6.2, "drag_coeff": 0.62, "default_transmission": "auto", "supports_manual": False},
+    }
+    (vdir / "vehicle.json").write_text(json.dumps(vjson, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"[asset-gen] Generated {vid}/vehicle.json (reuses city_bus_d/model.glb + 3.8m trailer)")
+    return {
+        "id": vid, "license_category": "DE", "config": f"assets/vehicles/{vid}/vehicle.json",
+        "model": "assets/vehicles/city_bus_d/model.glb", "name": name_i18n, "description": desc_i18n,
+        "power_kw": 240, "length_m": 15.6, "mass_kg": 15200, "body_rgb": [0.06, 0.42, 0.78],
+    }
+
+
+def generate_farm_tractor(out_root: Path, plate_png: bytes) -> dict:
+    """Generate a German emerald-green agricultural tractor (Category L, AGPLv3 debadged)."""
+    vid = "farm_tractor_l"
+    vdir = out_root / vid
+    vdir.mkdir(parents=True, exist_ok=True)
+
+    L = 4.65
+    W = 2.42
+    H = 2.98
+    wr_f = 0.52
+    wr_r = 0.80
+    tire_hw_f = 0.17
+    tire_hw_r = 0.24
+    wz_front = -1.48
+    wz_rear = 1.30
+    wx_f = 0.94
+    wx_r = 0.97
+
+    materials = [
+        {"name": "tractor_green", "pbrMetallicRoughness": {"baseColorFactor": [0.12, 0.48, 0.16, 1.0], "metallicFactor": 0.42, "roughnessFactor": 0.26}},
+        {"name": "dark_trim", "pbrMetallicRoughness": {"baseColorFactor": [0.12, 0.13, 0.15, 1.0], "metallicFactor": 0.22, "roughnessFactor": 0.62}},
+        {"name": "tinted_glass", "pbrMetallicRoughness": {"baseColorFactor": [0.14, 0.24, 0.30, 0.48], "metallicFactor": 0.10, "roughnessFactor": 0.08}, "alphaMode": "BLEND"},
+        {"name": "tire_rubber", "pbrMetallicRoughness": {"baseColorFactor": [0.09, 0.095, 0.10, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.90}},
+        {"name": "rim_red", "pbrMetallicRoughness": {"baseColorFactor": [0.78, 0.12, 0.10, 1.0], "metallicFactor": 0.35, "roughnessFactor": 0.30}},
+        {"name": "headlight_lens", "pbrMetallicRoughness": {"baseColorFactor": [0.97, 0.99, 1.00, 1.0], "metallicFactor": 0.08, "roughnessFactor": 0.08}},
+        {"name": "taillight_red", "pbrMetallicRoughness": {"baseColorFactor": [0.88, 0.08, 0.08, 1.0], "metallicFactor": 0.10, "roughnessFactor": 0.15}},
+        {"name": "blinker_amber", "pbrMetallicRoughness": {"baseColorFactor": [0.98, 0.58, 0.04, 1.0], "metallicFactor": 0.10, "roughnessFactor": 0.15}},
+        {"name": "rear_bumper_brand", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.05, "roughnessFactor": 0.28}},
+        {"name": "alloy_chrome", "pbrMetallicRoughness": {"baseColorFactor": [0.82, 0.85, 0.88, 1.0], "metallicFactor": 0.88, "roughnessFactor": 0.20}},
+    ]
+
+    green_mb = MeshBuilder()
+    trim_mb = MeshBuilder()
+    chrome_mb = MeshBuilder()
+    glass_mb = MeshBuilder()
+    amber_mb = MeshBuilder()
+    hl_l, hl_r = MeshBuilder(), MeshBuilder()
+    tl_l, tl_r = MeshBuilder(), MeshBuilder()
+    bl_fl, bl_fr = MeshBuilder(), MeshBuilder()
+    bl_rl, bl_rr = MeshBuilder(), MeshBuilder()
+
+    # 1. Heavy cast-iron tractor chassis, front ballast weight & axles
+    trim_mb.add_box(-0.44, 0.62, -2.18, 0.44, 1.12, 1.98)
+    trim_mb.add_box(-0.48, 0.66, -2.32, 0.48, 1.04, -2.14)  # front counterweight block
+    trim_mb.add_box(-wx_f, 0.46, wz_front - 0.10, wx_f, 0.60, wz_front + 0.10)  # front axle
+    trim_mb.add_box(-wx_r, 0.72, wz_rear - 0.14, wx_r, 0.90, wz_rear + 0.14)    # rear axle
+    # 2. Tapered green diesel engine hood & side radiator louvers
+    green_mb.add_beveled_prism(-0.48, 0.48, -2.12, -0.05, 1.10, -0.38, 0.38, -2.04, -0.05, 1.88)
+    trim_mb.add_box(-0.40, 1.16, -2.15, 0.40, 1.72, -2.06)  # front grille
+    for sgn in (-1.0, 1.0):
+        trim_mb.add_box(sgn * 0.44, 1.24, -1.85, sgn * 0.47, 1.66, -0.55)  # side vents
+        # Wide wrap-around rear fenders over big tractor tires
+        green_mb.add_box(sgn * 0.68, 1.66, 0.45, sgn * 1.22, 1.78, 2.02)
+        trim_mb.add_box(sgn * 0.68, 1.02, 1.96, sgn * 1.22, 1.72, 2.06)
+        # Boarding steps
+        trim_mb.add_box(sgn * 0.56, 0.56, -0.10, sgn * 0.88, 0.62, 0.32)
+        trim_mb.add_box(sgn * 0.56, 0.88, -0.10, sgn * 0.88, 0.94, 0.32)
+    # Vertical chrome exhaust stack (right A-pillar)
+    trim_mb.add_box(0.50, 1.12, -0.26, 0.62, 2.05, -0.14)
+    chrome_mb.add_box(0.52, 2.05, -0.24, 0.60, 2.84, -0.16)
+    # 3. Tall panoramic 4-post ROPS safety cab + roof + amber beacon
+    trim_mb.add_box(-0.72, 1.14, -0.06, 0.72, 1.68, 1.66)
+    for px in (-0.68, 0.60):
+        for pz in (-0.04, 1.54):
+            trim_mb.add_box(px, 1.68, pz, px + 0.08, 2.74, pz + 0.08)
+    green_mb.add_beveled_prism(-0.82, 0.82, -0.18, 1.78, 2.72, -0.72, 0.72, -0.10, 1.70, 2.94)
+    amber_mb.add_box(-0.08, 2.94, 0.05, 0.08, 3.10, 0.21)  # roof warning beacon (Rundumleuchte)
+    # Panoramic cab windows
+    glass_mb.add_quad((-0.64, 1.68, -0.02), (0.64, 1.68, -0.02), (0.64, 2.70, -0.02), (-0.64, 2.70, -0.02))
+    glass_mb.add_quad((0.64, 1.68, 1.62), (-0.64, 1.68, 1.62), (-0.64, 2.70, 1.62), (0.64, 2.70, 1.62))
+    glass_mb.add_quad((-0.68, 1.68, 1.56), (-0.68, 1.68, 0.02), (-0.68, 2.70, 0.02), (-0.68, 2.70, 1.56))
+    glass_mb.add_quad((0.68, 1.68, 0.02), (0.68, 1.68, 1.56), (0.68, 2.70, 1.56), (0.68, 2.70, 0.02))
+    # Rear 3-point hitch arms
+    trim_mb.add_box(-0.42, 0.56, 1.92, -0.32, 0.66, 2.34)
+    trim_mb.add_box(0.32, 0.56, 1.92, 0.42, 0.66, 2.34)
+    chrome_mb.add_box(-0.04, 0.96, 1.92, 0.04, 1.04, 2.28)
+
+    # 4. Lights
+    hl_l.add_box(-0.34, 1.38, -2.18, -0.14, 1.56, -2.11)
+    hl_r.add_box(0.14, 1.38, -2.18, 0.34, 1.56, -2.11)
+    bl_fl.add_box(-0.84, 1.72, -0.12, -0.72, 1.84, -0.04)
+    bl_fr.add_box(0.72, 1.72, -0.12, 0.84, 1.84, -0.04)
+    tl_l.add_box(-1.12, 1.54, 2.02, -0.92, 1.66, 2.08)
+    tl_r.add_box(0.92, 1.54, 2.02, 1.12, 1.66, 2.08)
+    bl_rl.add_box(-1.20, 1.54, 2.02, -1.12, 1.66, 2.08)
+    bl_rr.add_box(1.12, 1.54, 2.02, 1.20, 1.66, 2.08)
+
+    # 5. Rear EU plate
+    badge_mb = MeshBuilder()
+    badge_mb.add_quad((-0.34, 2.74, 1.78), (0.34, 2.74, 1.78), (0.34, 2.92, 1.78), (-0.34, 2.92, 1.78),
+                      uv0=(0.0, 1.0), uv1=(1.0, 1.0), uv2=(1.0, 0.0), uv3=(0.0, 0.0))
+
+    # 6. Iconic oversized rear wheels & smaller steerable front wheels with red agricultural rims
+    wt_fl, wb_fl, wr_fl, wc_fl = build_wheel_meshes(wr_f, tire_hw_f, -1.0, "suv")
+    wt_fr, wb_fr, wr_fr, wc_fr = build_wheel_meshes(wr_f, tire_hw_f, 1.0, "suv")
+    wt_rl, wb_rl, wr_rl, wc_rl = build_wheel_meshes(wr_r, tire_hw_r, -1.0, "suv")
+    wt_rr, wb_rr, wr_rr, wc_rr = build_wheel_meshes(wr_r, tire_hw_r, 1.0, "suv")
+
+    # 7. Cab interior & steering wheel
+    sw_rim, sw_acc = build_steering_wheel()
+    cockpit_mb = MeshBuilder()
+    cockpit_mb.add_box(-0.58, 1.48, 0.06, 0.58, 1.76, 0.44)
+
+    nodes_spec = [
+        {"name": "chassis", "primitives": [(green_mb, 0), (trim_mb, 1), (chrome_mb, 9), (amber_mb, 7), (glass_mb, 2)]},
+        {"name": "bumper_badge", "primitives": [(badge_mb, 8)]},
+        {"name": "wheel_fl", "translation": [-wx_f, wr_f, wz_front], "primitives": [(wt_fl, 3), (wb_fl, 1), (wr_fl, 4), (wc_fl, 1)]},
+        {"name": "wheel_fr", "translation": [wx_f, wr_f, wz_front], "primitives": [(wt_fr, 3), (wb_fr, 1), (wr_fr, 4), (wc_fr, 1)]},
+        {"name": "wheel_rl", "translation": [-wx_r, wr_r, wz_rear], "primitives": [(wt_rl, 3), (wb_rl, 1), (wr_rl, 4), (wc_rl, 1)]},
+        {"name": "wheel_rr", "translation": [wx_r, wr_r, wz_rear], "primitives": [(wt_rr, 3), (wb_rr, 1), (wr_rr, 4), (wc_rr, 1)]},
+        {"name": "headlight_l", "primitives": [(hl_l, 5)]},
+        {"name": "headlight_r", "primitives": [(hl_r, 5)]},
+        {"name": "taillight_l", "primitives": [(tl_l, 6)]},
+        {"name": "taillight_r", "primitives": [(tl_r, 6)]},
+        {"name": "blinker_fl", "primitives": [(bl_fl, 7)]},
+        {"name": "blinker_fr", "primitives": [(bl_fr, 7)]},
+        {"name": "blinker_rl", "primitives": [(bl_rl, 7)]},
+        {"name": "blinker_rr", "primitives": [(bl_rr, 7)]},
+        {"name": "steering_wheel", "translation": [0.0, 1.94, 0.34], "primitives": [(sw_rim, 1), (sw_acc, 9)]},
+        {"name": "cockpit_interior", "primitives": [(cockpit_mb, 1)]},
+    ]
+
+    glb_bytes = build_glb(materials, nodes_spec, [plate_png])
+    glb_path = vdir / "model.glb"
+    glb_path.write_bytes(glb_bytes)
+
+    name_i18n = {
+        "en": "Allgäu Agro Tractor (40 km/h · L)",
+        "de": "Allgäu Agrar-Traktor (40 km/h · L)",
+        "ru": "Альгой Трактор (40 км/ч · L)",
+        "es": "Tractor Agrícola Allgäu (40 km/h · L)",
+        "fr": "Tracteur Agricole Allgäu (40 km/h · L)",
+    }
+    desc_i18n = {
+        "en": "Heavy-torque German agricultural tractor with panoramic ROPS cab and 40 km/h Category L cap.",
+        "de": "Drehmomentstarker deutscher Agrar-Traktor mit Panoramakabine (Klasse L bis 40 km/h).",
+        "ru": "Тяговитый немецкий сельскохозяйственный трактор с высокой кабиной (категория L до 40 км/ч).",
+        "es": "Tractor agrícola alemán con cabina panorámica limitado a 40 km/h (categoría L).",
+        "fr": "Tracteur agricole allemand à cabine panoramique limité à 40 km/h (catégorie L).",
+    }
+    vjson = {
+        "id": vid, "license_category": "LT", "name": name_i18n, "description": desc_i18n,
+        "model": f"assets/vehicles/{vid}/model.glb", "branding": {"rear_bumper_text": "maureranton.com"},
+        "dimensions": {"length_m": L, "width_m": W, "height_m": H, "wheelbase_m": 2.78, "track_width_m": 1.90, "ground_clearance_m": 0.48, "mass_kg": 6400},
+        "wheels": [
+            {"node": "wheel_fl", "pos": [-wx_f, wr_f, wz_front], "radius_m": wr_f, "steerable": True, "driven": True},
+            {"node": "wheel_fr", "pos": [wx_f, wr_f, wz_front], "radius_m": wr_f, "steerable": True, "driven": True},
+            {"node": "wheel_rl", "pos": [-wx_r, wr_r, wz_rear], "radius_m": wr_r, "steerable": False, "driven": True},
+            {"node": "wheel_rr", "pos": [wx_r, wr_r, wz_rear], "radius_m": wr_r, "steerable": False, "driven": True},
+        ],
+        "hitch": {"supported": True, "pos": [0.0, 0.62, 2.38]},
+        "cameras": {
+            "chase": {"offset": [0.0, 3.30, 8.2], "look_at": [0.0, 1.65, -1.6]},
+            "hood": {"pos": [0.0, 2.12, -0.45]},
+            "cockpit": {"pos": [0.0, 2.30, 0.72], "fov_deg": 72.0},
+        },
+        "physics": {"engine_power_kw": 118, "max_speed_kmh": 40, "max_steer_deg": 45.0, "accel_mps2": 2.6, "brake_mps2": 6.5, "drag_coeff": 0.78, "default_transmission": "auto", "supports_manual": True},
+    }
+    (vdir / "vehicle.json").write_text(json.dumps(vjson, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"[asset-gen] Generated {glb_path.name} ({vid}: {len(glb_bytes) // 1024} KiB) & vehicle.json")
+    return {
+        "id": vid, "license_category": "LT", "config": f"assets/vehicles/{vid}/vehicle.json",
+        "model": f"assets/vehicles/{vid}/model.glb", "name": name_i18n, "description": desc_i18n,
+        "power_kw": 118, "length_m": L, "mass_kg": 6400, "body_rgb": [0.12, 0.48, 0.16],
+    }
+
+
+def generate_farm_tractor_t(out_root: Path) -> dict:
+    """Create Category T vehicle package (reuses farm_tractor_l/model.glb + 5.2m tandem farm trailer, 60 km/h)."""
+    vid = "farm_tractor_t"
+    vdir = out_root / vid
+    vdir.mkdir(parents=True, exist_ok=True)
+    name_i18n = {
+        "en": "Allgäu Heavy Tractor + Farm Trailer (60 km/h · T)",
+        "de": "Allgäu Großtraktor + Agraranhänger (60 km/h · T)",
+        "ru": "Альгой Трактор + Прицеп (60 км/ч · T)",
+        "es": "Tractor Pesado + Remolque Agrícola (60 km/h · T)",
+        "fr": "Tracteur Lourd + Remorque Agricole (60 km/h · T)",
+    }
+    desc_i18n = {
+        "en": "High-speed 60 km/h agricultural tractor with articulated 5.2 m tandem trailer (Category T).",
+        "de": "Schnelllaufender 60-km/h-Traktor mit 5,2-m-Tandemanhänger für Klasse T.",
+        "ru": "Скоростной трактор (до 60 км/ч) с двухосным сельскохозяйственным прицепом 5,2 м (категория T).",
+        "es": "Tractor rápido de 60 km/h con remolque agrícola tándem de 5,2 m (categoría T).",
+        "fr": "Tracteur rapide 60 km/h avec remorque agricole tandem de 5,2 m (catégorie T).",
+    }
+    vjson = {
+        "id": vid, "license_category": "LT", "name": name_i18n, "description": desc_i18n,
+        "model": "assets/vehicles/farm_tractor_l/model.glb", "branding": {"rear_bumper_text": "maureranton.com"},
+        "dimensions": {"length_m": 4.65, "width_m": 2.42, "height_m": 2.98, "wheelbase_m": 2.78, "track_width_m": 1.90, "ground_clearance_m": 0.48, "mass_kg": 11200},
+        "hitch": {"supported": True, "pos": [0.0, 0.62, 2.38]},
+        "trailer": {"enabled": True, "length_m": 5.20, "width_m": 2.32, "height_m": 2.38, "axle_offset_m": 3.95},
+        "cameras": {
+            "chase": {"offset": [0.0, 3.65, 11.8], "look_at": [0.0, 1.65, 0.8]},
+            "hood": {"pos": [0.0, 2.12, -0.45]},
+            "cockpit": {"pos": [0.0, 2.30, 0.72], "fov_deg": 72.0},
+        },
+        "physics": {"engine_power_kw": 165, "max_speed_kmh": 60, "max_steer_deg": 45.0, "accel_mps2": 2.3, "brake_mps2": 6.0, "drag_coeff": 0.82, "default_transmission": "auto", "supports_manual": True},
+    }
+    (vdir / "vehicle.json").write_text(json.dumps(vjson, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"[asset-gen] Generated {vid}/vehicle.json (reuses farm_tractor_l/model.glb + 5.2m farm trailer)")
+    return {
+        "id": vid, "license_category": "LT", "config": f"assets/vehicles/{vid}/vehicle.json",
+        "model": "assets/vehicles/farm_tractor_l/model.glb", "name": name_i18n, "description": desc_i18n,
+        "power_kw": 165, "length_m": 10.2, "mass_kg": 11200, "body_rgb": [0.12, 0.48, 0.16],
+    }
+
+
 def main() -> None:
     out_root = Path(__file__).resolve().parents[2] / "assets" / "vehicles"
     out_root.mkdir(parents=True, exist_ok=True)
     plate_png = make_bumper_plate_png("maureranton.com")
 
     catalog = {"schema_version": 1, "vehicles": []}
+    catalog["vehicles"].append(generate_city_scooter(out_root, plate_png))
+    catalog["vehicles"].append(generate_sport_moto(out_root, plate_png))
     for spec in VEHICLES:
         generate_vehicle(spec, out_root, plate_png)
         catalog["vehicles"].append({
@@ -1910,6 +2662,11 @@ def main() -> None:
 
     catalog["vehicles"].append(generate_suv_trailer(out_root))
     catalog["vehicles"].append(generate_box_truck(out_root, plate_png))
+    catalog["vehicles"].append(generate_box_truck_ce(out_root))
+    catalog["vehicles"].append(generate_city_bus(out_root, plate_png))
+    catalog["vehicles"].append(generate_city_bus_de(out_root))
+    catalog["vehicles"].append(generate_farm_tractor(out_root, plate_png))
+    catalog["vehicles"].append(generate_farm_tractor_t(out_root))
 
     (out_root / "catalog.json").write_text(json.dumps(catalog, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"[asset-gen] Wrote {out_root / 'catalog.json'}")
@@ -1917,3 +2674,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

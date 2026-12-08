@@ -25,7 +25,7 @@ static void test_categories_and_vehicles_v050(void) {
     DS_CHECK(c != nullptr && c->available && !c->has_trailer);
     DS_CHECK(c->max_speed_rural_kmh == 60U && c->max_speed_motorway_kmh == 80U);
 
-    DS_CHECK(ce != nullptr && !ce->available && ce->has_trailer);
+    DS_CHECK(ce != nullptr && ce->available && ce->has_trailer);
 
     /* Builtin suv_trailer (Category BE) */
     ds_vehicle_def_t suv_be = {};
@@ -46,6 +46,23 @@ static void test_categories_and_vehicles_v050(void) {
     DS_CHECK_NEAR(truck.length_m, 7.60f, 0.05f);
     DS_CHECK_NEAR(truck.wheelbase_m, 4.30f, 0.05f);
     DS_CHECK(truck.mass_kg >= 7000.0f);
+
+    /* Builtin v0.6.5 showcase vehicles across AM, A, CE, D, DE, L, T */
+    ds_vehicle_def_t vchk = {};
+    ds_vehicle_def_init_builtin(&vchk, "city_scooter_am");
+    DS_CHECK(vchk.license_category == DS_LIC_AM && !vchk.has_trailer && vchk.max_speed_kmh <= 46.0f);
+    ds_vehicle_def_init_builtin(&vchk, "sport_moto_a");
+    DS_CHECK(vchk.license_category == DS_LIC_A && !vchk.has_trailer && vchk.wheel_count == 2U);
+    ds_vehicle_def_init_builtin(&vchk, "box_truck_ce");
+    DS_CHECK(vchk.license_category == DS_LIC_CE && vchk.has_trailer && vchk.trailer_length_m > 5.5f);
+    ds_vehicle_def_init_builtin(&vchk, "city_bus_d");
+    DS_CHECK(vchk.license_category == DS_LIC_D && !vchk.has_trailer && vchk.length_m > 10.5f);
+    ds_vehicle_def_init_builtin(&vchk, "city_bus_de");
+    DS_CHECK(vchk.license_category == DS_LIC_DE && vchk.has_trailer);
+    ds_vehicle_def_init_builtin(&vchk, "farm_tractor_l");
+    DS_CHECK(vchk.license_category == DS_LIC_LT && !vchk.has_trailer && vchk.max_speed_kmh <= 41.0f);
+    ds_vehicle_def_init_builtin(&vchk, "farm_tractor_t");
+    DS_CHECK(vchk.license_category == DS_LIC_LT && vchk.has_trailer && vchk.max_speed_kmh >= 59.0f);
 
     /* JSON parser with hitch & trailer blocks */
     const char *be_json =

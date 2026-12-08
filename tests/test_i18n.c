@@ -26,10 +26,13 @@ void test_i18n_run(void) {
     }
 
     /* "What's new" changelog MUST be translated into all 5 languages, including Russian. */
-    DS_CHECK(ds_changelog_count() >= 11);
-    DS_CHECK(strcmp(ds_changelog_get(0)->version, "0.6.4") == 0);
+    DS_CHECK(ds_changelog_count() >= 12);
+    DS_CHECK(strcmp(ds_changelog_get(0)->version, "0.6.5") == 0);
     DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_POI_TRANSIT), "Остановки общественного транспорта") == 0);
     DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_CONTROLS_OPACITY), "Прозрачность кнопок управления") == 0);
+    DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_SUBDESC_B), "Легковой автомобиль") == 0);
+    DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_MODE_FREE_DRIVE), "Свободная езда") == 0);
+    DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_PICK_ON_MAP), "Выбрать на карте") == 0);
     for (size_t i = 0; i < ds_changelog_count(); ++i) {
         const ds_changelog_entry_t *e = ds_changelog_get(i);
         DS_CHECK(e != nullptr);
@@ -40,19 +43,23 @@ void test_i18n_run(void) {
         }
     }
 
-    /* License categories: all 9 registered (AM, A, B, BE, C, CE, D, DE, LT); B, BE, C active in v0.5.0. */
+    /* License categories: all 9 registered (AM, A, B, BE, C, CE, D, DE, LT) and active with 3D vehicles in v0.6.5. */
     DS_CHECK(ds_license_cat_count() == DS_LIC_COUNT);
     DS_CHECK(ds_license_cat_count() == 9U);
     const ds_license_cat_t *cat_am = ds_license_cat_find_by_code("AM");
-    DS_CHECK(cat_am != nullptr && !cat_am->available && !cat_am->has_trailer);
+    DS_CHECK(cat_am != nullptr && cat_am->available && !cat_am->has_trailer);
     const ds_license_cat_t *cat_a = ds_license_cat_find_by_code("A");
-    DS_CHECK(cat_a != nullptr && !cat_a->available && !cat_a->has_trailer);
+    DS_CHECK(cat_a != nullptr && cat_a->available && !cat_a->has_trailer);
     const ds_license_cat_t *cat_b = ds_license_cat_find_by_code("B");
     DS_CHECK(cat_b != nullptr && cat_b->available && !cat_b->has_trailer);
     const ds_license_cat_t *cat_be = ds_license_cat_find_by_code("BE");
     DS_CHECK(cat_be != nullptr && cat_be->available && cat_be->has_trailer);
     const ds_license_cat_t *cat_c = ds_license_cat_find_by_code("C");
     DS_CHECK(cat_c != nullptr && cat_c->available && !cat_c->has_trailer);
+    const ds_license_cat_t *cat_d = ds_license_cat_find_by_code("D");
+    DS_CHECK(cat_d != nullptr && cat_d->available && !cat_d->has_trailer);
+    const ds_license_cat_t *cat_lt = ds_license_cat_find_by_code("LT");
+    DS_CHECK(cat_lt != nullptr && cat_lt->available && cat_lt->has_trailer);
 
     /* CountryRuleProfile JSON parser test (validates non-DE profile parsing too). */
     const char *sample_json =

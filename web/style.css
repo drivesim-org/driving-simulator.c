@@ -42,34 +42,15 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
   background: rgba(255, 255, 255, 0.92); z-index: 40; padding: 16px;
 }
 
-.screen-overlay {
-  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-  padding: 16px; z-index: 20; background: rgba(244, 247, 252, 0.72);
-  backdrop-filter: blur(6px); overflow-y: auto;
-}
-
-.screen-vehicle {
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.90) 0%, rgba(255, 255, 255, 0.35) 55%, rgba(255, 255, 255, 0.05) 100%);
-  backdrop-filter: none; justify-content: flex-start; align-items: center; pointer-events: none;
-}
-
 .card, .panel {
   background: var(--bg-surface); border: 1px solid var(--border);
   border-radius: 18px; box-shadow: var(--shadow); pointer-events: auto;
 }
 
 .boot-card { padding: 28px 32px; text-align: center; max-width: 440px; width: 100%; }
-.menu-panel { width: 100%; max-width: 650px; padding: 20px 24px; }
-@media (max-height: 540px) { .menu-panel { max-height: 92vh; overflow-y: auto; } }
-.vehicle-panel { width: 100%; max-width: 400px; max-height: 90vh; overflow-y: auto; padding: 20px 22px; background: var(--bg-surface-alpha); }
-
-.panel-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
 .brand-title { margin: 0; font-size: 1.55rem; letter-spacing: -0.02em; }
-.brand-subtitle { margin: 4px 0 0; color: var(--text-secondary); font-size: 0.92rem; }
-.section-title { margin: 6px 0 12px; font-size: 1.05rem; font-weight: 700; }
-.header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
-/* Buttons */
+/* Buttons (used across modals & driving HUD) */
 .btn {
   border: 1px solid transparent; border-radius: 11px; padding: 10px 16px;
   font-size: 0.94rem; font-weight: 600; cursor: pointer; text-decoration: none;
@@ -89,61 +70,6 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
 .btn-sm { padding: 7px 11px; font-size: 0.85rem; }
 .btn-lg { padding: 14px 22px; font-size: 1.05rem; width: 100%; }
 
-/* Compact Circular License Category Selector (StVO / EU Vehicle Silhouettes) */
-.category-grid {
-  display: flex; flex-wrap: wrap; justify-content: center;
-  gap: 14px 16px; padding: 10px 4px 6px;
-}
-.cat-circle-btn {
-  position: relative; width: 92px; padding: 4px 2px; border: none; background: transparent;
-  display: flex; flex-direction: column; align-items: center; gap: 7px;
-  font-family: inherit; cursor: pointer; transition: transform 0.14s ease;
-}
-.cat-circle-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 14px; }
-.cat-circle {
-  width: 66px; height: 66px; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  border: 2px solid var(--border); background: var(--bg-muted); color: #64748b;
-  --cat-cut: var(--bg-muted);
-  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-}
-.cat-circle svg { width: 46px; height: 28px; display: block; }
-.cat-code-label {
-  font-size: 0.82rem; font-weight: 800; line-height: 1.15; text-align: center;
-  color: var(--text-secondary); letter-spacing: -0.01em;
-}
-.cat-circle-btn.active .cat-circle {
-  background: var(--accent); border-color: var(--accent); color: #ffffff;
-  --cat-cut: var(--accent);
-  box-shadow: 0 7px 18px rgba(20, 99, 255, 0.34), 0 0 0 4px rgba(20, 99, 255, 0.15);
-}
-.cat-circle-btn.active .cat-code-label { color: var(--accent); }
-.cat-circle-btn.active:hover .cat-circle {
-  background: var(--accent-hover); border-color: var(--accent-hover);
-  --cat-cut: var(--accent-hover);
-  transform: translateY(-2px) scale(1.06);
-  box-shadow: 0 10px 22px rgba(20, 99, 255, 0.42), 0 0 0 5px rgba(20, 99, 255, 0.18);
-}
-.cat-circle-btn.disabled { cursor: not-allowed; }
-.cat-circle-btn.disabled .cat-circle { opacity: 0.56; border-style: dashed; }
-.cat-circle-btn.disabled .cat-code-label { opacity: 0.62; }
-.cat-circle-btn.disabled:hover .cat-circle { opacity: 0.78; border-color: #94a3b8; }
-
-/* Hover / focus tooltip displaying full localized category description */
-.cat-circle-btn[data-tooltip]::after {
-  content: attr(data-tooltip);
-  position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%) translateY(4px);
-  background: #141c28; color: #ffffff; font-size: 0.75rem; font-weight: 600; line-height: 1.3;
-  padding: 5px 10px; border-radius: 8px; width: max-content; max-width: 230px; text-align: center;
-  pointer-events: none; opacity: 0; visibility: hidden; box-shadow: 0 6px 16px rgba(15, 23, 42, 0.25);
-  transition: opacity 0.14s ease, transform 0.14s ease; z-index: 30;
-}
-.cat-circle-btn[data-tooltip]:hover::after,
-.cat-circle-btn[data-tooltip]:focus-visible::after {
-  opacity: 1; visibility: visible; transform: translateX(-50%) translateY(0);
-}
-
-.panel-footer { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; }
 .pill { font-size: 0.8rem; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
 .pill-muted { background: var(--bg-muted); color: var(--text-secondary); }
 .pill-btn {
@@ -152,22 +78,325 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
 }
 .pill-btn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 
-/* Vehicle Selector */
-.vehicle-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
-.veh-card {
-  display: flex; align-items: center; gap: 12px; text-align: left; width: 100%;
-  background: var(--bg-surface); border: 2px solid var(--border); border-radius: 14px;
-  padding: 12px 14px; cursor: pointer; transition: border-color 0.15s, background 0.15s;
+/* ============================================================================
+   v0.6.5 Minimalist Full-Bleed Start Screen (360° 3D Showroom + 3 Floating Rows)
+   ============================================================================ */
+.start-screen {
+  position: fixed; inset: 0; z-index: 20;
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding:
+    calc(14px + env(safe-area-inset-top, 0px))
+    calc(16px + env(safe-area-inset-right, 0px))
+    calc(18px + env(safe-area-inset-bottom, 0px))
+    calc(16px + env(safe-area-inset-left, 0px));
+  background: transparent;
+  pointer-events: auto; /* Captures horizontal swipe anywhere over empty 3D space */
+  touch-action: none;
 }
-.veh-card.selected { border-color: var(--accent); background: var(--accent-soft); }
-.veh-swatch { width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0; border: 1px solid rgba(0, 0, 0, 0.15); }
-.veh-title { font-weight: 700; font-size: 0.98rem; }
-.veh-meta { font-size: 0.8rem; color: var(--text-secondary); margin-top: 2px; }
+
+/* Top bar: Settings (top-left) & Fullscreen (top-right) */
+.start-top-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; position: relative; z-index: 26;
+}
+.start-icon-btn {
+  width: 46px; height: 46px; border-radius: 50%; padding: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 15, 20, 0.90); color: #ffffff;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; flex-shrink: 0;
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.34);
+  transition: transform 0.14s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.start-icon-btn svg { width: 21px; height: 21px; display: block; }
+.start-icon-btn:hover { background: #07090d; border-color: rgba(255, 255, 255, 0.42); transform: scale(1.06); }
+.start-icon-btn:active { transform: scale(0.95); }
+.start-icon-btn:focus-visible { outline: 2px solid #facc15; outline-offset: 3px; }
+.start-icon-btn.active { border-color: #facc15; }
+
+.start-toast {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  max-width: min(360px, calc(100vw - 130px));
+  background: rgba(12, 15, 20, 0.92); color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px;
+  padding: 6px 14px; font-size: 0.78rem; font-weight: 600; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36); pointer-events: none;
+}
+
+/* Bottom 3 rows: ZERO shared background panel — crisp floating minimalist controls */
+.start-bottom {
+  width: 100%; display: flex; flex-direction: column; align-items: center;
+  gap: 11px; position: relative; z-index: 25;
+}
+
+/* Row 1: 5 Main Categories strictly AM — B — C — D — L */
+.start-cat-row {
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+}
+.start-cat-btn {
+  width: 56px; height: 56px; border-radius: 50%; padding: 4px;
+  border: 1.5px solid rgba(255, 255, 255, 0.20);
+  background: rgba(12, 15, 20, 0.88); color: #ffffff;
+  --cat-cut: #0c0f14;
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  font-family: inherit; cursor: pointer; flex-shrink: 0;
+  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.34);
+  opacity: 0.86; transform: scale(0.95);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+.start-cat-btn svg { width: 35px; height: 20px; display: block; flex-shrink: 0; }
+.start-cat-code {
+  font-size: 0.64rem; font-weight: 800; line-height: 1; letter-spacing: 0.03em; color: #ffffff;
+}
+.start-cat-btn:hover { opacity: 1; background: #090b0f; border-color: rgba(255, 255, 255, 0.50); transform: scale(1.04); }
+.start-cat-btn.active {
+  opacity: 1; background: #090b0f; --cat-cut: #090b0f;
+  border: 2.5px solid #facc15;
+  transform: scale(1.13);
+  box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.28), 0 8px 22px rgba(0, 0, 0, 0.46);
+}
+.start-cat-btn:focus-visible { outline: 2px solid #facc15; outline-offset: 3px; }
+
+/* Row 2: Localized Short Description + Small Round Subcategory Pills + Vehicle Parameters Button */
+.start-sub-section {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 100%;
+}
+.start-cat-desc {
+  font-size: 0.94rem; font-weight: 700; color: #ffffff; text-align: center;
+  letter-spacing: -0.01em; line-height: 1.25;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.88), 0 0 12px rgba(0, 0, 0, 0.62);
+  padding: 0 10px;
+}
+.start-sub-row-wrap {
+  display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: nowrap;
+}
+.start-sub-row {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+}
+.start-sub-btn {
+  width: 38px; height: 38px; border-radius: 50%; padding: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.20);
+  background: rgba(12, 15, 20, 0.88); color: #ffffff;
+  font-family: inherit; font-size: 0.72rem; font-weight: 800; letter-spacing: -0.02em;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.34);
+  opacity: 0.84;
+  transition: transform 0.14s ease, opacity 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+.start-sub-btn:hover { opacity: 1; background: #090b0f; border-color: rgba(255, 255, 255, 0.50); transform: scale(1.06); }
+.start-sub-btn.active {
+  opacity: 1; background: #090b0f;
+  border: 2px solid #facc15;
+  transform: scale(1.08);
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.25), 0 5px 15px rgba(0, 0, 0, 0.44);
+}
+.start-sub-btn:focus-visible { outline: 2px solid #facc15; outline-offset: 2px; }
+
+.start-veh-params-btn { margin-left: 4px; opacity: 0.94; }
+.start-veh-params-btn svg { width: 17px; height: 17px; display: block; }
+
+/* Row 3: Left Address Oval + Center Yellow Play Circle + Right Game Modes Button */
+.start-action-row {
+  width: 100%; max-width: 560px;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 14px;
+  margin-top: 2px;
+}
+.start-action-left { display: flex; justify-content: flex-end; min-width: 0; }
+.start-action-center { display: flex; justify-content: center; }
+.start-action-right { display: flex; justify-content: flex-start; min-width: 0; }
+
+/* Oval black current-address button with white text */
+.start-addr-btn {
+  max-width: 100%; height: 46px; border-radius: 999px;
+  padding: 0 15px 0 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 15, 20, 0.90); color: #ffffff;
+  font-family: inherit; font-size: 0.84rem; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 7px; min-width: 0;
+  cursor: pointer; box-shadow: 0 5px 16px rgba(0, 0, 0, 0.36);
+  transition: transform 0.14s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.start-addr-btn:hover { background: #07090d; border-color: rgba(255, 255, 255, 0.44); transform: translateY(-1px); }
+.start-addr-btn:active { transform: scale(0.97); }
+.start-addr-btn.active { border-color: #facc15; }
+.start-addr-btn:focus-visible { outline: 2px solid #facc15; outline-offset: 3px; }
+.start-addr-pin { width: 16px; height: 16px; flex-shrink: 0; opacity: 0.92; }
+.start-addr-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 195px; }
+
+/* Larger circular YELLOW Play button with crisp BLACK Play triangle (no START text) */
+.start-play-btn {
+  width: 68px; height: 68px; border-radius: 50%; padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.32);
+  background: linear-gradient(180deg, #fde047 0%, #facc15 58%, #eab308 100%);
+  color: #0b0d11;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; flex-shrink: 0;
+  box-shadow: 0 8px 26px rgba(234, 179, 8, 0.44), 0 4px 14px rgba(0, 0, 0, 0.36);
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.15s ease, filter 0.15s ease;
+}
+.start-play-btn:hover {
+  transform: scale(1.07);
+  filter: brightness(1.04);
+  box-shadow: 0 11px 30px rgba(234, 179, 8, 0.56), 0 6px 16px rgba(0, 0, 0, 0.42);
+}
+.start-play-btn:active { transform: scale(0.95); }
+.start-play-btn:focus-visible { outline: 3px solid #ffffff; outline-offset: 3px; }
+.start-play-icon { width: 30px; height: 30px; display: block; transform: translateX(2px); }
+
+/* Black Game Modes button with white icon */
+.start-modes-btn {
+  position: relative; width: 48px; height: 48px; border-radius: 50%; padding: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 15, 20, 0.90); color: #ffffff;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; flex-shrink: 0;
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.36);
+  transition: transform 0.14s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.start-modes-btn svg { width: 20px; height: 20px; display: block; }
+.start-modes-btn:hover { background: #07090d; border-color: rgba(255, 255, 255, 0.44); transform: translateY(-1px) scale(1.05); }
+.start-modes-btn:active { transform: scale(0.95); }
+.start-modes-btn.active { border-color: #facc15; }
+.start-modes-btn:focus-visible { outline: 2px solid #facc15; outline-offset: 3px; }
+.start-modes-dot {
+  position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%;
+  background: #facc15; border: 1.5px solid #0c0f14;
+}
+
+/* Dark Minimalist Upward Popovers (Address, Game Modes, Vehicle Parameters) */
+.start-popover-anchor { position: relative; }
+.start-popover {
+  position: absolute; bottom: calc(100% + 12px); z-index: 40;
+  background: rgba(13, 16, 22, 0.96); backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 16px;
+  color: #ffffff; box-shadow: 0 18px 44px rgba(0, 0, 0, 0.56);
+  padding: 12px; max-height: min(64vh, calc(100dvh - 130px)); overflow-y: auto;
+  touch-action: pan-y;
+}
+.start-popover-addr { right: 0; width: 310px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 9px; }
+.start-popover-modes { left: 0; width: 316px; max-width: calc(100vw - 24px); padding: 8px; }
+.start-popover-veh { right: 0; width: 292px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 10px; }
+
+.start-popover-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 0.88rem; padding-bottom: 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+}
+.start-popover-close {
+  border: none; background: transparent; color: rgba(255, 255, 255, 0.72);
+  width: 26px; height: 26px; border-radius: 8px; cursor: pointer; font-size: 0.9rem;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.start-popover-close:hover { background: rgba(255, 255, 255, 0.10); color: #ffffff; }
+
+/* Address Popover Elements */
+.start-addr-search-row { display: flex; align-items: center; gap: 7px; }
+.start-dark-input {
+  flex: 1; min-width: 0; height: 38px; padding: 0 11px; border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.08);
+  color: #ffffff; font-family: inherit; font-size: 0.85rem; outline: none;
+}
+.start-dark-input::placeholder { color: rgba(255, 255, 255, 0.48); }
+.start-dark-input:focus { border-color: #facc15; background: rgba(255, 255, 255, 0.12); }
+
+.start-geo-btn {
+  width: 38px; height: 38px; border-radius: 10px; flex-shrink: 0; padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.10);
+  color: #ffffff; display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: background 0.14s ease, border-color 0.14s ease;
+}
+.start-geo-btn svg { width: 18px; height: 18px; display: block; }
+.start-geo-btn:hover { background: rgba(250, 204, 21, 0.18); border-color: #facc15; color: #facc15; }
+.start-geo-btn.locating svg { animation: ds-spin 1.1s linear infinite; }
+@keyframes ds-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+.start-search-results {
+  display: flex; flex-direction: column; gap: 2px; max-height: 184px; overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 10px; padding: 4px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.start-search-item {
+  width: 100%; border: none; background: transparent; color: #ffffff; text-align: left;
+  padding: 7px 9px; border-radius: 8px; cursor: pointer; font-family: inherit;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.start-search-item:hover, .start-search-item.active { background: rgba(250, 204, 21, 0.16); }
+.start-search-item-title { font-size: 0.83rem; font-weight: 700; color: #ffffff; }
+.start-search-item-sub { font-size: 0.72rem; color: rgba(255, 255, 255, 0.62); }
+
+.start-pick-map-btn {
+  width: 100%; height: 38px; border-radius: 10px; padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.09);
+  color: #ffffff; font-family: inherit; font-size: 0.84rem; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  cursor: pointer; transition: background 0.14s ease, border-color 0.14s ease;
+}
+.start-pick-map-btn svg { width: 16px; height: 16px; display: block; flex-shrink: 0; }
+.start-pick-map-btn:hover { background: rgba(250, 204, 21, 0.18); border-color: #facc15; color: #facc15; }
+
+/* Game Modes Dropdown Elements */
+.start-modes-head {
+  font-size: 0.76rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.56); padding: 4px 9px 7px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10); margin-bottom: 4px;
+}
+.start-modes-list { display: flex; flex-direction: column; gap: 2px; }
+.start-mode-item {
+  width: 100%; border: 1px solid transparent; background: transparent; color: #ffffff;
+  border-radius: 10px; padding: 8px 10px; font-family: inherit; font-size: 0.84rem; font-weight: 600;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  text-align: left; cursor: pointer; transition: background 0.12s ease, border-color 0.12s ease;
+}
+.start-mode-item:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); }
+.start-mode-item.active {
+  background: rgba(250, 204, 21, 0.16); border-color: rgba(250, 204, 21, 0.55); color: #fde047;
+}
+.start-mode-item.soon { opacity: 0.48; cursor: not-allowed; }
+.start-mode-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.start-mode-num {
+  width: 18px; font-size: 0.72rem; font-weight: 800; color: rgba(255, 255, 255, 0.46);
+  text-align: center; flex-shrink: 0;
+}
+.start-mode-item.active .start-mode-num { color: #facc15; }
+.start-mode-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-mode-check { color: #facc15; font-weight: 900; font-size: 0.85rem; flex-shrink: 0; }
+.start-mode-soon-pill {
+  font-size: 0.67rem; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.11); color: rgba(255, 255, 255, 0.78); flex-shrink: 0;
+}
+
+/* Vehicle Parameters Quick Popover Elements */
+.veh-params-section { display: flex; flex-direction: column; gap: 6px; }
+.veh-params-label { font-size: 0.76rem; font-weight: 700; color: rgba(255, 255, 255, 0.68); }
+.veh-params-models { display: flex; flex-direction: column; gap: 5px; }
+.vp-model-btn {
+  width: 100%; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.05);
+  color: #ffffff; border-radius: 10px; padding: 7px 9px; font-family: inherit;
+  display: flex; align-items: center; gap: 9px; text-align: left; cursor: pointer;
+}
+.vp-model-btn:hover { background: rgba(255, 255, 255, 0.11); }
+.vp-model-btn.selected { border-color: #facc15; background: rgba(250, 204, 21, 0.15); }
+.vp-swatch { width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0; border: 1.5px solid rgba(255, 255, 255, 0.45); }
+.vp-model-name { font-size: 0.80rem; font-weight: 700; line-height: 1.2; }
+.vp-model-meta { font-size: 0.70rem; color: rgba(255, 255, 255, 0.58); }
+.veh-params-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.veh-params-seg { display: inline-flex; background: rgba(255, 255, 255, 0.08); border-radius: 9px; padding: 2px; gap: 2px; }
+.vp-seg-btn {
+  border: none; background: transparent; color: rgba(255, 255, 255, 0.72);
+  font-family: inherit; font-size: 0.75rem; font-weight: 800; padding: 4px 10px;
+  border-radius: 7px; cursor: pointer;
+}
+.vp-seg-btn.active { background: #facc15; color: #0c0f14; }
+.veh-params-soon {
+  font-size: 0.73rem; color: rgba(255, 255, 255, 0.58); text-align: center;
+  padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.10); line-height: 1.35;
+}
 
 /* Driving HUD (v0.6.4: clean top bar with ONLY StVO signs, street name & ⋮ dropdown menu) */
 .hud-root { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
 .hud-top {
-  position: fixed; top: 8px; left: 10px; right: 10px;
+  position: fixed; top: 8px; left: 10px; right: 10px; z-index: 35;
   display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
 }
 .hud-top-row {
@@ -651,6 +880,9 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
   margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
   display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
 }
+.settings-meta-pills {
+  margin-top: 10px; display: flex; flex-wrap: wrap; gap: 7px;
+}
 
 .archive-banner {
   border: 1.5px solid var(--accent); border-radius: 12px; padding: 12px 14px;
@@ -741,15 +973,54 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
 
 /* Mobile / Coarse Pointer Responsive Layout */
 @media (max-width: 560px) {
-  .menu-panel { padding: 16px 14px; }
   .brand-title { font-size: 1.32rem; }
-  .category-grid { gap: 12px 10px; padding: 6px 0 4px; }
-  .cat-circle-btn { width: 84px; gap: 5px; }
-  .cat-circle { width: 58px; height: 58px; }
-  .cat-circle svg { width: 40px; height: 24px; }
-  .cat-code-label { font-size: 0.76rem; }
-  .cat-circle-btn[data-tooltip]::after { display: none; }
   .maneuver-grid { grid-template-columns: 1fr; }
+
+  .start-screen {
+    padding:
+      calc(12px + env(safe-area-inset-top, 0px))
+      calc(12px + env(safe-area-inset-right, 0px))
+      calc(16px + env(safe-area-inset-bottom, 0px))
+      calc(12px + env(safe-area-inset-left, 0px));
+  }
+  .start-icon-btn { width: 42px; height: 42px; }
+  .start-icon-btn svg { width: 19px; height: 19px; }
+  .start-bottom { gap: 9px; }
+  .start-cat-row { gap: 10px; }
+  .start-cat-btn { width: 48px; height: 48px; }
+  .start-cat-btn svg { width: 30px; height: 17px; }
+  .start-cat-code { font-size: 0.60rem; }
+  .start-cat-desc { font-size: 0.88rem; }
+  .start-sub-row-wrap, .start-sub-row { gap: 7px; }
+  .start-sub-btn { width: 35px; height: 35px; font-size: 0.68rem; }
+  .start-action-row { gap: 10px; }
+  .start-addr-btn { height: 42px; padding: 0 12px 0 10px; font-size: 0.78rem; gap: 5px; }
+  .start-addr-text { max-width: 112px; }
+  .start-play-btn { width: 62px; height: 62px; }
+  .start-play-icon { width: 27px; height: 27px; }
+  .start-modes-btn { width: 44px; height: 44px; }
+  .start-modes-btn svg { width: 19px; height: 19px; }
+}
+@media (max-width: 780px) {
+  /* Center start-screen popovers cleanly within tablet & portrait viewports */
+  .start-popover-addr,
+  .start-popover-modes,
+  .start-popover-veh {
+    position: fixed; left: 50%; right: auto; transform: translateX(-50%);
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    width: min(332px, calc(100vw - 24px));
+  }
+  .start-popover-veh {
+    bottom: calc(146px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (max-width: 375px) {
+  .start-cat-row { gap: 7px; }
+  .start-cat-btn { width: 44px; height: 44px; }
+  .start-cat-btn svg { width: 27px; height: 15px; }
+  .start-sub-btn { width: 32px; height: 32px; font-size: 0.64rem; }
+  .start-addr-text { max-width: 92px; }
+  .start-play-btn { width: 58px; height: 58px; }
 }
 @media (max-width: 639px) {
   .minimap-hitbox { width: 108px; height: 108px; }
@@ -771,14 +1042,43 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
   .map-modal { padding: 0; }
   .map-shell { flex-direction: column-reverse; border-radius: 0; }
   .map-sidebar { width: 100%; height: 46%; border-right: none; border-top: 1px solid var(--border); }
-  .screen-vehicle {
-    align-items: flex-end;
-    background: linear-gradient(0deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.15) 60%);
-  }
-  .vehicle-panel { max-width: 100%; max-height: 55vh; }
 }
-/* Mobile Landscape: maximize windshield clearance by tucking compact cluster between steering and pedals */
+/* Mobile Landscape: maximize 3D preview & windshield clearance */
 @media (max-height: 500px) and (max-width: 960px), (max-height: 500px) and (pointer: coarse) {
+  .start-screen {
+    padding:
+      calc(8px + env(safe-area-inset-top, 0px))
+      calc(14px + env(safe-area-inset-right, 0px))
+      calc(8px + env(safe-area-inset-bottom, 0px))
+      calc(14px + env(safe-area-inset-left, 0px));
+  }
+  .start-icon-btn { width: 38px; height: 38px; }
+  .start-icon-btn svg { width: 18px; height: 18px; }
+  .start-bottom { gap: 5px; }
+  .start-cat-row { gap: 10px; }
+  .start-cat-btn { width: 40px; height: 40px; padding: 2px; }
+  .start-cat-btn svg { width: 25px; height: 14px; }
+  .start-cat-code { font-size: 0.56rem; }
+  .start-sub-section { gap: 4px; }
+  .start-cat-desc { font-size: 0.78rem; }
+  .start-sub-row-wrap, .start-sub-row { gap: 6px; }
+  .start-sub-btn { width: 30px; height: 30px; font-size: 0.64rem; }
+  .start-veh-params-btn svg { width: 14px; height: 14px; }
+  .start-action-row { gap: 12px; margin-top: 0; }
+  .start-addr-btn { height: 36px; padding: 0 12px 0 9px; font-size: 0.76rem; }
+  .start-addr-text { max-width: 170px; }
+  .start-play-btn { width: 52px; height: 52px; }
+  .start-play-icon { width: 23px; height: 23px; }
+  .start-modes-btn { width: 38px; height: 38px; }
+  .start-modes-btn svg { width: 17px; height: 17px; }
+  .start-popover {
+    position: fixed; left: 50%; right: auto; transform: translateX(-50%);
+    bottom: 66px; max-height: calc(100dvh - 80px);
+    width: min(340px, calc(100vw - 28px));
+  }
+  .start-mode-item { padding: 5.5px 9px; font-size: 0.78rem; }
+  .start-modes-head { padding: 2px 9px 5px; margin-bottom: 3px; }
+
   .touch-controls { display: flex; bottom: 8px; left: 10px; right: 10px; }
   .touch-steer-slider { width: 118px; height: 48px; }
   .steer-thumb { width: 12px; height: 34px; margin-left: -6px; margin-top: -17px; }

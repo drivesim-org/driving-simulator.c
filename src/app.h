@@ -79,6 +79,11 @@ typedef struct {
     double last_time_s;
     double sim_time_s;
     float preview_angle;
+    float preview_dist;
+    float preview_height;
+    float preview_shift_z;
+    float preview_tgt_y;
+    bool preview_cam_init;
 
     /* GPS / Snap-to-Road / Teleports */
     bool pending_snap;

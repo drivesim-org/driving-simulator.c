@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.6.4)
+// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.6.5)
 // Strictly restricted to browser APIs unavailable directly from WASM:
 // Geolocation, localStorage (settings & favorites), history.pushState/popstate,
-// multi-touch, Web Audio API, Web Speech API, Web Gamepad API, Open-Meteo Live Weather,
-// offline PWA Service Worker registration, and reflecting C23 simulation state onto the
-// light-theme HTML shell & 2D interactive map.
+// Fullscreen API, multi-touch, Web Audio API, Web Speech API, Web Gamepad API,
+// Open-Meteo Live Weather, offline PWA Service Worker registration, and reflecting
+// C23 simulation state onto the minimalist HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.6.4-1';
+  const ASSET_VER = '0.6.5-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
   const LANG_MANUAL_KEY = 'drivesim2_lang_manual_v1';
@@ -62,7 +62,84 @@
     OFFLINE_CACHED: 139, PT_REAL_ROUTES: 140,
     CONTROLS_OPACITY: 141, POI_TRANSIT: 142, HUD_MENU_MORE: 143,
     MAIN_MENU: 144, CLICK_TELEPORT: 145,
+    FULLSCREEN: 146, EXIT_FULLSCREEN: 147, VEHICLE_SETTINGS: 148,
+    VEHICLE_SETTINGS_SOON: 149, VEHICLE_MODEL: 150, MY_LOCATION: 151,
+    PICK_ON_MAP: 152, LOCATION_SELECTED: 153, GAME_MODES: 154,
+    MODE_FREE_DRIVE: 155, MODE_DEMO_DRIVE: 156, MODE_STREET_TOUR: 157,
+    MODE_DRIVING_LESSONS: 158, MODE_DRIVING_EXAM: 159, MODE_THEORY_LESSONS: 160,
+    MODE_FAV_ROUTES: 161, MODE_STUDY: 162,
+    SUBDESC_AM: 163, SUBDESC_A1: 164, SUBDESC_A2: 165, SUBDESC_A: 166,
+    SUBDESC_B: 167, SUBDESC_BE: 168, SUBDESC_C1: 169, SUBDESC_C: 170,
+    SUBDESC_C1E: 171, SUBDESC_CE: 172, SUBDESC_D1: 173, SUBDESC_D: 174,
+    SUBDESC_D1E: 175, SUBDESC_DE: 176, SUBDESC_L: 177, SUBDESC_T: 178,
   };
+
+  // Start Screen 5 Main Categories (strict order AM — B — C — D — L) & Subcategories
+  const START_CATEGORIES = [
+    {
+      code: 'AM',
+      svgKey: 'AM',
+      defaultSub: 'AM',
+      subs: [
+        { code: 'AM', licId: 0, catKey: 'AM', defaultVeh: 'city_scooter_am', descStr: STR.SUBDESC_AM },
+        { code: 'A1', licId: 1, catKey: 'A',  defaultVeh: 'sport_moto_a',    descStr: STR.SUBDESC_A1 },
+        { code: 'A2', licId: 1, catKey: 'A',  defaultVeh: 'sport_moto_a',    descStr: STR.SUBDESC_A2 },
+        { code: 'A',  licId: 1, catKey: 'A',  defaultVeh: 'sport_moto_a',    descStr: STR.SUBDESC_A },
+      ],
+    },
+    {
+      code: 'B',
+      svgKey: 'B',
+      defaultSub: 'B',
+      subs: [
+        { code: 'B',  licId: 2, catKey: 'B',  defaultVeh: 'compact_hatch', descStr: STR.SUBDESC_B },
+        { code: 'BE', licId: 3, catKey: 'BE', defaultVeh: 'suv_trailer',   descStr: STR.SUBDESC_BE },
+      ],
+    },
+    {
+      code: 'C',
+      svgKey: 'C',
+      defaultSub: 'C',
+      subs: [
+        { code: 'C1',  licId: 4, catKey: 'C',  defaultVeh: 'box_truck_c',  descStr: STR.SUBDESC_C1 },
+        { code: 'C',   licId: 4, catKey: 'C',  defaultVeh: 'box_truck_c',  descStr: STR.SUBDESC_C },
+        { code: 'C1E', licId: 5, catKey: 'CE', defaultVeh: 'box_truck_ce', descStr: STR.SUBDESC_C1E },
+        { code: 'CE',  licId: 5, catKey: 'CE', defaultVeh: 'box_truck_ce', descStr: STR.SUBDESC_CE },
+      ],
+    },
+    {
+      code: 'D',
+      svgKey: 'D',
+      defaultSub: 'D',
+      subs: [
+        { code: 'D1',  licId: 6, catKey: 'D',  defaultVeh: 'city_bus_d',  descStr: STR.SUBDESC_D1 },
+        { code: 'D',   licId: 6, catKey: 'D',  defaultVeh: 'city_bus_d',  descStr: STR.SUBDESC_D },
+        { code: 'D1E', licId: 7, catKey: 'DE', defaultVeh: 'city_bus_de', descStr: STR.SUBDESC_D1E },
+        { code: 'DE',  licId: 7, catKey: 'DE', defaultVeh: 'city_bus_de', descStr: STR.SUBDESC_DE },
+      ],
+    },
+    {
+      code: 'L',
+      svgKey: 'LT',
+      defaultSub: 'L',
+      subs: [
+        { code: 'L', licId: 8, catKey: 'LT', defaultVeh: 'farm_tractor_l', descStr: STR.SUBDESC_L },
+        { code: 'T', licId: 8, catKey: 'LT', defaultVeh: 'farm_tractor_t', descStr: STR.SUBDESC_T },
+      ],
+    },
+  ];
+
+  // Start Screen Game Modes (strict order 1..8; #1 Free Drive active by default)
+  const GAME_MODES = [
+    { id: 'free_drive',      strId: STR.MODE_FREE_DRIVE,      available: true },
+    { id: 'demo_drive',      strId: STR.MODE_DEMO_DRIVE,      available: false },
+    { id: 'street_tour',     strId: STR.MODE_STREET_TOUR,     available: false },
+    { id: 'driving_lessons', strId: STR.MODE_DRIVING_LESSONS, available: true },
+    { id: 'driving_exam',    strId: STR.MODE_DRIVING_EXAM,    available: true },
+    { id: 'theory_lessons',  strId: STR.MODE_THEORY_LESSONS,  available: false },
+    { id: 'fav_routes',      strId: STR.MODE_FAV_ROUTES,      available: false },
+    { id: 'study',           strId: STR.MODE_STUDY,           available: false },
+  ];
 
   const POI_COLORS = [
     '#f57315', '#299ef5', '#f2c71a', '#29c75c', '#2461f0',
@@ -71,9 +148,18 @@
   const POI_ICONS = ['⛽', '🛒', '🏫', '⚽', '🅿', '🏥', '☕', '🏛', '🏰'];
 
   let ready = false;
+  let currentScreen = 0;
   let vehicleCatalog = [];
-  let selectedCategoryCode = 'B';
+  let selectedMainCat = 'B';
+  let selectedSubCat = 'B';
+  const lastSubByMain = { AM: 'AM', B: 'B', C: 'C', D: 'D', L: 'L' };
+  let preferredBVehicleId = 'compact_hatch';
   let selectedVehicleId = 'compact_hatch';
+  let selectedGameMode = 'free_drive';
+  let pickedAddressLabel = '';
+  let lastSyncedHudStreet = '';
+  let mapPickFromStart = false;
+  let startToastTimer = null;
   let audioEnabled = true;
   let voiceGuidance = true;
   let poiFilterMask = POI_MASK_TRANSIT;
@@ -464,6 +550,199 @@
     syncRenderPaused();
   }
 
+  function showStartToast(msg, ms = 2400) {
+    const el = $('start-toast');
+    if (!el) return;
+    if (startToastTimer) {
+      clearTimeout(startToastTimer);
+      startToastTimer = null;
+    }
+    if (!msg) {
+      el.classList.add('hidden');
+      return;
+    }
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    startToastTimer = setTimeout(() => {
+      el.classList.add('hidden');
+      startToastTimer = null;
+    }, ms);
+  }
+
+  function isAnyStartPopoverOpen() {
+    return ['popover-start-addr', 'popover-start-modes', 'popover-veh-params'].some((id) => {
+      const el = $(id);
+      return el && !el.classList.contains('hidden');
+    });
+  }
+
+  function closeStartPopovers(exceptId = '') {
+    const pairs = [
+      ['popover-start-addr', 'btn-start-addr'],
+      ['popover-start-modes', 'btn-start-modes'],
+      ['popover-veh-params', 'btn-veh-params'],
+    ];
+    for (const [popId, btnId] of pairs) {
+      if (popId === exceptId) continue;
+      const pop = $(popId);
+      const btn = $(btnId);
+      if (pop) pop.classList.add('hidden');
+      if (btn) {
+        btn.classList.remove('active');
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    }
+    if (exceptId !== 'popover-start-addr') {
+      const dd = $('start-search-results');
+      if (dd) dd.classList.add('hidden');
+    }
+  }
+
+  function isFullscreenActive() {
+    return !!(
+      document.fullscreenElement ||
+      document.webkitFullscreenElement ||
+      document.mozFullScreenElement ||
+      document.msFullscreenElement
+    );
+  }
+
+  function syncFullscreenBtn() {
+    const btn = $('btn-start-fullscreen');
+    if (!btn) return;
+    const active = isFullscreenActive();
+    const label = ready ? t(active ? STR.EXIT_FULLSCREEN : STR.FULLSCREEN) : (active ? 'Exit fullscreen' : 'Fullscreen');
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    const icoEnter = $('ico-fs-enter');
+    const icoExit = $('ico-fs-exit');
+    if (icoEnter) icoEnter.classList.toggle('hidden', active);
+    if (icoExit) icoExit.classList.toggle('hidden', !active);
+  }
+
+  function toggleFullscreen() {
+    try {
+      if (isFullscreenActive()) {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen ||
+          document.mozCancelFullScreen || document.msExitFullscreen;
+        if (exit) {
+          const p = exit.call(document);
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      } else {
+        const root = document.documentElement;
+        const req = root.requestFullscreen || root.webkitRequestFullscreen ||
+          root.mozRequestFullScreen || root.msRequestFullscreen;
+        if (req) {
+          const p = req.call(root);
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      }
+    } catch (_) {}
+  }
+
+  function getMainCatObj(code) {
+    return START_CATEGORIES.find((c) => c.code === code) || START_CATEGORIES[1];
+  }
+
+  function getSubCatObj(mainCode, subCode) {
+    const main = getMainCatObj(mainCode);
+    return main.subs.find((s) => s.code === subCode) || main.subs.find((s) => s.code === main.defaultSub) || main.subs[0];
+  }
+
+  function syncStartCategoryFromVehicle(vehId) {
+    const map = {
+      city_scooter_am: ['AM', 'AM'],
+      sport_moto_a:    ['AM', 'A'],
+      compact_hatch:   ['B',  'B'],
+      city_sedan:      ['B',  'B'],
+      family_suv:      ['B',  'B'],
+      suv_trailer:     ['B',  'BE'],
+      box_truck_c:     ['C',  'C'],
+      box_truck_ce:    ['C',  'CE'],
+      city_bus_d:      ['D',  'D'],
+      city_bus_de:     ['D',  'DE'],
+      farm_tractor_l:  ['L',  'L'],
+      farm_tractor_t:  ['L',  'T'],
+    };
+    const found = map[vehId];
+    if (found) {
+      selectedMainCat = found[0];
+      selectedSubCat = found[1];
+      lastSubByMain[found[0]] = found[1];
+      if (found[0] === 'B' && found[1] === 'B') {
+        preferredBVehicleId = vehId;
+      }
+    } else {
+      selectedMainCat = 'B';
+      selectedSubCat = 'B';
+      lastSubByMain.B = 'B';
+    }
+    if (ready && Module._ds_set_category) {
+      const sub = getSubCatObj(selectedMainCat, selectedSubCat);
+      Module._ds_set_category(sub.licId);
+    }
+  }
+
+  function selectSubCategory(mainCode, subCode, withAudio = true) {
+    if (!ready) return;
+    if (withAudio) audio.ensure();
+    const main = getMainCatObj(mainCode);
+    const sub = getSubCatObj(main.code, subCode);
+    selectedMainCat = main.code;
+    selectedSubCat = sub.code;
+    lastSubByMain[main.code] = sub.code;
+
+    if (Module._ds_set_category) Module._ds_set_category(sub.licId);
+
+    let nextVeh = sub.defaultVeh;
+    if (sub.code === 'B') {
+      const validB = vehicleCatalog.some((v) => v.id === preferredBVehicleId && (v.license_category || 'B') === 'B');
+      nextVeh = validB ? preferredBVehicleId : sub.defaultVeh;
+    }
+    if (nextVeh && nextVeh !== selectedVehicleId) {
+      selectedVehicleId = nextVeh;
+      Module.ccall('ds_select_vehicle', null, ['string'], [selectedVehicleId]);
+    }
+    saveSettings();
+    renderStartCategories();
+    renderStartSubSection();
+  }
+
+  function stepMainCategory(delta) {
+    const idx = START_CATEGORIES.findIndex((c) => c.code === selectedMainCat);
+    const cur = idx >= 0 ? idx : 1;
+    const n = START_CATEGORIES.length;
+    const next = START_CATEGORIES[((cur + delta) % n + n) % n];
+    selectSubCategory(next.code, lastSubByMain[next.code] || next.defaultSub, true);
+  }
+
+  function syncVehParamsTransmission() {
+    if (!ready) return;
+    let trans = 0;
+    try {
+      const s = JSON.parse(Module.ccall('ds_get_settings_json', 'string', [], []));
+      trans = Number(s.transmission) || 0;
+    } catch (_) {}
+    const bAt = $('btn-vp-at');
+    const bMt = $('btn-vp-mt');
+    if (bAt) bAt.classList.toggle('active', trans === 0);
+    if (bMt) bMt.classList.toggle('active', trans === 1);
+  }
+
+  function updateStartAddressLabel() {
+    const txtEl = $('start-addr-text');
+    const btnEl = $('btn-start-addr');
+    if (!txtEl || !btnEl) return;
+    const street = (latestHud && latestHud.street) ? latestHud.street : '';
+    const label = pickedAddressLabel || street || 'Friedrich-Ebert-Allee';
+    txtEl.textContent = label;
+    btnEl.title = label;
+    btnEl.setAttribute('aria-label', label);
+  }
+
   function refreshI18nUI() {
     if (!ready) return;
     const langIdx = Module._ds_get_lang();
@@ -472,27 +751,38 @@
 
     const verStr = Module.ccall('ds_get_version', 'string', [], []);
     const histTitle = t(STR.VERSION_HISTORY);
-    $('cat-app-title').textContent = t(STR.APP_TITLE);
-    $('cat-subtitle').textContent = t(STR.SUBTITLE);
-    $('cat-heading').textContent = t(STR.SELECT_CATEGORY);
-    $('cat-country-badge').textContent = t(STR.COUNTRY_ACTIVE);
-    $('cat-license-badge').textContent = t(STR.LICENSE_NOTICE);
-    $('cat-version-badge').textContent = `v${verStr}`;
-    $('cat-version-badge').title = histTitle;
+
+    // Start Screen Top Bar & Bottom Controls localization
+    $('btn-start-settings').title = t(STR.SETTINGS);
+    $('btn-start-settings').setAttribute('aria-label', t(STR.SETTINGS));
+    syncFullscreenBtn();
+    $('btn-start-play').title = t(STR.START_DRIVING);
+    $('btn-start-play').setAttribute('aria-label', t(STR.START_DRIVING));
+    $('btn-veh-params').title = t(STR.VEHICLE_SETTINGS);
+    $('btn-veh-params').setAttribute('aria-label', t(STR.VEHICLE_SETTINGS));
+    $('lbl-veh-params-title').textContent = t(STR.VEHICLE_SETTINGS);
+    $('btn-close-veh-params').setAttribute('aria-label', t(STR.CLOSE));
+    $('lbl-veh-model').textContent = t(STR.VEHICLE_MODEL);
+    $('lbl-veh-trans').textContent = t(STR.TRANSMISSION);
+    $('lbl-veh-params-soon').textContent = t(STR.VEHICLE_SETTINGS_SOON);
+    $('inp-start-search').placeholder = t(STR.SEARCH_PLACEHOLDER);
+    $('btn-start-geo').title = t(STR.MY_LOCATION);
+    $('btn-start-geo').setAttribute('aria-label', t(STR.MY_LOCATION));
+    $('lbl-start-pick-map').textContent = t(STR.PICK_ON_MAP);
+    $('btn-start-modes').title = t(STR.GAME_MODES);
+    $('btn-start-modes').setAttribute('aria-label', t(STR.GAME_MODES));
+    $('lbl-modes-title').textContent = t(STR.GAME_MODES);
+
+    // Settings Version History & metadata badges
     $('set-version-badge').textContent = `v${verStr}`;
     $('set-version-badge').title = histTitle;
     $('btn-open-changelog-from-set').textContent = `★ ${histTitle}`;
+    $('set-country-badge').textContent = t(STR.COUNTRY_ACTIVE);
+    $('set-license-badge').textContent = t(STR.LICENSE_NOTICE);
+
     $('btn-minimap-hit').title = `${t(STR.MAP_TITLE)} (M)`;
     $('btn-hud-stvo').title = t(STR.STVO_TITLE);
     $('hud-exam-pill').title = t(STR.EXAM_RUNNING);
-
-    $('btn-whats-new-cat').textContent = t(STR.WHATS_NEW);
-    $('btn-settings-cat').textContent = t(STR.SETTINGS);
-    $('btn-whats-new-veh').textContent = t(STR.WHATS_NEW);
-    $('btn-settings-veh').textContent = t(STR.SETTINGS);
-    $('btn-back-cat').textContent = `← ${t(STR.BACK)}`;
-    $('veh-heading').textContent = t(STR.SELECT_VEHICLE);
-    $('btn-start-drive').textContent = t(STR.START_DRIVING);
 
     $('hud-handbrake-label').textContent = t(STR.HANDBRAKE);
     $('hud-cruise-label').textContent = t(STR.CRUISE_CONTROL);
@@ -607,7 +897,7 @@
     $('btn-tp-zone30').textContent = `30 ${t(STR.TRAIN_ZONE30)}`;
     $('lbl-map-sat').textContent = t(STR.SATELLITE_LAYER);
     $('btn-fav-add-cur').textContent = `★ ${t(STR.ADD_FAVORITE)}`;
-    $('btn-pin-tp').textContent = t(STR.TELEPORT_HERE);
+    $('btn-pin-tp').textContent = mapPickFromStart ? t(STR.LOCATION_SELECTED) : t(STR.TELEPORT_HERE);
     $('btn-pin-route').textContent = t(STR.ROUTE_HERE);
     $('fav-modal-title').textContent = t(STR.ADD_FAVORITE);
     $('lbl-fav-prompt').textContent = t(STR.FAVORITE_PROMPT);
@@ -620,8 +910,7 @@
     $('btn-exit-continue').textContent = t(STR.CONTINUE);
     $('btn-exit-confirm').textContent = t(STR.EXIT);
 
-    renderCategories();
-    renderVehicles();
+    renderStartScreen();
     renderChangelog();
     renderPoiFilters();
     renderFavoritesList();
@@ -707,82 +996,170 @@
     </svg>`,
   };
 
-  function renderCategories() {
-    const raw = Module.ccall('ds_get_categories_json', 'string', [], []);
-    const cats = JSON.parse(raw);
-    const grid = $('category-grid');
-    grid.innerHTML = '';
-    const soonText = t(STR.COMING_SOON);
-    const verText = `v${Module.ccall('ds_get_version', 'string', [], [])}`;
-
-    for (const c of cats) {
+  function renderStartCategories() {
+    const row = $('start-cat-row');
+    if (!row) return;
+    row.innerHTML = '';
+    for (const cat of START_CATEGORIES) {
+      const isAct = cat.code === selectedMainCat;
+      const subForTip = getSubCatObj(cat.code, lastSubByMain[cat.code] || cat.defaultSub);
+      const tip = `${cat.code} — ${t(subForTip.descStr)}`;
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `cat-circle-btn ${c.available ? 'active' : 'disabled'}`;
-      btn.dataset.cat = c.code;
-      const tip = `${c.label} — ${c.desc} (${c.available ? verText : soonText})`;
+      btn.className = `start-cat-btn${isAct ? ' active' : ''}`;
+      btn.dataset.cat = cat.code;
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
       btn.title = tip;
-      btn.dataset.tooltip = tip;
       btn.setAttribute('aria-label', tip);
-      if (!c.available) btn.setAttribute('aria-disabled', 'true');
-
-      const svg = CAT_SVGS[c.code] || CAT_SVGS.B;
-      btn.innerHTML = `
-        <span class="cat-circle">${svg}</span>
-        <span class="cat-code-label">${c.label}</span>
-      `;
-      if (c.available) {
-        btn.addEventListener('click', () => {
-          audio.ensure();
-          selectedCategoryCode = c.code;
-          if (Module._ds_set_category) Module._ds_set_category(c.id);
-          const matching = vehicleCatalog.filter((v) => (v.license_category || 'B') === selectedCategoryCode);
-          if (matching.length > 0 && !matching.some((v) => v.id === selectedVehicleId)) {
-            selectedVehicleId = matching[0].id;
-            Module.ccall('ds_select_vehicle', null, ['string'], [selectedVehicleId]);
-            saveSettings();
-          }
-          renderVehicles();
-          showScreen(1);
-        });
-      }
-      grid.appendChild(btn);
+      btn.innerHTML = `${CAT_SVGS[cat.svgKey] || CAT_SVGS.B}<span class="start-cat-code">${cat.code}</span>`;
+      btn.addEventListener('click', () => {
+        selectSubCategory(cat.code, lastSubByMain[cat.code] || cat.defaultSub, true);
+      });
+      row.appendChild(btn);
     }
   }
 
-  function renderVehicles() {
-    const langCode = LANG_CODES[Module._ds_get_lang()] || 'en';
-    const heading = $('veh-heading');
-    if (heading) heading.textContent = `${t(STR.SELECT_VEHICLE)} (${selectedCategoryCode})`;
-    const list = $('vehicle-list');
+  function renderStartSubSection() {
+    const main = getMainCatObj(selectedMainCat);
+    const sub = getSubCatObj(main.code, selectedSubCat);
+
+    const descEl = $('start-cat-desc');
+    if (descEl) descEl.textContent = t(sub.descStr);
+
+    const subRow = $('start-sub-row');
+    if (subRow) {
+      subRow.innerHTML = '';
+      for (const s of main.subs) {
+        const isAct = s.code === sub.code;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `start-sub-btn${isAct ? ' active' : ''}`;
+        btn.dataset.sub = s.code;
+        btn.setAttribute('role', 'radio');
+        btn.setAttribute('aria-checked', isAct ? 'true' : 'false');
+        const label = `${s.code} — ${t(s.descStr)}`;
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+        btn.textContent = s.code;
+        btn.addEventListener('click', () => {
+          selectSubCategory(main.code, s.code, true);
+        });
+        subRow.appendChild(btn);
+      }
+    }
+
+    // Populate quick vehicle model switcher inside Vehicle Parameters popover when category has >1 model (e.g. Category B)
+    const modelsWrap = $('veh-params-models-wrap');
+    const modelsEl = $('veh-params-models');
+    if (modelsWrap && modelsEl) {
+      const langCode = LANG_CODES[Module._ds_get_lang()] || 'en';
+      const matching = vehicleCatalog.filter((v) => (v.license_category || 'B') === sub.catKey);
+      modelsEl.innerHTML = '';
+      if (matching.length > 1) {
+        modelsWrap.classList.remove('hidden');
+        for (const v of matching) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `vp-model-btn${v.id === selectedVehicleId ? ' selected' : ''}`;
+          const rgb = v.body_rgb || [0.2, 0.45, 0.8];
+          const sw = `rgb(${Math.round(rgb[0] * 255)}, ${Math.round(rgb[1] * 255)}, ${Math.round(rgb[2] * 255)})`;
+          const name = (v.name && (v.name[langCode] || v.name.en)) || v.id;
+          btn.innerHTML = `
+            <span class="vp-swatch" style="background:${sw}"></span>
+            <span>
+              <span class="vp-model-name">${name}</span><br>
+              <span class="vp-model-meta">${v.power_kw} kW · ${v.length_m} m · ${v.mass_kg} kg</span>
+            </span>
+          `;
+          btn.addEventListener('click', () => {
+            audio.ensure();
+            selectedVehicleId = v.id;
+            if (sub.code === 'B') preferredBVehicleId = v.id;
+            Module.ccall('ds_select_vehicle', null, ['string'], [v.id]);
+            saveSettings();
+            renderStartSubSection();
+          });
+          modelsEl.appendChild(btn);
+        }
+      } else {
+        modelsWrap.classList.add('hidden');
+      }
+    }
+
+    syncVehParamsTransmission();
+  }
+
+  function renderStartModes() {
+    const list = $('start-modes-list');
+    if (!list) return;
     list.innerHTML = '';
-    const filtered = vehicleCatalog.filter((v) => (v.license_category || 'B') === selectedCategoryCode);
-    const vehicles = filtered.length > 0 ? filtered : vehicleCatalog;
-    for (const v of vehicles) {
+    const soonLabel = t(STR.COMING_SOON);
+    let activeModeName = '';
+
+    GAME_MODES.forEach((m, idx) => {
+      const isAct = m.id === selectedGameMode;
+      const modeName = t(m.strId);
+      if (isAct) activeModeName = modeName;
+
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `veh-card ${v.id === selectedVehicleId ? 'selected' : ''}`;
-      const rgb = v.body_rgb || [0.2, 0.45, 0.8];
-      const sw = `rgb(${Math.round(rgb[0] * 255)}, ${Math.round(rgb[1] * 255)}, ${Math.round(rgb[2] * 255)})`;
-      const name = (v.name && (v.name[langCode] || v.name.en)) || v.id;
-      const desc = (v.description && (v.description[langCode] || v.description.en)) || '';
-      btn.innerHTML = `
-        <div class="veh-swatch" style="background:${sw}"></div>
-        <div>
-          <div class="veh-title">${name}</div>
-          <div class="veh-meta">${v.power_kw} kW · ${v.length_m} m · ${v.mass_kg} kg</div>
-          <div class="veh-meta">${desc}</div>
-        </div>
-      `;
-      btn.addEventListener('click', () => {
-        audio.ensure();
-        selectedVehicleId = v.id;
-        Module.ccall('ds_select_vehicle', null, ['string'], [v.id]);
-        saveSettings();
-        renderVehicles();
-      });
+      btn.role = 'menuitemradio';
+      btn.setAttribute('aria-checked', isAct ? 'true' : 'false');
+      btn.className = `start-mode-item${isAct ? ' active' : ''}${m.available ? '' : ' soon'}`;
+      btn.dataset.mode = m.id;
+      if (!m.available) {
+        btn.disabled = true;
+        btn.setAttribute('aria-disabled', 'true');
+      }
+
+      const left = document.createElement('span');
+      left.className = 'start-mode-left';
+      const num = document.createElement('span');
+      num.className = 'start-mode-num';
+      num.textContent = String(idx + 1);
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'start-mode-name';
+      nameSpan.textContent = modeName;
+      left.append(num, nameSpan);
+      btn.appendChild(left);
+
+      if (m.available) {
+        if (isAct) {
+          const chk = document.createElement('span');
+          chk.className = 'start-mode-check';
+          chk.textContent = '✓';
+          btn.appendChild(chk);
+        }
+        btn.addEventListener('click', () => {
+          audio.ensure();
+          selectedGameMode = m.id;
+          renderStartModes();
+          closeStartPopovers();
+          showStartToast(modeName, 1900);
+        });
+      } else {
+        const pill = document.createElement('span');
+        pill.className = 'start-mode-soon-pill';
+        pill.textContent = soonLabel;
+        btn.appendChild(pill);
+      }
       list.appendChild(btn);
+    });
+
+    const dot = $('start-modes-dot');
+    if (dot) dot.classList.toggle('hidden', selectedGameMode === 'free_drive');
+    const trigger = $('btn-start-modes');
+    if (trigger && activeModeName) {
+      trigger.title = `${t(STR.GAME_MODES)}: ${activeModeName}`;
     }
+  }
+
+  function renderStartScreen() {
+    renderStartCategories();
+    renderStartSubSection();
+    renderStartModes();
+    updateStartAddressLabel();
   }
 
   function isArchivedBuild() {
@@ -929,6 +1306,11 @@
       bTp.textContent = t(STR.TELEPORT_HERE);
       bTp.addEventListener('click', () => {
         Module._ds_teleport_geo(f.lat, f.lon);
+        if (currentScreen === 0 || mapPickFromStart) {
+          pickedAddressLabel = f.name || '';
+          updateStartAddressLabel();
+          showStartToast(pickedAddressLabel || t(STR.LOCATION_SELECTED), 2000);
+        }
         map2d.close();
       });
 
@@ -975,17 +1357,33 @@
 
   function showScreen(screenId) {
     if (!ready) return;
-    Module._ds_set_screen(screenId);
-    $('screen-category').classList.toggle('hidden', screenId !== 0);
-    $('screen-vehicle').classList.toggle('hidden', screenId !== 1);
-    $('hud-root').classList.toggle('hidden', screenId !== 2);
-    if (screenId === 2) {
+    const target = screenId === 2 ? 2 : 0;
+    currentScreen = target;
+    Module._ds_set_screen(target);
+    $('screen-start').classList.toggle('hidden', target !== 0);
+    $('hud-root').classList.toggle('hidden', target !== 2);
+    if (target === 2) {
+      closeStartPopovers();
       requestAnimationFrame(() => minimapCtrl.sync());
     } else {
+      keys.clear();
+      touch.steerVal = 0.0;
+      touch.steerDragging = false;
+      touch.clutch = touch.horn = false;
+      resetAnalogPedalVisuals();
+      renderSteerSliderThumb();
+      Module._ds_input_analog_v2(0, 0, 0, 0, 0);
       const m = $('hud-more-menu');
       if (m) m.classList.add('hidden');
       const b = $('btn-hud-more');
       if (b) b.setAttribute('aria-expanded', 'false');
+      if (clickTeleportMode) {
+        clickTeleportMode = false;
+        const tpBtn = $('btn-hud-tp-mode');
+        if (tpBtn) tpBtn.classList.remove('active');
+        $('canvas').classList.remove('tp-cursor');
+      }
+      updateStartAddressLabel();
     }
   }
 
@@ -1017,7 +1415,9 @@
       history.pushState({ dsGuard: true }, '', window.location.href);
       window.addEventListener('popstate', () => {
         history.pushState({ dsGuard: true }, '', window.location.href);
-        if (!$('modal-fav-name').classList.contains('hidden')) {
+        if (isAnyStartPopoverOpen()) {
+          closeStartPopovers();
+        } else if (!$('modal-fav-name').classList.contains('hidden')) {
           $('modal-fav-name').classList.add('hidden');
         } else if (!$('modal-map').classList.contains('hidden')) {
           map2d.close();
@@ -1099,11 +1499,16 @@
         this.centerLon = latestHud.lon;
       }
       $('chk-map-sat').checked = satelliteEnabled;
+      $('btn-pin-tp').textContent = mapPickFromStart ? t(STR.LOCATION_SELECTED) : t(STR.TELEPORT_HERE);
+      $('btn-pin-route').classList.toggle('hidden', mapPickFromStart);
       $('modal-map').classList.remove('hidden');
       this.resizeAndDraw();
     },
     close() {
       this.openFlag = false;
+      mapPickFromStart = false;
+      $('btn-pin-tp').textContent = t(STR.TELEPORT_HERE);
+      $('btn-pin-route').classList.remove('hidden');
       $('modal-map').classList.add('hidden');
       $('map-search-results').classList.add('hidden');
       syncRenderPaused();
@@ -1393,40 +1798,37 @@
   };
 
   // Unified Google-Maps-style Search (Country -> PLZ -> City -> Street -> House # & POIs & Favorites)
-  // with cross-browser ArrowDown / ArrowUp / Enter / Escape keyboard navigation!
+  // shared by both the 2D Map Modal and the Start Screen Address Dropdown!
   let searchMatches = [];
   let searchActiveIdx = -1;
+  let startSearchMatches = [];
+  let startSearchActiveIdx = -1;
 
-  function runSearch(query) {
+  function querySearchMatches(query, maxTotal = 30) {
     const q = (query || '').trim().toLowerCase();
-    const dd = $('map-search-results');
-    searchMatches = [];
-    searchActiveIdx = -1;
-    if (!q || q.length < 2) {
-      dd.classList.add('hidden');
-      dd.innerHTML = '';
-      return;
-    }
+    const out = [];
+    if (!q || q.length < 2) return out;
 
     const tokens = q.split(/\s+/).filter(Boolean);
     const matchesAll = (hay) => tokens.every((tk) => hay.includes(tk));
 
     // 1. User Favorites first
     for (const f of favorites) {
+      if (out.length >= maxTotal) break;
       const hay = `${f.name} ${f.sub || ''}`.toLowerCase();
       if (matchesAll(hay)) {
-        searchMatches.push({ title: `★ ${f.name}`, sub: f.sub || t(STR.FAVORITES), lat: f.lat, lon: f.lon, zoom: 16 });
+        out.push({ title: `★ ${f.name}`, sub: f.sub || t(STR.FAVORITES), lat: f.lat, lon: f.lon, zoom: 16 });
       }
     }
 
     if (searchIndex) {
       // 2. Categorized POIs
       for (const p of (searchIndex.pois || [])) {
-        if (searchMatches.length >= 16) break;
+        if (out.length >= Math.min(16, maxTotal)) break;
         const plz = p.postcode || p.p || '';
         const hay = `${p.name || ''} ${p.city || ''} ${plz}`.toLowerCase();
         if (matchesAll(hay)) {
-          searchMatches.push({
+          out.push({
             title: `${POI_ICONS[p.cat] || '📍'} ${p.name}`,
             sub: `${plz} ${p.city || 'Baunatal/Kassel'}`.trim(),
             lat: p.lat, lon: p.lon, zoom: 16,
@@ -1435,14 +1837,14 @@
       }
       // 3. Exact Addresses (Country -> PLZ -> City -> Street -> House Number)
       for (const a of (searchIndex.addresses || [])) {
-        if (searchMatches.length >= 24) break;
+        if (out.length >= Math.min(24, maxTotal)) break;
         const st = a.s || a.street || '';
         const nr = a.n || a.hnr || '';
         const plz = a.p || a.plz || '';
         const cc = a.c || 'DE';
         const hay = `${st} ${nr} ${plz} ${a.city || ''} ${cc}`.toLowerCase();
         if (matchesAll(hay)) {
-          searchMatches.push({
+          out.push({
             title: `${st} ${nr}`.trim(),
             sub: `${plz} ${a.city || ''}, ${cc}`.trim(),
             lat: a.lat, lon: a.lon, zoom: 17,
@@ -1451,13 +1853,13 @@
       }
       // 4. Streets
       for (const s of (searchIndex.streets || [])) {
-        if (searchMatches.length >= 30) break;
+        if (out.length >= maxTotal) break;
         const st = s.s || s.name || '';
         const plz = s.p || s.plz || '';
         const cc = s.c || 'DE';
         const hay = `${st} ${s.city || ''} ${plz} ${cc}`.toLowerCase();
         if (matchesAll(hay)) {
-          searchMatches.push({
+          out.push({
             title: st,
             sub: `${plz} ${s.city || 'Hesse'}, ${cc}`.trim(),
             lat: s.lat, lon: s.lon, zoom: 15.5,
@@ -1465,7 +1867,13 @@
         }
       }
     }
+    return out;
+  }
 
+  function runSearch(query) {
+    const dd = $('map-search-results');
+    searchMatches = querySearchMatches(query, 30);
+    searchActiveIdx = -1;
     if (searchMatches.length === 0) {
       dd.classList.add('hidden');
       dd.innerHTML = '';
@@ -1478,7 +1886,13 @@
       btn.type = 'button';
       btn.className = 'search-item';
       btn.setAttribute('role', 'option');
-      btn.innerHTML = `<span class="search-item-title">${m.title}</span><span class="search-item-sub">${m.sub}</span>`;
+      const ttl = document.createElement('span');
+      ttl.className = 'search-item-title';
+      ttl.textContent = m.title;
+      const sub = document.createElement('span');
+      sub.className = 'search-item-sub';
+      sub.textContent = m.sub;
+      btn.append(ttl, sub);
       btn.addEventListener('mousedown', (e) => {
         e.preventDefault();
         selectSearchResult(idx);
@@ -1510,6 +1924,69 @@
     map2d.setPin(m.lat, m.lon, m.title, m.sub);
   }
 
+  function runStartSearch(query) {
+    const dd = $('start-search-results');
+    if (!dd) return;
+    startSearchMatches = querySearchMatches(query, 18);
+    startSearchActiveIdx = -1;
+    if (startSearchMatches.length === 0) {
+      dd.classList.add('hidden');
+      dd.innerHTML = '';
+      return;
+    }
+    dd.innerHTML = '';
+    startSearchMatches.forEach((m, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'start-search-item';
+      btn.setAttribute('role', 'option');
+      const ttl = document.createElement('span');
+      ttl.className = 'start-search-item-title';
+      ttl.textContent = m.title;
+      const sub = document.createElement('span');
+      sub.className = 'start-search-item-sub';
+      sub.textContent = m.sub;
+      btn.append(ttl, sub);
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+      });
+      btn.addEventListener('click', () => {
+        selectStartSearchResult(idx);
+      });
+      dd.appendChild(btn);
+    });
+    dd.classList.remove('hidden');
+  }
+
+  function highlightStartSearchIdx(idx) {
+    const dd = $('start-search-results');
+    if (!dd) return;
+    const items = dd.querySelectorAll('.start-search-item');
+    if (items.length === 0) return;
+    startSearchActiveIdx = ((idx % items.length) + items.length) % items.length;
+    items.forEach((el, i) => {
+      const act = i === startSearchActiveIdx;
+      el.classList.toggle('active', act);
+      el.setAttribute('aria-selected', act ? 'true' : 'false');
+      if (act) el.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function selectStartSearchResult(idx) {
+    const m = startSearchMatches[idx];
+    if (!m) return;
+    const cleanTitle = m.title.replace(/^[^\p{L}\p{N}]+/u, '').trim();
+    pickedAddressLabel = cleanTitle || m.title;
+    Module._ds_teleport_geo(m.lat, m.lon);
+    updateStartAddressLabel();
+    const inp = $('inp-start-search');
+    if (inp) inp.value = '';
+    const dd = $('start-search-results');
+    if (dd) { dd.classList.add('hidden'); dd.innerHTML = ''; }
+    closeStartPopovers();
+    showStartToast(pickedAddressLabel, 2100);
+  }
+
   function teleportToSmartTraining(kind) {
     if (!searchIndex || !searchIndex.smart_teleports) return;
     const list = searchIndex.smart_teleports[kind];
@@ -1526,6 +2003,10 @@
     trainCursor[kind] = idx + 1;
     const target = sorted[idx];
     Module._ds_teleport_geo(target.lat, target.lon);
+    if (currentScreen === 0 || mapPickFromStart) {
+      pickedAddressLabel = target.name || '';
+      updateStartAddressLabel();
+    }
     map2d.close();
   }
 
@@ -1574,7 +2055,7 @@
   }
 
   function pushAnalogInput() {
-    if (!ready) return;
+    if (!ready || currentScreen !== 2) return;
     if (latestHud && latestHud.photo) {
       let fwd = 0, right = 0, up = 0;
       if (keys.has('KeyW') || keys.has('ArrowUp')) fwd += 1;
@@ -2037,13 +2518,63 @@
       if (menu && !menu.classList.contains('hidden') && wrap && !wrap.contains(e.target)) {
         closeMoreMenu();
       }
+      if (isAnyStartPopoverOpen()) {
+        const insideStartPop = ['start-addr-wrap', 'start-modes-wrap', 'start-veh-params-wrap']
+          .some((id) => {
+            const w = $(id);
+            return w && w.contains(e.target);
+          });
+        if (!insideStartPop) closeStartPopovers();
+      }
     });
 
-    // Keyboard controls (capture phase so map M/Esc and driving keys work reliably across layouts)
+    // Helper: check whether any blocking modal is open
+    const isAnyModalOpen = () => (
+      map2d.openFlag ||
+      !$('modal-settings').classList.contains('hidden') ||
+      !$('modal-changelog').classList.contains('hidden') ||
+      !$('modal-stvo').classList.contains('hidden') ||
+      !$('modal-fav-name').classList.contains('hidden') ||
+      !$('modal-exit').classList.contains('hidden')
+    );
+
+    // Start Screen horizontal swipe gesture (left/right switches main category AM-B-C-D-L)
+    const startScreenEl = $('screen-start');
+    if (startScreenEl) {
+      let swipePid = null;
+      let swipeX = 0;
+      let swipeY = 0;
+      let swipeT = 0;
+      startScreenEl.addEventListener('pointerdown', (e) => {
+        if (currentScreen !== 0 || isAnyModalOpen() || isAnyStartPopoverOpen()) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (e.target && e.target.closest('button, input, select, textarea, a, .start-popover')) return;
+        swipePid = e.pointerId;
+        swipeX = e.clientX;
+        swipeY = e.clientY;
+        swipeT = performance.now();
+      });
+      const finishSwipe = (e) => {
+        if (swipePid === null || e.pointerId !== swipePid) return;
+        swipePid = null;
+        if (e.type !== 'pointerup' || currentScreen !== 0) return;
+        const dx = e.clientX - swipeX;
+        const dy = e.clientY - swipeY;
+        const elapsed = performance.now() - swipeT;
+        if (elapsed < 900 && Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+          stepMainCategory(dx < 0 ? 1 : -1);
+        }
+      };
+      startScreenEl.addEventListener('pointerup', finishSwipe);
+      startScreenEl.addEventListener('pointercancel', finishSwipe);
+    }
+
+    // Keyboard controls (capture phase so Start Screen arrows, Esc, map M, and driving keys work reliably)
     document.addEventListener('keydown', (e) => {
       if (!ready) return;
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
       if (e.code === 'Escape' || e.key === 'Escape') {
+        if (isAnyStartPopoverOpen()) { closeStartPopovers(); return; }
         if (!$('hud-more-menu').classList.contains('hidden')) { closeMoreMenu(); return; }
         if (!$('modal-fav-name').classList.contains('hidden')) { $('modal-fav-name').classList.add('hidden'); return; }
         if (map2d.openFlag) { map2d.close(); return; }
@@ -2053,6 +2584,24 @@
         if (!$('panel-seat').classList.contains('hidden')) { $('panel-seat').classList.add('hidden'); return; }
         if (latestHud && latestHud.photo) { Module._ds_action_toggle_photo(); return; }
       }
+
+      // Start Screen: ArrowLeft / ArrowRight cycle main vehicle categories AM — B — C — D — L
+      if (currentScreen === 0) {
+        if (!isAnyModalOpen() && !isAnyStartPopoverOpen()) {
+          if (e.code === 'ArrowLeft' || e.key === 'ArrowLeft') {
+            e.preventDefault();
+            stepMainCategory(-1);
+            return;
+          }
+          if (e.code === 'ArrowRight' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            stepMainCategory(1);
+            return;
+          }
+        }
+        return;
+      }
+
       const isMapKey = e.code === 'KeyM' || e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь';
       if (!e.repeat && isMapKey) {
         e.preventDefault();
@@ -2108,7 +2657,7 @@
 
     window.addEventListener('keyup', (e) => {
       keys.delete(e.code);
-      if (ready && (e.code === 'KeyZ' || e.code === 'KeyB')) {
+      if (ready && currentScreen === 2 && (e.code === 'KeyZ' || e.code === 'KeyB')) {
         Module._ds_cam_shoulder(0);
       }
       pushAnalogInput();
@@ -2163,7 +2712,7 @@
         }
       }
     });
-    cv3d.addEventListener('dblclick', () => { if (ready) Module._ds_cam_reset_look(); });
+    cv3d.addEventListener('dblclick', () => { if (ready && currentScreen === 2) Module._ds_cam_reset_look(); });
 
     // Multi-touch compact yellow vertical steering strip, proportional analog pedals & clutch
     bindTouchSteerSlider();
@@ -2198,9 +2747,142 @@
     $('act-ignition').addEventListener('click', () => Module._ds_action_restart_engine());
     $('btn-restart-engine').addEventListener('click', () => Module._ds_action_restart_engine());
 
+    // Start Screen controls: Fullscreen, Vehicle Parameters, Address dropdown, Game Modes & Yellow Play button
+    $('btn-start-fullscreen').addEventListener('click', () => {
+      toggleFullscreen();
+    });
+    document.addEventListener('fullscreenchange', syncFullscreenBtn);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenBtn);
+
+    const toggleStartPopover = (popId, btnId, onOpen) => {
+      const pop = $(popId);
+      const btn = $(btnId);
+      if (!pop || !btn) return;
+      const willOpen = pop.classList.contains('hidden');
+      closeStartPopovers(willOpen ? popId : '');
+      pop.classList.toggle('hidden', !willOpen);
+      btn.classList.toggle('active', willOpen);
+      btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      if (willOpen && typeof onOpen === 'function') onOpen();
+    };
+
+    $('btn-veh-params').addEventListener('click', (e) => {
+      e.stopPropagation();
+      audio.ensure();
+      toggleStartPopover('popover-veh-params', 'btn-veh-params', () => {
+        renderStartSubSection();
+      });
+    });
+    $('btn-close-veh-params').addEventListener('click', () => closeStartPopovers());
+    $('btn-vp-at').addEventListener('click', () => {
+      audio.ensure();
+      Module._ds_set_transmission(0);
+      saveSettings();
+      syncVehParamsTransmission();
+    });
+    $('btn-vp-mt').addEventListener('click', () => {
+      audio.ensure();
+      Module._ds_set_transmission(1);
+      saveSettings();
+      syncVehParamsTransmission();
+    });
+
+    $('btn-start-addr').addEventListener('click', (e) => {
+      e.stopPropagation();
+      audio.ensure();
+      toggleStartPopover('popover-start-addr', 'btn-start-addr', () => {
+        const inp = $('inp-start-search');
+        if (inp) {
+          runStartSearch(inp.value);
+          if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) {
+            setTimeout(() => inp.focus(), 20);
+          }
+        }
+      });
+    });
+
+    const startSearchInp = $('inp-start-search');
+    startSearchInp.addEventListener('input', () => runStartSearch(startSearchInp.value));
+    startSearchInp.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        highlightStartSearchIdx(startSearchActiveIdx + 1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        highlightStartSearchIdx(startSearchActiveIdx <= 0 ? startSearchMatches.length - 1 : startSearchActiveIdx - 1);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (startSearchMatches.length > 0) {
+          selectStartSearchResult(startSearchActiveIdx >= 0 ? startSearchActiveIdx : 0);
+        }
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeStartPopovers();
+      }
+    });
+
+    $('btn-start-geo').addEventListener('click', () => {
+      audio.ensure();
+      const geoBtn = $('btn-start-geo');
+      if (!navigator.geolocation) {
+        Module._ds_on_gps_fallback();
+        showStartToast(t(STR.GPS_FALLBACK_NOTICE), 2800);
+        closeStartPopovers();
+        return;
+      }
+      geoBtn.classList.add('locating');
+      showStartToast(t(STR.GPS_LOCATING), 4500);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          geoBtn.classList.remove('locating');
+          pickedAddressLabel = '';
+          Module._ds_on_gps_position(pos.coords.latitude, pos.coords.longitude);
+          closeStartPopovers();
+          showStartToast(t(STR.GPS_SNAPPED_NOTICE), 2400);
+        },
+        () => {
+          geoBtn.classList.remove('locating');
+          pickedAddressLabel = '';
+          Module._ds_on_gps_fallback();
+          closeStartPopovers();
+          showStartToast(t(STR.GPS_FALLBACK_NOTICE), 2800);
+        },
+        { enableHighAccuracy: true, timeout: 7000, maximumAge: 10000 }
+      );
+    });
+
+    $('btn-start-pick-map').addEventListener('click', () => {
+      audio.ensure();
+      mapPickFromStart = true;
+      closeStartPopovers();
+      map2d.open();
+    });
+
+    $('btn-start-modes').addEventListener('click', (e) => {
+      e.stopPropagation();
+      audio.ensure();
+      toggleStartPopover('popover-start-modes', 'btn-start-modes', () => {
+        renderStartModes();
+      });
+    });
+
+    $('btn-start-play').addEventListener('click', () => {
+      audio.ensure();
+      closeStartPopovers();
+      showScreen(2);
+      if (selectedGameMode === 'driving_exam') {
+        Module._ds_action_start_exam();
+        lastViolationId = 0;
+        lastExamState = 1;
+      } else if (selectedGameMode === 'driving_lessons') {
+        openStvoModal();
+      } else if (latestHud && latestHud.exam_state === 1) {
+        Module._ds_action_stop_exam();
+        lastExamState = 0;
+      }
+    });
+
     // Top ⋮ menu & Map buttons
-    $('btn-back-cat').addEventListener('click', () => showScreen(0));
-    $('btn-start-drive').addEventListener('click', () => { audio.ensure(); showScreen(2); });
     $('btn-hud-menu').addEventListener('click', () => { closeMoreMenu(); showScreen(0); });
     $('btn-hud-map').addEventListener('click', () => { closeMoreMenu(); map2d.open(); });
     $('btn-close-map').addEventListener('click', () => map2d.close());
@@ -2355,7 +3037,15 @@
     });
     $('btn-pin-tp').addEventListener('click', () => {
       if (!map2d.pin) return;
+      const fromStart = mapPickFromStart || currentScreen === 0;
+      const pinTitle = (map2d.pin.title || '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
+      const isRawCoords = /^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(pinTitle);
       Module._ds_teleport_geo(map2d.pin.lat, map2d.pin.lon);
+      if (fromStart) {
+        pickedAddressLabel = isRawCoords ? '' : pinTitle;
+        updateStartAddressLabel();
+        showStartToast(pickedAddressLabel || t(STR.LOCATION_SELECTED), 2100);
+      }
       map2d.close();
     });
     $('btn-pin-route').addEventListener('click', () => {
@@ -2472,8 +3162,10 @@
       $('modal-settings').classList.add('hidden');
       syncRenderPaused();
     };
-    $('btn-settings-cat').addEventListener('click', openSettings);
-    $('btn-settings-veh').addEventListener('click', openSettings);
+    $('btn-start-settings').addEventListener('click', () => {
+      closeStartPopovers();
+      openSettings();
+    });
     $('btn-hud-settings').addEventListener('click', openSettings);
     $('btn-close-settings').addEventListener('click', closeSettings);
     $('btn-done-settings').addEventListener('click', closeSettings);
@@ -2488,6 +3180,7 @@
     $('sel-trans').addEventListener('change', (e) => {
       Module._ds_set_transmission(parseInt(e.target.value, 10));
       saveSettings();
+      syncVehParamsTransmission();
     });
     $('rng-power').addEventListener('input', (e) => {
       const p = parseInt(e.target.value, 10);
@@ -2628,7 +3321,7 @@
       renderStvoModal();
     });
 
-    // What's new / Version history modal (also accessible from Settings & clicking version badges)
+    // What's new / Version history modal (inside Settings & HUD ⋮ menu; removed from main Start Screen in v0.6.5)
     const openChg = () => {
       $('modal-settings').classList.add('hidden');
       renderChangelog();
@@ -2639,10 +3332,7 @@
       $('modal-changelog').classList.add('hidden');
       syncRenderPaused();
     };
-    $('btn-whats-new-cat').addEventListener('click', openChg);
-    $('btn-whats-new-veh').addEventListener('click', openChg);
     $('btn-hud-changelog').addEventListener('click', openChg);
-    $('cat-version-badge').addEventListener('click', openChg);
     $('set-version-badge').addEventListener('click', openChg);
     $('btn-open-changelog-from-set').addEventListener('click', openChg);
     $('btn-close-changelog').addEventListener('click', closeChg);
@@ -2866,6 +3556,11 @@
               requestAnimationFrame(() => minimapCtrl.sync());
             }
 
+            if (hud.street && hud.street !== lastSyncedHudStreet) {
+              lastSyncedHudStreet = hud.street;
+              pickedAddressLabel = '';
+            }
+
             const noticeEl = $('hud-notice');
             if (hud.notice) {
               noticeEl.textContent = hud.notice;
@@ -2873,6 +3568,14 @@
             } else {
               noticeEl.classList.add('hidden');
             }
+          }
+          if (map2d.openFlag && (++frame % 20 === 0)) {
+            map2d.draw();
+          }
+        } else {
+          if (hud.street && hud.street !== lastSyncedHudStreet) {
+            lastSyncedHudStreet = hud.street;
+            updateStartAddressLabel();
           }
           if (map2d.openFlag && (++frame % 20 === 0)) {
             map2d.draw();
@@ -2890,12 +3593,22 @@
       return `${path}?v=${ASSET_VER}`;
     },
     async onRuntimeInitialized() {
+      // Yield past Emscripten's synchronous callMain() -> ds_app_init() via the initial catalog fetch,
+      // so restored localStorage settings and browser auto-language are never overwritten by defaults.
+      try {
+        const res = await fetch(`assets/vehicles/catalog.json?v=${ASSET_VER}`);
+        if (res.ok) {
+          const cat = await res.json();
+          vehicleCatalog = cat.vehicles || [];
+        }
+      } catch (_) {}
+
       ready = true;
       syncUtcClock();
       setInterval(syncUtcClock, 30000);
       loadFavorites();
 
-      // Load saved player settings from localStorage + browser language auto-detection (v0.6.4)
+      // Load saved player settings from localStorage + browser language auto-detection (v0.6.4+)
       let savedParsed = null;
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
@@ -2953,18 +3666,7 @@
         Module._ds_set_lang(detectBrowserLangIdx());
       }
 
-      // Fetch modular vehicle catalog & Baunatal-Kassel search index (addresses, POIs, smart teleports)
-      try {
-        const res = await fetch(`assets/vehicles/catalog.json?v=${ASSET_VER}`);
-        if (res.ok) {
-          const cat = await res.json();
-          vehicleCatalog = cat.vehicles || [];
-          const curVeh = vehicleCatalog.find((v) => v.id === selectedVehicleId);
-          if (curVeh && curVeh.license_category) {
-            selectedCategoryCode = curVeh.license_category;
-          }
-        }
-      } catch (_) {}
+      syncStartCategoryFromVehicle(selectedVehicleId);
 
       fetch(`${TILES_BASE}/search_index.json?v=0.6.3`)
         .then((r) => (r.ok ? r.json() : null))

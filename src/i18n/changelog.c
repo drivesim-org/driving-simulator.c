@@ -5,6 +5,44 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.6.5",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.6.5 — Full Start Screen Overhaul, 360° 3D Vehicle Showcase, Subcategories, Address Picker & Game Modes",
+            [DS_LANG_DE] = "v0.6.5 — Neues Startmenü, 360°-3D-Fahrzeugvorschau, Unterklassen, Adresswahl & Spielmodi",
+            [DS_LANG_RU] = "v0.6.5 — Полная переработка стартового экрана, 3D-превью с вращением 360°, подкатегории, выбор адреса и режимы игры",
+            [DS_LANG_ES] = "v0.6.5 — Nuevo menú de inicio, vista previa 3D en 360°, subcategorías, selector de dirección y modos de juego",
+            [DS_LANG_FR] = "v0.6.5 — Refonte complète de l'écran d'accueil, aperçu 3D 360°, sous-catégories, choix d'adresse et modes de jeu",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Minimalist Start Screen & Top Bar: completely redesigned the main menu with an unobstructed full-screen 3D viewport, top-left Settings gear button (Version History / What's New moved inside Settings), and top-right Fullscreen toggle (Fullscreen API).\n"
+                "- 360° Rotating 3D Vehicle Showcase for All Categories: the selected 3D vehicle now sits cleanly centered in the live scene with a smooth, slow circular orbit camera across desktop, mobile portrait, and mobile landscape — now with full 3D models for AM (scooter), A1/A2/A (motorcycle), B (hatchback/sedan/SUV), BE (SUV + trailer), C1/C/C1E/CE (12t truck + trailer), D1/D/D1E/DE (city bus + trailer), and L/T (agricultural tractor + trailer).\n"
+                "- 3-Row Floating Controls (No Background Box): Row 1 features 5 circular black-and-white category icons in strict AM — B — C — D — L order selectable by click, horizontal touch swipe, or Left/Right arrow keys; Row 2 shows the localized category description, circular subcategory icons (AM/A1/A2/A, B/BE, C1/C/C1E/CE, D1/D/D1E/DE, L/T), and a Vehicle Parameters quick button (full customization coming in v0.6.6).\n"
+                "- Address Picker, Yellow Play Button & Game Modes Menu: Row 3 centers a larger yellow circular Play button (black ▶ triangle, no START text), flanked on the left by an oval current-address button with a dropdown (address search, GPS geolocation, and Pick on map) and on the right by a Game Modes menu (Free Drive active by default, Driving Lessons, Driving Exam, plus Demo Drive, Street Tour, Theory Lessons, Favorite Routes, and Study marked Coming soon).",
+            [DS_LANG_DE] =
+                "- Minimalistischer Startbildschirm & obere Leiste: komplett überarbeitetes Hauptmenü mit freier 3D-Vollbildansicht, Einstellungs-Zahnrad oben links („Was ist neu“ / Versionsverlauf in die Einstellungen verschoben) und Vollbild-Umschalter oben rechts (Fullscreen API).\n"
+                "- 360°-3D-Fahrzeugvorschau für alle Klassen: das gewählte 3D-Fahrzeug steht zentriert in der realen Umgebung mit ruhiger, gleichmäßiger Kreisbewegung der Kamera auf Desktop sowie Mobilgeräten im Hoch- und Querformat — jetzt inkl. 3D-Modellen für AM (Roller), A1/A2/A (Motorrad), B (PKW), BE (SUV + Anhänger), C1/C/C1E/CE (LKW + Anhänger), D1/D/D1E/DE (Stadtbus + Anhänger) und L/T (Traktor + Anhänger).\n"
+                "- 3 schwebende Bedienreihen ohne Hintergrundbox: Reihe 1 mit 5 runden Schwarz-Weiß-Kategorie-Icons in exakter Reihenfolge AM — B — C — D — L per Klick, Wischgeste (Swipe) oder Pfeiltasten; Reihe 2 mit lokalisierter Kurzbeschreibung, runden Unterklassen-Icons (AM/A1/A2/A, B/BE, C1/C/C1E/CE, D1/D/D1E/DE, L/T) und Fahrzeugparameter-Button (volles Tuning folgt in v0.6.6).\n"
+                "- Adresswahl, gelber Play-Button & Spielmodi: Reihe 3 mit großem gelbem Play-Button in der Mitte (schwarzes ▶-Dreieck ohne START-Text), links ovaler Adress-Button mit Suche, GPS-Ortung und „Auf Karte wählen“, rechts Spielmodi-Menü (Freie Fahrt als Standard, Fahrstunden, Fahrprüfung sowie Demonstrationsfahrt, Straßentour, Theorieunterricht, Favoriten-Routen und Lernen als „Demnächst“).",
+            [DS_LANG_RU] =
+                "- Обновлённый стартовый экран и верхняя панель: главное меню полностью переработано без фоновых подложек; слева вверху — кнопка настроек (шестерёнка), внутрь которой перенесена «История версий / Что нового», справа вверху — кнопка полноэкранного режима (Fullscreen API).\n"
+                "- 3D-превью транспорта с плавным круговым вращением камеры: выбранный 3D-транспорт отображается в центре живого 3D-мира с медленным плавным облётом камеры по кругу на десктопе и смартфонах (портрет и ландшафт) — добавлены 3D-модели для всех категорий AM (скутер), A1/A2/A (мотоцикл), B (легковые), BE (прицеп), C1/C/C1E/CE (грузовик и автопоезд), D1/D/D1E/DE (автобус и прицеп) и L/T (трактор и прицеп).\n"
+                "- 3 ряда минималистичного управления внизу (чёрные кнопки с белыми символами): Ряд 1 — 5 отдельных круглых иконок строго в порядке AM — B — C — D — L с выбором кликом, горизонтальным свайпом и стрелками клавиатуры; Ряд 2 — краткое описание выбранной категории на текущем языке, маленькие круглые иконки подкатегорий (AM/A1/A2/A, B/BE, C1/C/C1E/CE, D1/D/D1E/DE, L/T) и кнопка «Настройки транспорта» (расширенное меню параметров появится в v0.6.6).\n"
+                "- Адрес, жёлтая кнопка Play и Режимы игры: Ряд 3 — по центру крупная круглая жёлтая кнопка Play с чёрным треугольником ▶ (без надписи START); слева — овальная чёрная кнопка текущего адреса с выпадающей панелью (поиск адреса, геолокация и «Выбрать на карте»); справа — кнопка «Режимы игры» со списком из 8 режимов (Свободная езда активна по умолчанию, Уроки вождения, Экзамен по вождению, а также Показательная поездка, Тур по улицам, Уроки теории, Маршруты из избранного и Учёба с пометкой «Скоро»).",
+            [DS_LANG_ES] =
+                "- Nuevo menú de inicio y barra superior: rediseño minimalista con vista 3D limpia a pantalla completa, botón de Ajustes arriba a la izquierda (el historial de versiones / Novedades pasa dentro de Ajustes) y botón de Pantalla completa arriba a la derecha (Fullscreen API).\n"
+                "- Vista previa 3D giratoria 360° para todas las categorías: el vehículo seleccionado se muestra centrado con una órbita lenta y fluida en escritorio y móvil (vertical y horizontal), ahora con modelos 3D para AM, A1/A2/A, B, BE, C1/C/C1E/CE, D1/D/D1E/DE y L/T.\n"
+                "- 3 filas flotantes sin fondo: Fila 1 con 5 iconos circulares negros/blancos en orden AM — B — C — D — L seleccionables por clic, gesto táctil lateral o flechas; Fila 2 con descripción localizada, subcategorías circulares y botón de parámetros del vehículo (personalización completa en v0.6.6).\n"
+                "- Selector de dirección, botón Play amarillo y Modos de juego: Fila 3 con botón Play circular amarillo más grande (triángulo negro ▶ sin texto START), a la izquierda botón ovalado con la dirección actual (búsqueda, geolocalización GPS y «Elegir en el mapa») y a la derecha menú con los 8 modos de juego (Conducción libre activa por defecto, Clases, Examen y modos próximos marcados «Próximamente»).",
+            [DS_LANG_FR] =
+                "- Écran d'accueil repensé et barre supérieure : menu principal épuré sur vue 3D plein écran, bouton Paramètres en haut à gauche (l'historique des versions / Nouveautés est déplacé dans Paramètres) et bouton Plein écran en haut à droite (Fullscreen API).\n"
+                "- Aperçu 3D rotatif à 360° pour toutes les catégories : le véhicule choisi reste centré avec une rotation lente et continue de la caméra sur ordinateur et mobile (portrait et paysage), avec modèles 3D pour AM, A1/A2/A, B, BE, C1/C/C1E/CE, D1/D/D1E/DE et L/T.\n"
+                "- 3 rangées flottantes sans fond : Rangée 1 avec 5 icônes rondes noires/blanches dans l'ordre AM — B — C — D — L (clic, glissement tactile ou flèches) ; Rangée 2 avec description traduite, sous-catégories circulaires et bouton Paramètres du véhicule (personnalisation complète prévue en v0.6.6).\n"
+                "- Adresse, bouton Play jaune et Modes de jeu : Rangée 3 centrée autour d'un bouton Play rond jaune plus grand (triangle noir ▶ sans texte START), à gauche bouton ovale d'adresse (recherche, géolocalisation GPS et « Choisir sur la carte ») et à droite menu des 8 modes de jeu (Conduite libre par défaut, Leçons, Examen et modes à venir marqués « Bientôt »).",
+        },
+    },
+    {
         .version = "0.6.4",
         .date = "2026-12",
         .title = {

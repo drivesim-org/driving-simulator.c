@@ -2,6 +2,62 @@
   "schema_version": 1,
   "vehicles": [
     {
+      "id": "city_scooter_am",
+      "license_category": "AM",
+      "config": "assets/vehicles/city_scooter_am/vehicle.json",
+      "model": "assets/vehicles/city_scooter_am/model.glb",
+      "name": {
+        "en": "Berlin Urban Scooter (45 km/h · AM)",
+        "de": "Berlin Stadtroller (45 km/h · AM)",
+        "ru": "Берлин Городской скутер (45 км/ч · AM)",
+        "es": "Scooter Urbano Berlín (45 km/h · AM)",
+        "fr": "Scooter Urbain Berlin (45 km/h · AM)"
+      },
+      "description": {
+        "en": "Nimble European 50 cc / electric city moped capped at 45 km/h for Category AM.",
+        "de": "Wendiger Kleinkraftroller bis 45 km/h für die Führerscheinklasse AM.",
+        "ru": "Лёгкий городской мопед/скутер до 45 км/ч для категории AM.",
+        "es": "Ciclomotor urbano ágil limitado a 45 km/h para la categoría AM.",
+        "fr": "Cyclomoteur urbain agile limité à 45 km/h pour la catégorie AM."
+      },
+      "power_kw": 4,
+      "length_m": 1.88,
+      "mass_kg": 108,
+      "body_rgb": [
+        0.1,
+        0.56,
+        0.78
+      ]
+    },
+    {
+      "id": "sport_moto_a",
+      "license_category": "A",
+      "config": "assets/vehicles/sport_moto_a/vehicle.json",
+      "model": "assets/vehicles/sport_moto_a/model.glb",
+      "name": {
+        "en": "Bavaria Naked Sport (A1 / A2 / A)",
+        "de": "Bayern Naked-Bike (A1 / A2 / A)",
+        "ru": "Бавария Нейкед-Спорт (A1 / A2 / A)",
+        "es": "Moto Naked Baviera (A1 / A2 / A)",
+        "fr": "Roadster Bavière (A1 / A2 / A)"
+      },
+      "description": {
+        "en": "Agile German naked roadster motorcycle with USD forks and responsive acceleration.",
+        "de": "Dynamisches deutsches Naked-Bike mit USD-Gabel und direktem Handling.",
+        "ru": "Динамичный немецкий дорожный мотоцикл с перевёрнутой вилкой и резким разгоном.",
+        "es": "Motocicleta naked alemana ágil con horquilla invertida y gran respuesta.",
+        "fr": "Roadster allemand agile à fourche inversée et accélération vive."
+      },
+      "power_kw": 62,
+      "length_m": 2.12,
+      "mass_kg": 198,
+      "body_rgb": [
+        0.76,
+        0.1,
+        0.12
+      ]
+    },
+    {
       "id": "compact_hatch",
       "license_category": "B",
       "config": "assets/vehicles/compact_hatch/vehicle.json",
@@ -139,6 +195,146 @@
         0.1,
         0.25,
         0.44
+      ]
+    },
+    {
+      "id": "box_truck_ce",
+      "license_category": "CE",
+      "config": "assets/vehicles/box_truck_ce/vehicle.json",
+      "model": "assets/vehicles/box_truck_c/model.glb",
+      "name": {
+        "en": "Munich Euro-6 Truck + Freight Trailer (C1E / CE)",
+        "de": "München Euro-6 LKW + Anhänger (C1E / CE)",
+        "ru": "Мюнхен Фургон + Грузовой прицеп (C1E / CE)",
+        "es": "Camión Múnich + Remolque Pesado (C1E / CE)",
+        "fr": "Camion Porteur + Remorque Lourde (C1E / CE)"
+      },
+      "description": {
+        "en": "Heavy commercial distribution truck coupled to a 6.2 m tandem box trailer (C1E / CE).",
+        "de": "Schwerer Verteiler-LKW mit 6,2-m-Tandem-Kofferanhänger (Klasse C1E / CE).",
+        "ru": "Тяжёлый автопоезд: фургон 12 т с двухосным грузовым прицепом 6,2 м (C1E / CE).",
+        "es": "Camión comercial con remolque tándem de 6,2 m para categorías C1E / CE.",
+        "fr": "Camion porteur attelé à une remorque tandem de 6,2 m (catégories C1E / CE)."
+      },
+      "power_kw": 265,
+      "length_m": 14.2,
+      "mass_kg": 14800,
+      "body_rgb": [
+        0.1,
+        0.25,
+        0.44
+      ]
+    },
+    {
+      "id": "city_bus_d",
+      "license_category": "D",
+      "config": "assets/vehicles/city_bus_d/vehicle.json",
+      "model": "assets/vehicles/city_bus_d/model.glb",
+      "name": {
+        "en": "Hesse City Low-Floor Bus (11.4m · D1 / D)",
+        "de": "Hessen Niederflur-Stadtbus (11,4 m · D1 / D)",
+        "ru": "Гессен Низкопольный автобус (11,4 м · D1 / D)",
+        "es": "Autobús Urbano Hesse (11,4 m · D1 / D)",
+        "fr": "Bus Urbain Plancher Bas (11,4 m · D1 / D)"
+      },
+      "description": {
+        "en": "Modern 11.4 m German city transit bus with panoramic glazing and long 5.85 m wheelbase.",
+        "de": "Moderner 11,4-m-Linienbus mit Panoramaverglasung und langem 5,85-m-Radstand.",
+        "ru": "Современный немецкий городской автобус 11,4 м с панорамным остеклением и длинной базой.",
+        "es": "Autobús urbano alemán de 11,4 m con grandes ventanas panorámicas.",
+        "fr": "Autobus urbain allemand de 11,4 m à vitrage panoramique et empattement long."
+      },
+      "power_kw": 220,
+      "length_m": 11.4,
+      "mass_kg": 12800,
+      "body_rgb": [
+        0.06,
+        0.42,
+        0.78
+      ]
+    },
+    {
+      "id": "city_bus_de",
+      "license_category": "DE",
+      "config": "assets/vehicles/city_bus_de/vehicle.json",
+      "model": "assets/vehicles/city_bus_d/model.glb",
+      "name": {
+        "en": "Hesse Bus + Luggage Trailer (D1E / DE)",
+        "de": "Hessen Bus + Gepäckanhänger (D1E / DE)",
+        "ru": "Гессен Автобус + Багажный прицеп (D1E / DE)",
+        "es": "Autobús Hesse + Remolque (D1E / DE)",
+        "fr": "Bus Hesse + Remorque Bagages (D1E / DE)"
+      },
+      "description": {
+        "en": "11.4 m city/touring bus coupled with an articulated 3.8 m tandem luggage trailer (D1E / DE).",
+        "de": "11,4-m-Bus mit 3,8-m-Gepäckanhänger (Klasse D1E / DE, StVO-Limit 80 km/h).",
+        "ru": "Автобус 11,4 м с двухосным багажным прицепом 3,8 м (D1E / DE, лимит 80 км/ч).",
+        "es": "Autobús de 11,4 m con remolque de equipaje de 3,8 m (D1E / DE).",
+        "fr": "Autobus de 11,4 m attelé à une remorque à bagages de 3,8 m (D1E / DE)."
+      },
+      "power_kw": 240,
+      "length_m": 15.6,
+      "mass_kg": 15200,
+      "body_rgb": [
+        0.06,
+        0.42,
+        0.78
+      ]
+    },
+    {
+      "id": "farm_tractor_l",
+      "license_category": "LT",
+      "config": "assets/vehicles/farm_tractor_l/vehicle.json",
+      "model": "assets/vehicles/farm_tractor_l/model.glb",
+      "name": {
+        "en": "Allgäu Agro Tractor (40 km/h · L)",
+        "de": "Allgäu Agrar-Traktor (40 km/h · L)",
+        "ru": "Альгой Трактор (40 км/ч · L)",
+        "es": "Tractor Agrícola Allgäu (40 km/h · L)",
+        "fr": "Tracteur Agricole Allgäu (40 km/h · L)"
+      },
+      "description": {
+        "en": "Heavy-torque German agricultural tractor with panoramic ROPS cab and 40 km/h Category L cap.",
+        "de": "Drehmomentstarker deutscher Agrar-Traktor mit Panoramakabine (Klasse L bis 40 km/h).",
+        "ru": "Тяговитый немецкий сельскохозяйственный трактор с высокой кабиной (категория L до 40 км/ч).",
+        "es": "Tractor agrícola alemán con cabina panorámica limitado a 40 km/h (categoría L).",
+        "fr": "Tracteur agricole allemand à cabine panoramique limité à 40 km/h (catégorie L)."
+      },
+      "power_kw": 118,
+      "length_m": 4.65,
+      "mass_kg": 6400,
+      "body_rgb": [
+        0.12,
+        0.48,
+        0.16
+      ]
+    },
+    {
+      "id": "farm_tractor_t",
+      "license_category": "LT",
+      "config": "assets/vehicles/farm_tractor_t/vehicle.json",
+      "model": "assets/vehicles/farm_tractor_l/model.glb",
+      "name": {
+        "en": "Allgäu Heavy Tractor + Farm Trailer (60 km/h · T)",
+        "de": "Allgäu Großtraktor + Agraranhänger (60 km/h · T)",
+        "ru": "Альгой Трактор + Прицеп (60 км/ч · T)",
+        "es": "Tractor Pesado + Remolque Agrícola (60 km/h · T)",
+        "fr": "Tracteur Lourd + Remorque Agricole (60 km/h · T)"
+      },
+      "description": {
+        "en": "High-speed 60 km/h agricultural tractor with articulated 5.2 m tandem trailer (Category T).",
+        "de": "Schnelllaufender 60-km/h-Traktor mit 5,2-m-Tandemanhänger für Klasse T.",
+        "ru": "Скоростной трактор (до 60 км/ч) с двухосным сельскохозяйственным прицепом 5,2 м (категория T).",
+        "es": "Tractor rápido de 60 km/h con remolque agrícola tándem de 5,2 m (categoría T).",
+        "fr": "Tracteur rapide 60 km/h avec remorque agricole tandem de 5,2 m (catégorie T)."
+      },
+      "power_kw": 165,
+      "length_m": 10.2,
+      "mass_kg": 11200,
+      "body_rgb": [
+        0.12,
+        0.48,
+        0.16
       ]
     }
   ]
