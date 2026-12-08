@@ -277,7 +277,7 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
 }
 .start-popover-addr { right: 0; width: 310px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 9px; }
 .start-popover-modes { left: 0; width: 316px; max-width: calc(100vw - 24px); padding: 8px; }
-.start-popover-veh { right: 0; width: 292px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 10px; }
+.start-popover-veh { right: 0; width: 316px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 10px; }
 
 .start-popover-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -366,32 +366,55 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
   background: rgba(255, 255, 255, 0.11); color: rgba(255, 255, 255, 0.78); flex-shrink: 0;
 }
 
-/* Vehicle Parameters Quick Popover Elements */
-.veh-params-section { display: flex; flex-direction: column; gap: 6px; }
-.veh-params-label { font-size: 0.76rem; font-weight: 700; color: rgba(255, 255, 255, 0.68); }
+/* v0.6.6 Vehicle Parameters Popover Elements (Minimalist Black & White Style) */
+.veh-params-body { display: flex; flex-direction: column; gap: 11px; }
+.veh-params-section { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.10); }
+.veh-params-label, .vp-group-label {
+  font-size: 0.71rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;
+  color: rgba(255, 255, 255, 0.58);
+}
+.vp-group { display: flex; flex-direction: column; gap: 6px; }
+.vp-trans-list { display: flex; flex-direction: column; gap: 5px; }
+.vp-option-btn {
+  width: 100%; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.05);
+  color: #ffffff; border-radius: 10px; padding: 8px 10px; font-family: inherit;
+  font-size: 0.79rem; font-weight: 600; line-height: 1.25;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  text-align: left; cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.vp-option-btn:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.40); }
+.vp-option-btn.active {
+  background: #ffffff; color: #0b0d12; border-color: #ffffff; font-weight: 800;
+}
+.vp-option-chk { font-size: 0.82rem; font-weight: 900; flex-shrink: 0; }
+.vp-seg-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.vp-seg-row.vp-seg-single { grid-template-columns: 1fr; }
+.vp-pill-btn {
+  border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.06);
+  color: #ffffff; border-radius: 9px; padding: 7px 6px; font-family: inherit;
+  font-size: 0.78rem; font-weight: 700; text-align: center; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.vp-pill-btn:hover { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.42); }
+.vp-pill-btn.active {
+  background: #ffffff; color: #0b0d12; border-color: #ffffff; font-weight: 800;
+}
+.vp-ps-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.vp-ps-grid.vp-ps-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .veh-params-models { display: flex; flex-direction: column; gap: 5px; }
 .vp-model-btn {
   width: 100%; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.05);
   color: #ffffff; border-radius: 10px; padding: 7px 9px; font-family: inherit;
   display: flex; align-items: center; gap: 9px; text-align: left; cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
 }
 .vp-model-btn:hover { background: rgba(255, 255, 255, 0.11); }
-.vp-model-btn.selected { border-color: #facc15; background: rgba(250, 204, 21, 0.15); }
+.vp-model-btn.selected { border-color: #ffffff; background: rgba(255, 255, 255, 0.16); }
 .vp-swatch { width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0; border: 1.5px solid rgba(255, 255, 255, 0.45); }
 .vp-model-name { font-size: 0.80rem; font-weight: 700; line-height: 1.2; }
 .vp-model-meta { font-size: 0.70rem; color: rgba(255, 255, 255, 0.58); }
-.veh-params-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.veh-params-seg { display: inline-flex; background: rgba(255, 255, 255, 0.08); border-radius: 9px; padding: 2px; gap: 2px; }
-.vp-seg-btn {
-  border: none; background: transparent; color: rgba(255, 255, 255, 0.72);
-  font-family: inherit; font-size: 0.75rem; font-weight: 800; padding: 4px 10px;
-  border-radius: 7px; cursor: pointer;
-}
-.vp-seg-btn.active { background: #facc15; color: #0c0f14; }
-.veh-params-soon {
-  font-size: 0.73rem; color: rgba(255, 255, 255, 0.58); text-align: center;
-  padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.10); line-height: 1.35;
-}
 
 /* Driving HUD (v0.6.4: clean top bar with ONLY StVO signs, street name & ⋮ dropdown menu) */
 .hud-root { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
@@ -679,7 +702,28 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
   padding: 3px 9px; font-size: 0.76rem; font-weight: 700; display: flex; align-items: center; gap: 5px;
 }
 
-.mt-bar { display: flex; gap: 6px; align-items: center; }
+.mt-bar { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
+.hud-clutch-wrap { display: flex; align-items: center; }
+.hud-clutch-slider {
+  position: relative; width: 126px; height: 28px; border-radius: 9px;
+  border: 1.5px solid #93c5fd; background: #eff6ff; overflow: hidden;
+  cursor: ew-resize; touch-action: none; user-select: none; -webkit-user-select: none;
+  display: flex; align-items: center; justify-content: space-between; padding: 0 8px;
+}
+.hud-clutch-fill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
+  background: linear-gradient(90deg, #3b82f6 0%, #1d4ed8 100%);
+  pointer-events: none; transition: width 0.04s linear;
+}
+.hud-clutch-lbl, .hud-clutch-pct {
+  position: relative; z-index: 1; font-size: 0.72rem; font-weight: 800;
+  color: #1e3a8a; pointer-events: none; font-variant-numeric: tabular-nums;
+}
+.hud-clutch-slider.pressed { border-color: #1d4ed8; }
+.hud-clutch-slider.pressed .hud-clutch-lbl,
+.hud-clutch-slider.pressed .hud-clutch-pct {
+  color: #ffffff; text-shadow: 0 1px 2px rgba(15, 23, 42, 0.55);
+}
 .cluster-actions { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; }
 .btn-chip {
   border: 1px solid var(--border); background: var(--bg-surface); color: var(--text-primary);
@@ -802,6 +846,12 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
 }
 .pedal-label { position: relative; z-index: 1; font-size: 0.74rem; font-weight: 900; letter-spacing: 0.03em; }
 
+.touch-clutch { border-color: rgba(37, 99, 235, 0.65); color: #1d4ed8; }
+.touch-clutch .pedal-label { font-size: 0.64rem; letter-spacing: 0.01em; }
+.touch-clutch .pedal-fill { background: linear-gradient(0deg, rgba(37, 99, 235, 0.84) 0%, rgba(96, 165, 250, 0.48) 100%); }
+.touch-clutch.pressed { border-color: #1d4ed8; color: #ffffff; }
+.touch-clutch.pressed .pedal-pct, .touch-clutch.pressed .pedal-label { text-shadow: 0 1px 3px rgba(30, 58, 138, 0.65); }
+
 .touch-brake { border-color: rgba(217, 45, 32, 0.62); color: var(--danger); }
 .touch-brake .pedal-fill { background: linear-gradient(0deg, rgba(217, 45, 32, 0.82) 0%, rgba(239, 68, 68, 0.48) 100%); }
 .touch-brake.pressed { border-color: var(--danger); color: #ffffff; }
@@ -843,10 +893,14 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
   background: linear-gradient(180deg, #fef9c3 0%, #fde047 50%, #facc15 100%);
   box-shadow: 0 4px 14px rgba(234, 179, 8, 0.65);
 }
-@media (max-width: 390px) {
-  .touch-steer-slider { width: 122px; height: 50px; }
+@media (max-width: 420px) {
+  .touch-right { gap: 6px; }
+  .touch-steer-slider { width: 114px; height: 50px; }
   .steer-thumb { width: 12px; height: 36px; margin-left: -6px; margin-top: -18px; }
-  .touch-pedal { width: 52px; height: 76px; }
+  .touch-pedal { width: 48px; height: 76px; }
+  .pedal-label { font-size: 0.66rem; }
+  .touch-clutch .pedal-label { font-size: 0.60rem; }
+  .hud-clutch-slider { width: 118px; height: 26px; }
 }
 
 /* Modals */

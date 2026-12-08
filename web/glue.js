@@ -7,8 +7,9 @@
 // C23 simulation state onto the minimalist HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.6.5-1';
+  const ASSET_VER = '0.6.6-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
+  const VEH_PARAMS_KEY = 'drivesim2_veh_params_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
   const LANG_MANUAL_KEY = 'drivesim2_lang_manual_v1';
   const MINIMAP_POS_KEY = 'drivesim2_minimap_pos_v1';
@@ -72,6 +73,11 @@
     SUBDESC_B: 167, SUBDESC_BE: 168, SUBDESC_C1: 169, SUBDESC_C: 170,
     SUBDESC_C1E: 171, SUBDESC_CE: 172, SUBDESC_D1: 173, SUBDESC_D: 174,
     SUBDESC_D1E: 175, SUBDESC_DE: 176, SUBDESC_L: 177, SUBDESC_T: 178,
+    TRANS_AUTO_SHORT: 179, TRANS_MANUAL_SHORT: 180, TRANS_MANUAL_ASSIST: 181,
+    TRANS_MANUAL_CLUTCH: 182, TRANS_CVT: 183, TRANS_CVT_STEPLESS: 184,
+    ENGINE_POWER_PS: 185, CARGO_LOAD: 186, LOAD_EMPTY: 187, LOAD_LOADED: 188,
+    BUS_TYPE: 189, BUS_CITY: 190, BUS_INTERCITY: 191, CLUTCH: 192,
+    TRANS_AUTO_FULL: 193,
   };
 
   // Start Screen 5 Main Categories (strict order AM — B — C — D — L) & Subcategories
@@ -129,6 +135,57 @@
     },
   ];
 
+  // v0.6.6 Per-Category Vehicle Parameters & Defaults (persisted separately per category in localStorage)
+  const CATEGORY_TUNING = {
+    AM: {
+      transStyle: 'seg',
+      transOptions: [
+        { value: 3, strId: STR.TRANS_CVT },
+        { value: 2, strId: STR.TRANS_MANUAL_SHORT },
+      ],
+      psOptions: [3, 15, 48, 100],
+      defaults: { trans: 3, ps: 3, loaded: false, busType: 0 },
+    },
+    B: {
+      transStyle: 'list',
+      transOptions: [
+        { value: 0, strId: STR.TRANS_AUTO_FULL },
+        { value: 2, strId: STR.TRANS_MANUAL_ASSIST },
+        { value: 1, strId: STR.TRANS_MANUAL_CLUTCH },
+      ],
+      psOptions: [60, 75, 95, 115, 150, 200],
+      defaults: { trans: 0, ps: 150, loaded: false, busType: 0 },
+    },
+    C: {
+      transStyle: 'seg',
+      transOptions: [
+        { value: 0, strId: STR.TRANS_AUTO_SHORT },
+        { value: 2, strId: STR.TRANS_MANUAL_SHORT },
+      ],
+      psOptions: [180, 280, 420, 540],
+      hasLoad: true,
+      defaults: { trans: 0, ps: 280, loaded: false, busType: 0 },
+    },
+    D: {
+      transStyle: 'seg',
+      transOptions: [
+        { value: 0, strId: STR.TRANS_AUTO_SHORT },
+      ],
+      psOptions: [250, 320, 400],
+      hasBusType: true,
+      defaults: { trans: 0, ps: 320, loaded: false, busType: 0 },
+    },
+    L: {
+      transStyle: 'seg',
+      transOptions: [
+        { value: 2, strId: STR.TRANS_MANUAL_SHORT },
+        { value: 3, strId: STR.TRANS_CVT_STEPLESS },
+      ],
+      psOptions: [60, 120, 200, 300],
+      defaults: { trans: 2, ps: 120, loaded: false, busType: 0 },
+    },
+  };
+
   // Start Screen Game Modes (strict order 1..8; #1 Free Drive active by default)
   const GAME_MODES = [
     { id: 'free_drive',      strId: STR.MODE_FREE_DRIVE,      available: true },
@@ -153,6 +210,7 @@
   let selectedMainCat = 'B';
   let selectedSubCat = 'B';
   const lastSubByMain = { AM: 'AM', B: 'B', C: 'C', D: 'D', L: 'L' };
+  let vehParamsByCat = {};
   let preferredBVehicleId = 'compact_hatch';
   let selectedVehicleId = 'compact_hatch';
   let selectedGameMode = 'free_drive';
@@ -176,9 +234,15 @@
   let lastLiveWeatherFetchMs = 0;
   let liveWeatherInFlight = false;
 
-  // Input state (merged keyboard + proportional analog touch steering/pedals + Web Gamepad)
+  // Input state (merged keyboard + proportional analog touch steering/pedals + HUD clutch slider + Web Gamepad)
   const keys = new Set();
-  const touch = { steerVal: 0.0, steerDragging: false, gasVal: 0.0, brakeVal: 0.0, clutch: false, horn: false };
+  let keyClutchVal = 0.0;
+  const touch = {
+    steerVal: 0.0, steerDragging: false,
+    gasVal: 0.0, brakeVal: 0.0,
+    clutchVal: 0.0, hudClutchVal: 0.0, hudClutchDragging: false,
+    horn: false,
+  };
   const prevGpBtns = new Set();
 
   function detectBrowserLangIdx() {
@@ -686,6 +750,242 @@
     }
   }
 
+  function getCategoryTuningSpec(mainCode) {
+    return CATEGORY_TUNING[mainCode] || CATEGORY_TUNING.B;
+  }
+
+  function sanitizeCatParams(mainCode, raw) {
+    const spec = getCategoryTuningSpec(mainCode);
+    const d = spec.defaults;
+    const obj = (raw && typeof raw === 'object') ? raw : {};
+    const tVal = Number(obj.trans);
+    const psVal = Number(obj.ps);
+    return {
+      trans: spec.transOptions.some((o) => o.value === tVal) ? tVal : d.trans,
+      ps: spec.psOptions.includes(psVal) ? psVal : d.ps,
+      loaded: spec.hasLoad ? !!obj.loaded : false,
+      busType: spec.hasBusType ? (Number(obj.busType) === 1 ? 1 : 0) : 0,
+    };
+  }
+
+  function loadVehParams() {
+    let parsed = {};
+    try {
+      const raw = localStorage.getItem(VEH_PARAMS_KEY);
+      if (raw) parsed = JSON.parse(raw) || {};
+    } catch (_) {}
+    const next = {};
+    for (const code of Object.keys(CATEGORY_TUNING)) {
+      next[code] = sanitizeCatParams(code, parsed[code]);
+    }
+    vehParamsByCat = next;
+  }
+
+  function saveVehParams() {
+    try {
+      localStorage.setItem(VEH_PARAMS_KEY, JSON.stringify(vehParamsByCat));
+    } catch (_) {}
+  }
+
+  function getCatParams(mainCode) {
+    const code = CATEGORY_TUNING[mainCode] ? mainCode : 'B';
+    if (!vehParamsByCat[code]) {
+      vehParamsByCat[code] = sanitizeCatParams(code, null);
+    }
+    return vehParamsByCat[code];
+  }
+
+  function applyCategoryTuning(mainCode, persistSettings = true) {
+    if (!ready) return;
+    const p = getCatParams(mainCode);
+    if (Module._ds_set_vehicle_tuning) {
+      Module._ds_set_vehicle_tuning(p.trans, p.ps, p.loaded ? 1 : 0, p.busType);
+    } else {
+      Module._ds_set_transmission(p.trans);
+    }
+    if (persistSettings) saveSettings();
+  }
+
+  function renderVehParamsPopover() {
+    const body = $('veh-params-body');
+    if (!body || !ready) return;
+    const mainCode = CATEGORY_TUNING[selectedMainCat] ? selectedMainCat : 'B';
+    const spec = getCategoryTuningSpec(mainCode);
+    const cur = getCatParams(mainCode);
+    body.innerHTML = '';
+
+    // 1. Transmission group
+    const trGroup = document.createElement('div');
+    trGroup.className = 'vp-group';
+    const trLbl = document.createElement('div');
+    trLbl.className = 'vp-group-label';
+    trLbl.textContent = t(STR.TRANSMISSION);
+    trGroup.appendChild(trLbl);
+
+    if (spec.transStyle === 'list') {
+      const list = document.createElement('div');
+      list.className = 'vp-trans-list';
+      list.setAttribute('role', 'radiogroup');
+      for (const opt of spec.transOptions) {
+        const isAct = cur.trans === opt.value;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `vp-option-btn${isAct ? ' active' : ''}`;
+        btn.dataset.vpTrans = String(opt.value);
+        btn.setAttribute('role', 'radio');
+        btn.setAttribute('aria-checked', isAct ? 'true' : 'false');
+        const txt = document.createElement('span');
+        txt.textContent = t(opt.strId);
+        btn.appendChild(txt);
+        if (isAct) {
+          const chk = document.createElement('span');
+          chk.className = 'vp-option-chk';
+          chk.textContent = '✓';
+          btn.appendChild(chk);
+        }
+        btn.addEventListener('click', () => {
+          audio.ensure();
+          cur.trans = opt.value;
+          saveVehParams();
+          applyCategoryTuning(mainCode, true);
+          renderVehParamsPopover();
+        });
+        list.appendChild(btn);
+      }
+      trGroup.appendChild(list);
+    } else {
+      const row = document.createElement('div');
+      row.className = `vp-seg-row${spec.transOptions.length === 1 ? ' vp-seg-single' : ''}`;
+      row.setAttribute('role', 'radiogroup');
+      for (const opt of spec.transOptions) {
+        const isAct = cur.trans === opt.value;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `vp-pill-btn${isAct ? ' active' : ''}`;
+        btn.dataset.vpTrans = String(opt.value);
+        btn.setAttribute('role', 'radio');
+        btn.setAttribute('aria-checked', isAct ? 'true' : 'false');
+        btn.textContent = t(opt.strId);
+        btn.addEventListener('click', () => {
+          audio.ensure();
+          cur.trans = opt.value;
+          saveVehParams();
+          applyCategoryTuning(mainCode, true);
+          renderVehParamsPopover();
+        });
+        row.appendChild(btn);
+      }
+      trGroup.appendChild(row);
+    }
+    body.appendChild(trGroup);
+
+    // 2. Engine Power (PS) group
+    const psGroup = document.createElement('div');
+    psGroup.className = 'vp-group';
+    const psLbl = document.createElement('div');
+    psLbl.className = 'vp-group-label';
+    psLbl.textContent = t(STR.ENGINE_POWER_PS);
+    psGroup.appendChild(psLbl);
+
+    const psGrid = document.createElement('div');
+    psGrid.className = `vp-ps-grid${spec.psOptions.length === 4 ? ' vp-ps-4' : ''}`;
+    psGrid.setAttribute('role', 'radiogroup');
+    for (const psVal of spec.psOptions) {
+      const isAct = cur.ps === psVal;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `vp-pill-btn${isAct ? ' active' : ''}`;
+      btn.dataset.vpPs = String(psVal);
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', isAct ? 'true' : 'false');
+      btn.textContent = `${psVal} PS`;
+      btn.addEventListener('click', () => {
+        audio.ensure();
+        cur.ps = psVal;
+        saveVehParams();
+        applyCategoryTuning(mainCode, true);
+        renderVehParamsPopover();
+      });
+      psGrid.appendChild(btn);
+    }
+    psGroup.appendChild(psGrid);
+    body.appendChild(psGroup);
+
+    // 3a. Category C Cargo Load (Empty / Loaded)
+    if (spec.hasLoad) {
+      const loadGroup = document.createElement('div');
+      loadGroup.className = 'vp-group';
+      const loadLbl = document.createElement('div');
+      loadLbl.className = 'vp-group-label';
+      loadLbl.textContent = t(STR.CARGO_LOAD);
+      loadGroup.appendChild(loadLbl);
+
+      const loadRow = document.createElement('div');
+      loadRow.className = 'vp-seg-row';
+      loadRow.setAttribute('role', 'radiogroup');
+      [
+        { val: false, strId: STR.LOAD_EMPTY },
+        { val: true, strId: STR.LOAD_LOADED },
+      ].forEach((opt) => {
+        const isAct = !!cur.loaded === opt.val;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `vp-pill-btn${isAct ? ' active' : ''}`;
+        btn.dataset.vpLoad = opt.val ? '1' : '0';
+        btn.setAttribute('role', 'radio');
+        btn.setAttribute('aria-checked', isAct ? 'true' : 'false');
+        btn.textContent = t(opt.strId);
+        btn.addEventListener('click', () => {
+          audio.ensure();
+          cur.loaded = opt.val;
+          saveVehParams();
+          applyCategoryTuning(mainCode, true);
+          renderVehParamsPopover();
+        });
+        loadRow.appendChild(btn);
+      });
+      loadGroup.appendChild(loadRow);
+      body.appendChild(loadGroup);
+    }
+
+    // 3b. Category D Bus Type (City / Intercity)
+    if (spec.hasBusType) {
+      const busGroup = document.createElement('div');
+      busGroup.className = 'vp-group';
+      const busLbl = document.createElement('div');
+      busLbl.className = 'vp-group-label';
+      busLbl.textContent = t(STR.BUS_TYPE);
+      busGroup.appendChild(busLbl);
+
+      const busRow = document.createElement('div');
+      busRow.className = 'vp-seg-row';
+      busRow.setAttribute('role', 'radiogroup');
+      [
+        { val: 0, strId: STR.BUS_CITY },
+        { val: 1, strId: STR.BUS_INTERCITY },
+      ].forEach((opt) => {
+        const isAct = cur.busType === opt.val;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `vp-pill-btn${isAct ? ' active' : ''}`;
+        btn.dataset.vpBus = String(opt.val);
+        btn.setAttribute('role', 'radio');
+        btn.setAttribute('aria-checked', isAct ? 'true' : 'false');
+        btn.textContent = t(opt.strId);
+        btn.addEventListener('click', () => {
+          audio.ensure();
+          cur.busType = opt.val;
+          saveVehParams();
+          applyCategoryTuning(mainCode, true);
+          renderVehParamsPopover();
+        });
+        busRow.appendChild(btn);
+      });
+      busGroup.appendChild(busRow);
+      body.appendChild(busGroup);
+    }
+  }
+
   function selectSubCategory(mainCode, subCode, withAudio = true) {
     if (!ready) return;
     if (withAudio) audio.ensure();
@@ -706,6 +1006,7 @@
       selectedVehicleId = nextVeh;
       Module.ccall('ds_select_vehicle', null, ['string'], [selectedVehicleId]);
     }
+    applyCategoryTuning(main.code, false);
     saveSettings();
     renderStartCategories();
     renderStartSubSection();
@@ -717,19 +1018,6 @@
     const n = START_CATEGORIES.length;
     const next = START_CATEGORIES[((cur + delta) % n + n) % n];
     selectSubCategory(next.code, lastSubByMain[next.code] || next.defaultSub, true);
-  }
-
-  function syncVehParamsTransmission() {
-    if (!ready) return;
-    let trans = 0;
-    try {
-      const s = JSON.parse(Module.ccall('ds_get_settings_json', 'string', [], []));
-      trans = Number(s.transmission) || 0;
-    } catch (_) {}
-    const bAt = $('btn-vp-at');
-    const bMt = $('btn-vp-mt');
-    if (bAt) bAt.classList.toggle('active', trans === 0);
-    if (bMt) bMt.classList.toggle('active', trans === 1);
   }
 
   function updateStartAddressLabel() {
@@ -763,8 +1051,6 @@
     $('lbl-veh-params-title').textContent = t(STR.VEHICLE_SETTINGS);
     $('btn-close-veh-params').setAttribute('aria-label', t(STR.CLOSE));
     $('lbl-veh-model').textContent = t(STR.VEHICLE_MODEL);
-    $('lbl-veh-trans').textContent = t(STR.TRANSMISSION);
-    $('lbl-veh-params-soon').textContent = t(STR.VEHICLE_SETTINGS_SOON);
     $('inp-start-search').placeholder = t(STR.SEARCH_PLACEHOLDER);
     $('btn-start-geo').title = t(STR.MY_LOCATION);
     $('btn-start-geo').setAttribute('aria-label', t(STR.MY_LOCATION));
@@ -791,6 +1077,17 @@
     $('hud-stall-label').textContent = t(STR.ENGINE_STALLED);
     $('btn-restart-engine').textContent = t(STR.RESTART_ENGINE);
 
+    // HUD & Touch Manual Clutch localization
+    const clutchWord = t(STR.CLUTCH);
+    $('lbl-hud-clutch').textContent = clutchWord;
+    $('hud-clutch-slider').setAttribute('aria-label', clutchWord);
+    $('hud-clutch-slider').title = `${clutchWord} (Shift)`;
+    $('touch-clutch').setAttribute('aria-label', clutchWord);
+    $('touch-clutch').title = clutchWord;
+    $('lbl-touch-clutch').textContent = clutchWord.length <= 7
+      ? clutchWord.toUpperCase()
+      : `${clutchWord.slice(0, 5).toUpperCase()}.`;
+
     $('photo-title').textContent = t(STR.PHOTO_MODE);
     $('link-gmaps').textContent = t(STR.OPEN_GMAPS);
     $('link-gearth').textContent = t(STR.OPEN_GEARTH);
@@ -801,8 +1098,10 @@
     $('set-title').textContent = t(STR.SETTINGS);
     $('lbl-lang').textContent = t(STR.LANGUAGE);
     $('lbl-trans').textContent = t(STR.TRANSMISSION);
-    $('opt-trans-auto').textContent = t(STR.TRANSMISSION_AUTO);
-    $('opt-trans-manual').textContent = t(STR.TRANSMISSION_MANUAL);
+    $('opt-trans-auto').textContent = t(STR.TRANS_AUTO_FULL);
+    $('opt-trans-assist').textContent = t(STR.TRANS_MANUAL_ASSIST);
+    $('opt-trans-manual').textContent = t(STR.TRANS_MANUAL_CLUTCH);
+    $('opt-trans-cvt').textContent = t(STR.TRANS_CVT_STEPLESS);
     $('lbl-power').textContent = t(STR.ENGINE_POWER);
     $('lbl-time-mode').textContent = t(STR.TIME_MODE);
     $('opt-time-day').textContent = t(STR.TIME_DAYTIME);
@@ -1087,7 +1386,7 @@
       }
     }
 
-    syncVehParamsTransmission();
+    renderVehParamsPopover();
   }
 
   function renderStartModes() {
@@ -1367,10 +1666,15 @@
       requestAnimationFrame(() => minimapCtrl.sync());
     } else {
       keys.clear();
+      keyClutchVal = 0.0;
       touch.steerVal = 0.0;
       touch.steerDragging = false;
-      touch.clutch = touch.horn = false;
+      touch.clutchVal = 0.0;
+      touch.hudClutchVal = 0.0;
+      touch.hudClutchDragging = false;
+      touch.horn = false;
       resetAnalogPedalVisuals();
+      renderHudClutchVisual(0.0);
       renderSteerSliderThumb();
       Module._ds_input_analog_v2(0, 0, 0, 0, 0);
       const m = $('hud-more-menu');
@@ -2072,7 +2376,8 @@
     const gp = pollGamepad();
     let throttle = (keys.has('KeyW') || keys.has('ArrowUp')) ? 1.0 : touch.gasVal;
     let brake = (keys.has('KeyS') || keys.has('ArrowDown')) ? 1.0 : touch.brakeVal;
-    let clutch = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.clutch) ? 1.0 : 0.0;
+    const kbClutch = (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? Math.max(keyClutchVal, 0.35) : keyClutchVal;
+    let clutch = Math.max(kbClutch, touch.clutchVal, touch.hudClutchVal);
     let keySteer = 0.0;
     if (keys.has('KeyA') || keys.has('ArrowLeft')) keySteer += 1.0;
     if (keys.has('KeyD') || keys.has('ArrowRight')) keySteer -= 1.0;
@@ -2087,6 +2392,58 @@
       if (gp.horn) horn = 1;
     }
     Module._ds_input_analog_v2(throttle, brake, clutch, steer, horn);
+  }
+
+  function renderHudClutchVisual(val) {
+    const slider = $('hud-clutch-slider');
+    const fill = $('hud-clutch-fill');
+    const pctEl = $('hud-clutch-pct');
+    if (!slider || !fill || !pctEl) return;
+    const clamped = Math.max(0.0, Math.min(1.0, Number.isFinite(val) ? val : 0.0));
+    const pct = Math.round(clamped * 100);
+    fill.style.width = `${pct}%`;
+    pctEl.textContent = pct > 1 ? `${pct}%` : 'Shift';
+    slider.classList.toggle('pressed', pct > 22);
+    slider.setAttribute('aria-valuenow', String(pct));
+  }
+
+  function bindHudClutchSlider() {
+    const slider = $('hud-clutch-slider');
+    if (!slider) return;
+    let activePid = null;
+
+    const updateFromClientX = (clientX) => {
+      const rect = slider.getBoundingClientRect();
+      const frac = Math.max(0.0, Math.min(1.0, (clientX - rect.left) / Math.max(24, rect.width)));
+      touch.hudClutchVal = frac;
+      renderHudClutchVisual(frac);
+      pushAnalogInput();
+    };
+
+    const release = (e) => {
+      if (activePid === null || (e.pointerId !== undefined && e.pointerId !== activePid)) return;
+      activePid = null;
+      touch.hudClutchDragging = false;
+    };
+
+    slider.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      audio.ensure();
+      if (activePid !== null) return;
+      activePid = e.pointerId;
+      touch.hudClutchDragging = true;
+      try { slider.setPointerCapture(e.pointerId); } catch (_) {}
+      updateFromClientX(e.clientX);
+    });
+    slider.addEventListener('pointermove', (e) => {
+      if (activePid === null || e.pointerId !== activePid) return;
+      e.preventDefault();
+      updateFromClientX(e.clientX);
+    });
+    slider.addEventListener('pointerup', release);
+    slider.addEventListener('pointercancel', release);
+    slider.addEventListener('lostpointercapture', release);
   }
 
   // Visual update helper for the compact vertical yellow steering bar.
@@ -2248,7 +2605,8 @@
   function resetAnalogPedalVisuals() {
     touch.gasVal = 0.0;
     touch.brakeVal = 0.0;
-    ['touch-gas', 'touch-brake'].forEach((id) => {
+    touch.clutchVal = 0.0;
+    ['touch-gas', 'touch-brake', 'touch-clutch'].forEach((id) => {
       const el = $(id);
       if (!el) return;
       el.classList.remove('pressed');
@@ -2303,7 +2661,7 @@
     getForbiddenRects() {
       const ids = [
         'hud-top-signs', 'btn-hud-more', 'touch-steer-track',
-        'touch-brake', 'touch-gas', 'hud-cluster',
+        'touch-clutch', 'touch-brake', 'touch-gas', 'hud-cluster',
         'hud-route-card', 'hud-maneuver-card',
       ];
       const pad = 6;
@@ -2665,10 +3023,15 @@
 
     window.addEventListener('blur', () => {
       keys.clear();
+      keyClutchVal = 0.0;
       touch.steerVal = 0.0;
       touch.steerDragging = false;
-      touch.clutch = touch.horn = false;
+      touch.clutchVal = 0.0;
+      touch.hudClutchVal = 0.0;
+      touch.hudClutchDragging = false;
+      touch.horn = false;
       resetAnalogPedalVisuals();
+      renderHudClutchVisual(0.0);
       renderSteerSliderThumb();
       if (ready) Module._ds_cam_shoulder(0);
       pushAnalogInput();
@@ -2714,12 +3077,13 @@
     });
     cv3d.addEventListener('dblclick', () => { if (ready && currentScreen === 2) Module._ds_cam_reset_look(); });
 
-    // Multi-touch compact yellow vertical steering strip, proportional analog pedals & clutch
+    // Multi-touch compact yellow vertical steering strip, proportional analog pedals & manual clutch slider
     bindTouchSteerSlider();
     bindTouchAnalogPedal($('touch-gas'), 'gasVal');
     bindTouchAnalogPedal($('touch-brake'), 'brakeVal');
+    bindTouchAnalogPedal($('touch-clutch'), 'clutchVal');
+    bindHudClutchSlider();
     bindTouchHold($('act-horn'), 'horn');
-    bindTouchHold($('act-clutch'), 'clutch');
     minimapCtrl.init();
 
     // Schulterblick hold chips
@@ -2774,18 +3138,6 @@
       });
     });
     $('btn-close-veh-params').addEventListener('click', () => closeStartPopovers());
-    $('btn-vp-at').addEventListener('click', () => {
-      audio.ensure();
-      Module._ds_set_transmission(0);
-      saveSettings();
-      syncVehParamsTransmission();
-    });
-    $('btn-vp-mt').addEventListener('click', () => {
-      audio.ensure();
-      Module._ds_set_transmission(1);
-      saveSettings();
-      syncVehParamsTransmission();
-    });
 
     $('btn-start-addr').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -3178,9 +3530,15 @@
       refreshI18nUI();
     });
     $('sel-trans').addEventListener('change', (e) => {
-      Module._ds_set_transmission(parseInt(e.target.value, 10));
+      const tr = parseInt(e.target.value, 10);
+      Module._ds_set_transmission(tr);
+      const spec = getCategoryTuningSpec(selectedMainCat);
+      if (spec.transOptions.some((o) => o.value === tr)) {
+        getCatParams(selectedMainCat).trans = tr;
+        saveVehParams();
+      }
       saveSettings();
-      syncVehParamsTransmission();
+      renderVehParamsPopover();
     });
     $('rng-power').addEventListener('input', (e) => {
       const p = parseInt(e.target.value, 10);
@@ -3360,6 +3718,16 @@
           if (Math.abs(touch.steerVal) < 0.012) touch.steerVal = 0.0;
           renderSteerSliderThumb();
         }
+        // Smooth Shift keyboard clutch (fast press, realistic bite-point release) & HUD clutch slider spring-back.
+        const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
+        if (shiftHeld) {
+          keyClutchVal = Math.min(1.0, keyClutchVal + dt * 9.0);
+        } else if (keyClutchVal > 0.0) {
+          keyClutchVal = Math.max(0.0, keyClutchVal - dt * 2.8);
+        }
+        if (!touch.hudClutchDragging && touch.hudClutchVal > 0.0) {
+          touch.hudClutchVal = Math.max(0.0, touch.hudClutchVal - dt * 3.5);
+        }
         pushAnalogInput();
         const hud = JSON.parse(Module.ccall('ds_get_hud_json', 'string', [], []));
         latestHud = hud;
@@ -3389,8 +3757,27 @@
             const spd = Math.round(hud.speed_kmh);
             $('hud-speed').textContent = spd;
             $('hud-gear').textContent = hud.gear;
-            $('hud-gear-num').textContent = (hud.trans === 0 && hud.gear === 'D') ? String(hud.gear_num) : (hud.trans === 1 ? 'MT' : '');
-            $('mt-bar').classList.toggle('hidden', hud.trans !== 1);
+            let gearSub = '';
+            if (hud.trans === 0 && hud.gear === 'D') gearSub = String(hud.gear_num);
+            else if (hud.trans === 1) gearSub = 'MT';
+            else if (hud.trans === 2) gearSub = 'MT-A';
+            else if (hud.trans === 3) gearSub = 'CVT';
+            $('hud-gear-num').textContent = gearSub;
+
+            const isManualAny = hud.trans === 1 || hud.trans === 2;
+            const isFullManual = hud.trans === 1;
+            const touchClutchEl = $('touch-clutch');
+            const prevClutchVis = touchClutchEl ? !touchClutchEl.classList.contains('hidden') : false;
+            $('mt-bar').classList.toggle('hidden', !isManualAny);
+            $('hud-clutch-wrap').classList.toggle('hidden', !isFullManual);
+            $('act-ignition').classList.toggle('hidden', !isFullManual);
+            if (touchClutchEl) touchClutchEl.classList.toggle('hidden', !isFullManual);
+            if (isFullManual) {
+              renderHudClutchVisual(typeof hud.clutch === 'number' ? hud.clutch : 0);
+            }
+            if (prevClutchVis !== isFullManual) {
+              requestAnimationFrame(() => minimapCtrl.sync());
+            }
             $('hud-rpm-fill').style.width = `${Math.min(100, Math.max(0, (hud.rpm / 6200) * 100))}%`;
             $('hud-street').textContent = hud.street || 'Baunatal';
             const gSign = hud.grade_pct > 0.4 ? '+' : '';
@@ -3667,6 +4054,8 @@
       }
 
       syncStartCategoryFromVehicle(selectedVehicleId);
+      loadVehParams();
+      applyCategoryTuning(selectedMainCat, false);
 
       fetch(`${TILES_BASE}/search_index.json?v=0.6.3`)
         .then((r) => (r.ok ? r.json() : null))

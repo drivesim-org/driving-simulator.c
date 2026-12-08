@@ -202,6 +202,22 @@ typedef enum : uint16_t {
     DS_STR_SUBDESC_DE,
     DS_STR_SUBDESC_L,
     DS_STR_SUBDESC_T,
+    /* v0.6.6 Vehicle Parameters Menu, Gearboxes, PS Engine Power, Cargo Load, Bus Type & Manual Clutch */
+    DS_STR_TRANS_AUTO_SHORT,
+    DS_STR_TRANS_MANUAL_SHORT,
+    DS_STR_TRANS_MANUAL_ASSIST,
+    DS_STR_TRANS_MANUAL_CLUTCH,
+    DS_STR_TRANS_CVT,
+    DS_STR_TRANS_CVT_STEPLESS,
+    DS_STR_ENGINE_POWER_PS,
+    DS_STR_CARGO_LOAD,
+    DS_STR_LOAD_EMPTY,
+    DS_STR_LOAD_LOADED,
+    DS_STR_BUS_TYPE,
+    DS_STR_BUS_CITY,
+    DS_STR_BUS_INTERCITY,
+    DS_STR_CLUTCH,
+    DS_STR_TRANS_AUTO_FULL,
     DS_STR_COUNT,
 } ds_str_id_t;
 

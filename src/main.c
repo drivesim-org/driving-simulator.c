@@ -158,10 +158,22 @@ EMSCRIPTEN_KEEPALIVE void ds_action_set_gear(int gear) { ds_vehicle_set_manual_g
 EMSCRIPTEN_KEEPALIVE void ds_action_restart_engine(void) { ds_vehicle_restart_engine(&g_app.vehicle); }
 
 EMSCRIPTEN_KEEPALIVE void ds_set_transmission(int mode) {
-    if (mode >= 0 && mode <= DS_TRANS_MANUAL) {
+    if (mode >= 0 && mode < (int)DS_TRANS_COUNT) {
         g_app.settings.transmission = (ds_transmission_t)mode;
         ds_app_apply_settings(&g_app);
     }
+}
+
+EMSCRIPTEN_KEEPALIVE void ds_set_vehicle_tuning(int trans_mode, int engine_ps, int truck_loaded, int bus_type) {
+    if (trans_mode >= 0 && trans_mode < (int)DS_TRANS_COUNT) {
+        g_app.settings.transmission = (ds_transmission_t)trans_mode;
+    }
+    if (engine_ps >= 0 && engine_ps <= 1200) {
+        g_app.settings.engine_power_ps = (uint16_t)engine_ps;
+    }
+    g_app.settings.truck_loaded = (truck_loaded != 0);
+    g_app.settings.bus_type = (bus_type == (int)DS_BUS_INTERCITY) ? DS_BUS_INTERCITY : DS_BUS_CITY;
+    ds_app_apply_settings(&g_app);
 }
 
 EMSCRIPTEN_KEEPALIVE void ds_set_engine_power(int pct) {

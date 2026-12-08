@@ -16,9 +16,17 @@ typedef enum : uint8_t {
 } ds_camera_mode_t;
 
 typedef enum : uint8_t {
-    DS_TRANS_AUTO = 0, /* Automatic transmission (default) */
-    DS_TRANS_MANUAL = 1, /* Manual transmission with clutch, stall & hill rollback */
+    DS_TRANS_AUTO = 0,          /* Automatic transmission (default) */
+    DS_TRANS_MANUAL = 1,        /* Manual transmission with full manual clutch, stall & hill rollback */
+    DS_TRANS_MANUAL_ASSIST = 2, /* Manual gear shifts with auto-clutch assist (never stalls) */
+    DS_TRANS_CVT = 3,           /* Continuously variable transmission (variator / stepless CVT) */
+    DS_TRANS_COUNT = 4,
 } ds_transmission_t;
+
+typedef enum : uint8_t {
+    DS_BUS_CITY = 0,      /* Urban low-floor city bus gearing & speed governor */
+    DS_BUS_INTERCITY = 1, /* Intercity / regional coach gearing & Tempo-100 Autobahn cap */
+} ds_bus_type_t;
 
 typedef enum : uint8_t {
     DS_GFX_LOW = 0,
@@ -34,9 +42,12 @@ typedef struct {
     ds_camera_mode_t camera_mode;
     char selected_vehicle[32];
 
-    /* v0.2.0 driving & gearbox settings */
+    /* v0.2.0 / v0.6.6 driving, gearbox & vehicle tuning parameters */
     ds_transmission_t transmission;
-    uint16_t engine_power_pct; /* 50 .. 200 (default 100) */
+    uint16_t engine_power_pct; /* 50 .. 200 (global fine multiplier, default 100) */
+    uint16_t engine_power_ps;  /* 0 = vehicle default, or explicit horsepower in PS (e.g. 60..540) */
+    bool truck_loaded;         /* Category C/CE payload state: false=empty, true=loaded */
+    ds_bus_type_t bus_type;    /* Category D/DE variant: city vs intercity coach */
 
     /* v0.2.0 graphics & satellite layer */
     ds_gfx_quality_t gfx_quality; /* Controls draw distance, tree density & shadow resolution */

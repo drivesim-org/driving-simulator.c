@@ -22,6 +22,9 @@ void ds_settings_init_defaults(ds_settings_t *s) {
         .selected_vehicle = "compact_hatch",
         .transmission = DS_TRANS_AUTO,
         .engine_power_pct = 100U,
+        .engine_power_ps = 0U,
+        .truck_loaded = false,
+        .bus_type = DS_BUS_CITY,
         .gfx_quality = DS_GFX_MEDIUM,
         .shadows_enabled = true,
         .antialias_enabled = true,
@@ -51,7 +54,8 @@ size_t ds_settings_to_json(const ds_settings_t *s, char *buf, size_t cap) {
         buf, cap,
         "{\"lang\":\"%s\",\"time_mode\":%u,\"manual_hour\":%.2f,"
         "\"audio_enabled\":%s,\"camera_mode\":%u,\"selected_vehicle\":\"%s\","
-        "\"transmission\":%u,\"engine_power_pct\":%u,\"gfx_quality\":%u,"
+        "\"transmission\":%u,\"engine_power_pct\":%u,\"engine_power_ps\":%u,"
+        "\"truck_loaded\":%s,\"bus_type\":%u,\"gfx_quality\":%u,"
         "\"shadows_enabled\":%s,\"antialias_enabled\":%s,\"satellite_layer\":%s,"
         "\"virtual_mirrors\":%s,\"smart_cockpit_look\":%s,\"cockpit_opacity\":%.2f,"
         "\"seat_x\":%.3f,\"seat_y\":%.3f,\"seat_z\":%.3f,\"cockpit_fov\":%.1f,"
@@ -67,6 +71,9 @@ size_t ds_settings_to_json(const ds_settings_t *s, char *buf, size_t cap) {
         s->selected_vehicle,
         (unsigned)s->transmission,
         (unsigned)s->engine_power_pct,
+        (unsigned)s->engine_power_ps,
+        s->truck_loaded ? "true" : "false",
+        (unsigned)s->bus_type,
         (unsigned)s->gfx_quality,
         s->shadows_enabled ? "true" : "false",
         s->antialias_enabled ? "true" : "false",
@@ -101,7 +108,7 @@ void ds_settings_from_json(ds_settings_t *s, const char *json, size_t len) {
 
     jsmn_parser p;
     jsmn_init(&p);
-    jsmntok_t toks[128];
+    jsmntok_t toks[160];
     int n = jsmn_parse(&p, json, len, toks, DS_ARRAY_LEN(toks));
     if (n < 1 || toks[0].type != JSMN_OBJECT) return;
 
@@ -132,12 +139,21 @@ void ds_settings_from_json(ds_settings_t *s, const char *json, size_t len) {
             }
         } else if (tok_eq(json, k, "transmission")) {
             unsigned long tr = strtoul(tmp, nullptr, 10);
-            if (tr <= DS_TRANS_MANUAL) s->transmission = (ds_transmission_t)tr;
+            if (tr < DS_TRANS_COUNT) s->transmission = (ds_transmission_t)tr;
         } else if (tok_eq(json, k, "engine_power_pct")) {
             unsigned long ep = strtoul(tmp, nullptr, 10);
             if (ep < 50U) ep = 50U;
             if (ep > 200U) ep = 200U;
             s->engine_power_pct = (uint16_t)ep;
+        } else if (tok_eq(json, k, "engine_power_ps")) {
+            unsigned long ps = strtoul(tmp, nullptr, 10);
+            if (ps > 800U) ps = 800U;
+            s->engine_power_ps = (uint16_t)ps;
+        } else if (tok_eq(json, k, "truck_loaded")) {
+            s->truck_loaded = (strcmp(tmp, "true") == 0);
+        } else if (tok_eq(json, k, "bus_type")) {
+            unsigned long bt = strtoul(tmp, nullptr, 10);
+            if (bt <= DS_BUS_INTERCITY) s->bus_type = (ds_bus_type_t)bt;
         } else if (tok_eq(json, k, "gfx_quality")) {
             unsigned long gq = strtoul(tmp, nullptr, 10);
             if (gq <= DS_GFX_HIGH) s->gfx_quality = (ds_gfx_quality_t)gq;

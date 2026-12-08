@@ -214,6 +214,12 @@ static void try_snap_to_road(ds_app_t *app) {
 void ds_app_apply_settings(ds_app_t *app) {
     if (app == nullptr) return;
     ds_vehicle_set_transmission(&app->vehicle, app->settings.transmission);
+    ds_vehicle_set_tuning(
+        &app->vehicle,
+        (float)app->settings.engine_power_ps,
+        app->settings.truck_loaded,
+        app->settings.bus_type
+    );
     app->vehicle.power_scale = (float)app->settings.engine_power_pct / 100.0f;
     ds_tile_mgr_set_satellite(&app->tiles, app->settings.satellite_layer);
     ds_tile_mgr_set_radius(&app->tiles, app->settings.gfx_quality == DS_GFX_HIGH ? 2 : 1);
@@ -241,11 +247,11 @@ void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
     }
 
     char cfg_url[160];
-    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.6.5-1", app->settings.selected_vehicle);
+    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.6.6-1", app->settings.selected_vehicle);
     fetch_asset(cfg_url, on_vehicle_json_fetched, app);
 
     char glb_url[192];
-    snprintf(glb_url, sizeof(glb_url), "%s?v=0.6.5-1", app->vehicle_def.model_path);
+    snprintf(glb_url, sizeof(glb_url), "%s?v=0.6.6-1", app->vehicle_def.model_path);
     fetch_asset(glb_url, on_vehicle_glb_fetched, app);
 }
 
@@ -410,10 +416,10 @@ ds_result_t ds_app_init(ds_app_t *app) {
     app->pending_snap = true;
 
     /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb). */
-    fetch_asset("assets/rules/DE/profile.json?v=0.6.5-1", on_profile_fetched, app);
-    fetch_asset("assets/signs/DE/atlas.png?v=0.6.5-1", on_signs_atlas_fetched, app);
-    fetch_asset("assets/textures/facade_de.png?v=0.6.5-1", on_facade_tex_fetched, app);
-    fetch_asset("assets/textures/roof_tiles_de.png?v=0.6.5-1", on_roof_tex_fetched, app);
+    fetch_asset("assets/rules/DE/profile.json?v=0.6.6-1", on_profile_fetched, app);
+    fetch_asset("assets/signs/DE/atlas.png?v=0.6.6-1", on_signs_atlas_fetched, app);
+    fetch_asset("assets/textures/facade_de.png?v=0.6.6-1", on_facade_tex_fetched, app);
+    fetch_asset("assets/textures/roof_tiles_de.png?v=0.6.6-1", on_roof_tex_fetched, app);
 
     char rg_url[256];
     snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg?v=0.6.3", DS_TILES_BASE_URL);
@@ -427,7 +433,7 @@ ds_result_t ds_app_init(ds_app_t *app) {
     return DS_OK;
 }
 
-static uint16_t apply_category_speed_cap(const ds_vehicle_def_t *vdef, uint16_t road_lim) {
+static uint16_t apply_category_speed_cap(const ds_vehicle_def_t *vdef, ds_bus_type_t bus_type, uint16_t road_lim) {
     uint16_t lim = road_lim > 0U ? road_lim : 50U;
     if (vdef == nullptr) return lim;
     const ds_license_cat_t *cat = ds_license_cat_get(vdef->license_category);
@@ -444,8 +450,10 @@ static uint16_t apply_category_speed_cap(const ds_vehicle_def_t *vdef, uint16_t 
             lim = cat->max_speed_rural_kmh;
         }
     } else if (vdef->license_category == DS_LIC_D) {
+        /* German StVO § 18 Abs. 5: City bus max 80 km/h Autobahn; certified Intercity coach Tempo-100 */
         if (lim >= 110U) {
-            if (cat->max_speed_motorway_kmh > 0U && lim > cat->max_speed_motorway_kmh) lim = cat->max_speed_motorway_kmh;
+            uint16_t bus_hwy_cap = (bus_type == DS_BUS_INTERCITY) ? 100U : 80U;
+            if (lim > bus_hwy_cap) lim = bus_hwy_cap;
         } else if (lim > cat->max_speed_rural_kmh && cat->max_speed_rural_kmh > 0U) {
             lim = cat->max_speed_rural_kmh;
         }
@@ -641,7 +649,7 @@ void ds_app_frame(ds_app_t *app) {
                 uint16_t active_lim = (app->route.active && app->route.current_limit_kmh > 0U)
                     ? app->route.current_limit_kmh
                     : app->current_speed_limit_kmh;
-                active_lim = apply_category_speed_cap(&app->vehicle_def, active_lim);
+                active_lim = apply_category_speed_cap(&app->vehicle_def, app->vehicle.bus_type, active_lim);
                 if (app->roadworks.player_in_workzone && app->roadworks.active_workzone_limit_kmh > 0U) {
                     active_lim = app->roadworks.active_workzone_limit_kmh;
                 }
@@ -805,7 +813,7 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
     ds_latlon_t photo_ll = ds_local_to_geo(&app->tiles.world_origin, app->camera.photo_pos);
 
     char gear_str[8];
-    if (app->vehicle.transmission == DS_TRANS_MANUAL) {
+    if (app->vehicle.transmission == DS_TRANS_MANUAL || app->vehicle.transmission == DS_TRANS_MANUAL_ASSIST) {
         if (app->vehicle.manual_gear < 0) strcpy(gear_str, "R");
         else if (app->vehicle.manual_gear == 0) strcpy(gear_str, "N");
         else snprintf(gear_str, sizeof(gear_str), "%d", (int)app->vehicle.manual_gear);
@@ -835,7 +843,7 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
     uint16_t spd_lim = (app->route.active && app->route.current_limit_kmh > 0U)
         ? app->route.current_limit_kmh
         : app->current_speed_limit_kmh;
-    spd_lim = apply_category_speed_cap(&app->vehicle_def, spd_lim);
+    spd_lim = apply_category_speed_cap(&app->vehicle_def, app->vehicle.bus_type, spd_lim);
     if (app->roadworks.player_in_workzone && app->roadworks.active_workzone_limit_kmh > 0U) {
         spd_lim = app->roadworks.active_workzone_limit_kmh;
     }
@@ -846,7 +854,8 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
     snprintf(
         app->hud_json, sizeof(app->hud_json),
         "{\"screen\":%u,\"speed_kmh\":%.1f,\"rpm\":%.0f,\"gear\":\"%s\",\"gear_num\":%u,"
-        "\"trans\":%u,\"stalled\":%s,\"clutch\":%.2f,\"grade_pct\":%.1f,\"elev_m\":%.0f,"
+        "\"trans\":%u,\"stalled\":%s,\"clutch\":%.2f,\"ps\":%u,\"loaded\":%s,\"bus_type\":%u,"
+        "\"grade_pct\":%.1f,\"elev_m\":%.0f,"
         "\"handbrake\":%s,\"cruise_on\":%s,\"cruise_kmh\":%.0f,\"limit_kmh\":%u,"
         "\"blink_l\":%s,\"blink_r\":%s,\"hazard\":%s,\"low_beam\":%s,\"high_beam\":%s,"
         "\"brake\":%s,\"horn\":%s,\"click\":%s,\"cam\":%u,\"mirrors\":%s,"
@@ -873,6 +882,9 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
         (unsigned)app->vehicle.transmission,
         app->vehicle.stalled ? "true" : "false",
         (double)app->input.clutch,
+        (unsigned)app->settings.engine_power_ps,
+        app->vehicle.truck_loaded ? "true" : "false",
+        (unsigned)app->vehicle.bus_type,
         (double)(app->vehicle.slope_grade * 100.0f),
         (double)(app->vehicle.pos.y + DS_ELEV_REF_M),
         app->vehicle.handbrake ? "true" : "false",

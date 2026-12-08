@@ -39,10 +39,14 @@ typedef struct {
 
     ds_transmission_t transmission;
     float power_scale; /* 0.5 .. 2.0 (default 1.0) */
+    float engine_power_ps; /* 0 = vehicle default PS, or explicit horsepower in PS */
+    bool truck_loaded; /* Category C/CE cargo load: false=empty, true=loaded */
+    ds_bus_type_t bus_type; /* Category D/DE variant: city vs intercity coach */
+    float assist_shift_timer; /* Brief auto-clutch modulation timer for manual-assist shifts */
     float surface_grip; /* 0.40 .. 1.00 (1.0 dry, 0.72 rain, 0.46 snow/ice) */
     ds_auto_gear_t gear;
     uint8_t auto_gear_num; /* 1..6 simulated AT gear */
-    int8_t manual_gear; /* -1 (R), 0 (N), 1..6 for MT */
+    int8_t manual_gear; /* -1 (R), 0 (N), 1..6 for MT / MT-Assist */
     bool stalled; /* True when engine stalled (Abwuergen) in MT */
     float stall_timer; /* Accumulates lugging time before stalling */
 
@@ -70,8 +74,9 @@ void ds_vehicle_toggle_handbrake(ds_vehicle_state_t *st);
 void ds_vehicle_toggle_cruise(ds_vehicle_state_t *st);
 void ds_vehicle_adjust_cruise(ds_vehicle_state_t *st, float delta_kmh);
 
-/* Manual transmission controls. */
+/* Transmission & vehicle tuning controls. */
 void ds_vehicle_set_transmission(ds_vehicle_state_t *st, ds_transmission_t mode);
+void ds_vehicle_set_tuning(ds_vehicle_state_t *st, float engine_ps, bool truck_loaded, ds_bus_type_t bus_type);
 void ds_vehicle_shift_up(ds_vehicle_state_t *st);
 void ds_vehicle_shift_down(ds_vehicle_state_t *st);
 void ds_vehicle_set_manual_gear(ds_vehicle_state_t *st, int8_t gear);

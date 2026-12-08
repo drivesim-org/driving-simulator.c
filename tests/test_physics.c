@@ -142,8 +142,11 @@ void test_physics_run(void) {
     s1.audio_enabled = false;
     s1.camera_mode = DS_CAM_COCKPIT;
     memcpy(s1.selected_vehicle, "family_suv", 11);
-    s1.transmission = DS_TRANS_MANUAL;
+    s1.transmission = DS_TRANS_MANUAL_ASSIST;
     s1.engine_power_pct = 145U;
+    s1.engine_power_ps = 115U;
+    s1.truck_loaded = true;
+    s1.bus_type = DS_BUS_INTERCITY;
     s1.gfx_quality = DS_GFX_HIGH;
     s1.shadows_enabled = false;
     s1.antialias_enabled = false;
@@ -160,7 +163,7 @@ void test_physics_run(void) {
     s1.voice_guidance = false;
     s1.controls_opacity = 0.35f;
 
-    char jbuf[1024];
+    char jbuf[1280];
     size_t jlen = ds_settings_to_json(&s1, jbuf, sizeof(jbuf));
     DS_CHECK(jlen > 100 && jlen < sizeof(jbuf));
     ds_settings_init_defaults(&s2);
@@ -175,8 +178,11 @@ void test_physics_run(void) {
     DS_CHECK(!s2.audio_enabled);
     DS_CHECK(s2.camera_mode == DS_CAM_COCKPIT);
     DS_CHECK(strcmp(s2.selected_vehicle, "family_suv") == 0);
-    DS_CHECK(s2.transmission == DS_TRANS_MANUAL);
+    DS_CHECK(s2.transmission == DS_TRANS_MANUAL_ASSIST);
     DS_CHECK(s2.engine_power_pct == 145U);
+    DS_CHECK(s2.engine_power_ps == 115U);
+    DS_CHECK(s2.truck_loaded);
+    DS_CHECK(s2.bus_type == DS_BUS_INTERCITY);
     DS_CHECK(s2.gfx_quality == DS_GFX_HIGH);
     DS_CHECK(!s2.shadows_enabled);
     DS_CHECK(!s2.antialias_enabled);
@@ -395,4 +401,109 @@ void test_physics_run(void) {
     }
     DS_CHECK(anti.pitch_rad > 0.05f);
     DS_CHECK(anti.roll_rad > 0.05f);
+
+    /* 11. v0.6.6 Vehicle Parameters: PS power scaling, Manual-Assist, CVT, C cargo load & D bus type. */
+    /* 11a. Engine Power (PS) scales BOTH acceleration and top speed monotonically (60 < 115 < 200 PS). */
+    ds_vehicle_state_t p60 = {}, p115 = {}, p200 = {};
+    ds_vehicle_state_init(&p60, (ds_vec3_t){0, 0, 0}, 0.0f);
+    ds_vehicle_state_init(&p115, (ds_vec3_t){0, 0, 0}, 0.0f);
+    ds_vehicle_state_init(&p200, (ds_vec3_t){0, 0, 0}, 0.0f);
+    ds_vehicle_set_tuning(&p60, 60.0f, false, DS_BUS_CITY);
+    ds_vehicle_set_tuning(&p115, 115.0f, false, DS_BUS_CITY);
+    ds_vehicle_set_tuning(&p200, 200.0f, false, DS_BUS_CITY);
+    for (int i = 0; i < 200; ++i) { /* 4.0 s acceleration */
+        ds_vehicle_step(&p60, &def, &gas, 0.02f);
+        ds_vehicle_step(&p115, &def, &gas, 0.02f);
+        ds_vehicle_step(&p200, &def, &gas, 0.02f);
+    }
+    DS_CHECK(p115.speed_mps > p60.speed_mps * 1.25f);
+    DS_CHECK(p200.speed_mps > p115.speed_mps * 1.15f);
+    for (int i = 0; i < 2200; ++i) { /* +44 s approaching top speed */
+        ds_vehicle_step(&p60, &def, &gas, 0.02f);
+        ds_vehicle_step(&p115, &def, &gas, 0.02f);
+        ds_vehicle_step(&p200, &def, &gas, 0.02f);
+    }
+    DS_CHECK(p115.speed_mps * 3.6f > p60.speed_mps * 3.6f + 15.0f);
+    DS_CHECK(p200.speed_mps * 3.6f > p115.speed_mps * 3.6f + 15.0f);
+
+    /* 11b. Manual with clutch assist: starts in 1st gear, accelerates without clutch, never stalls, shifts manually. */
+    ds_vehicle_state_t mta = {};
+    ds_vehicle_state_init(&mta, (ds_vec3_t){0, 0, 0}, 0.0f);
+    ds_vehicle_set_transmission(&mta, DS_TRANS_MANUAL_ASSIST);
+    DS_CHECK(mta.manual_gear == 1);
+    ds_vehicle_input_t zero_in = {};
+    for (int i = 0; i < 80; ++i) {
+        ds_vehicle_step(&mta, &def, &zero_in, 0.02f);
+    }
+    DS_CHECK(!mta.stalled);
+    DS_CHECK(mta.engine_rpm >= 750.0f);
+    for (int i = 0; i < 150; ++i) {
+        ds_vehicle_step(&mta, &def, &gas, 0.02f);
+    }
+    DS_CHECK(!mta.stalled);
+    DS_CHECK(mta.speed_mps * 3.6f > 35.0f);
+    float spd_g1 = mta.speed_mps;
+    ds_vehicle_shift_up(&mta);
+    DS_CHECK(mta.manual_gear == 2);
+    for (int i = 0; i < 150; ++i) {
+        ds_vehicle_step(&mta, &def, &gas, 0.02f);
+    }
+    DS_CHECK(!mta.stalled);
+    DS_CHECK(mta.speed_mps > spd_g1 + 3.0f);
+
+    /* 11c. Stepless CVT (AM scooter & L tractor): smooth continuous acceleration, single stepless gear, never stalls. */
+    ds_vehicle_def_t scooter = {};
+    ds_vehicle_def_init_builtin(&scooter, "city_scooter_am");
+    ds_vehicle_state_t cvt = {};
+    ds_vehicle_state_init(&cvt, (ds_vec3_t){0, 0, 0}, 0.0f);
+    ds_vehicle_set_transmission(&cvt, DS_TRANS_CVT);
+    ds_vehicle_set_tuning(&cvt, 15.0f, false, DS_BUS_CITY);
+    for (int i = 0; i < 150; ++i) {
+        ds_vehicle_step(&cvt, &scooter, &gas, 0.02f);
+    }
+    DS_CHECK(!cvt.stalled);
+    DS_CHECK(cvt.auto_gear_num == 1U);
+    DS_CHECK(cvt.speed_mps * 3.6f > 30.0f);
+    DS_CHECK(cvt.engine_rpm > 2400.0f);
+
+    /* 11d. Category C Cargo Load: loaded truck accelerates slower and brakes longer than empty truck. */
+    ds_vehicle_def_t truck = {};
+    ds_vehicle_def_init_builtin(&truck, "box_truck_c");
+    ds_vehicle_state_t tr_empty = {}, tr_loaded = {};
+    ds_vehicle_state_init(&tr_empty, (ds_vec3_t){0, 0, 0}, 0.0f);
+    ds_vehicle_state_init(&tr_loaded, (ds_vec3_t){0, 0, 0}, 0.0f);
+    ds_vehicle_set_tuning(&tr_empty, 280.0f, false, DS_BUS_CITY);
+    ds_vehicle_set_tuning(&tr_loaded, 280.0f, true, DS_BUS_CITY);
+    for (int i = 0; i < 200; ++i) {
+        ds_vehicle_step(&tr_empty, &truck, &gas, 0.02f);
+        ds_vehicle_step(&tr_loaded, &truck, &gas, 0.02f);
+    }
+    DS_CHECK(tr_empty.speed_mps > tr_loaded.speed_mps * 1.25f);
+    /* Braking distance from 60 km/h: loaded truck needs longer distance to stop. */
+    tr_empty.pos = (ds_vec3_t){0, 0, 0};
+    tr_loaded.pos = (ds_vec3_t){0, 0, 0};
+    tr_empty.speed_mps = 60.0f / 3.6f;
+    tr_loaded.speed_mps = 60.0f / 3.6f;
+    ds_vehicle_input_t full_brake = {.brake = 1.0f};
+    for (int i = 0; i < 250; ++i) {
+        ds_vehicle_step(&tr_empty, &truck, &full_brake, 0.02f);
+        ds_vehicle_step(&tr_loaded, &truck, &full_brake, 0.02f);
+    }
+    DS_CHECK(fabsf(tr_loaded.pos.z) > fabsf(tr_empty.pos.z) * 1.12f);
+
+    /* 11e. Category D Bus Type: intercity coach achieves substantially higher top speed than city bus. */
+    ds_vehicle_def_t bus = {};
+    ds_vehicle_def_init_builtin(&bus, "city_bus_d");
+    ds_vehicle_state_t bus_city = {}, bus_inter = {};
+    ds_vehicle_state_init(&bus_city, (ds_vec3_t){0, 0, 0}, 0.0f);
+    ds_vehicle_state_init(&bus_inter, (ds_vec3_t){0, 0, 0}, 0.0f);
+    ds_vehicle_set_tuning(&bus_city, 320.0f, false, DS_BUS_CITY);
+    ds_vehicle_set_tuning(&bus_inter, 320.0f, false, DS_BUS_INTERCITY);
+    for (int i = 0; i < 2000; ++i) {
+        ds_vehicle_step(&bus_city, &bus, &gas, 0.02f);
+        ds_vehicle_step(&bus_inter, &bus, &gas, 0.02f);
+    }
+    DS_CHECK(bus_inter.speed_mps * 3.6f > bus_city.speed_mps * 3.6f + 18.0f);
+    DS_CHECK(bus_city.speed_mps * 3.6f < 84.0f);
+    DS_CHECK(bus_inter.speed_mps * 3.6f > 95.0f);
 }

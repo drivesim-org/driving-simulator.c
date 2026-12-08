@@ -9,6 +9,9 @@ void ds_vehicle_state_init(ds_vehicle_state_t *st, ds_vec3_t pos, float yaw_rad)
     if (st == nullptr) return;
     ds_transmission_t prev_tr = st->transmission;
     float prev_pwr = st->power_scale > 0.1f ? st->power_scale : 1.0f;
+    float prev_ps = st->engine_power_ps;
+    bool prev_loaded = st->truck_loaded;
+    ds_bus_type_t prev_bus = st->bus_type;
     *st = (ds_vehicle_state_t){
         .pos = pos,
         .yaw_rad = yaw_rad,
@@ -21,6 +24,10 @@ void ds_vehicle_state_init(ds_vehicle_state_t *st, ds_vec3_t pos, float yaw_rad)
         .engine_rpm = 820.0f,
         .transmission = prev_tr,
         .power_scale = prev_pwr,
+        .engine_power_ps = prev_ps,
+        .truck_loaded = prev_loaded,
+        .bus_type = prev_bus,
+        .assist_shift_timer = 0.0f,
         .surface_grip = 1.0f,
         .gear = DS_GEAR_D,
         .auto_gear_num = 1U,
@@ -87,7 +94,7 @@ void ds_vehicle_toggle_cruise(ds_vehicle_state_t *st) {
         if (!st->handbrake && !st->stalled && st->speed_mps >= 0.5f) {
             st->cruise_active = true;
             st->cruise_target_kmh = 30.0f;
-            if (st->transmission == DS_TRANS_AUTO) st->gear = DS_GEAR_D;
+            if (st->transmission == DS_TRANS_AUTO || st->transmission == DS_TRANS_CVT) st->gear = DS_GEAR_D;
         }
         return;
     }
@@ -98,7 +105,7 @@ void ds_vehicle_toggle_cruise(ds_vehicle_state_t *st) {
     else if (fabsf(cur_kmh - 70.0f) <= 2.5f) target = 70.0f;
     st->cruise_target_kmh = ds_clampf(target, 20.0f, 130.0f);
     st->cruise_active = true;
-    if (st->transmission == DS_TRANS_AUTO) st->gear = DS_GEAR_D;
+    if (st->transmission == DS_TRANS_AUTO || st->transmission == DS_TRANS_CVT) st->gear = DS_GEAR_D;
 }
 
 void ds_vehicle_adjust_cruise(ds_vehicle_state_t *st, float delta_kmh) {
@@ -107,28 +114,47 @@ void ds_vehicle_adjust_cruise(ds_vehicle_state_t *st, float delta_kmh) {
 }
 
 void ds_vehicle_set_transmission(ds_vehicle_state_t *st, ds_transmission_t mode) {
-    if (st == nullptr) return;
+    if (st == nullptr || mode >= DS_TRANS_COUNT) return;
     st->transmission = mode;
-    if (mode == DS_TRANS_AUTO) {
+    st->assist_shift_timer = 0.0f;
+    if (mode == DS_TRANS_AUTO || mode == DS_TRANS_CVT) {
         st->stalled = false;
         st->stall_timer = 0.0f;
         if (st->engine_rpm < 780.0f) st->engine_rpm = 820.0f;
+    } else if (mode == DS_TRANS_MANUAL_ASSIST) {
+        st->stalled = false;
+        st->stall_timer = 0.0f;
+        if (st->engine_rpm < 780.0f) st->engine_rpm = 820.0f;
+        st->manual_gear = (fabsf(st->speed_mps) < 0.5f) ? 1 : (int8_t)st->auto_gear_num;
     } else {
         st->manual_gear = (fabsf(st->speed_mps) < 0.5f) ? 0 : (int8_t)st->auto_gear_num;
     }
 }
 
+void ds_vehicle_set_tuning(ds_vehicle_state_t *st, float engine_ps, bool truck_loaded, ds_bus_type_t bus_type) {
+    if (st == nullptr) return;
+    st->engine_power_ps = (engine_ps > 0.5f) ? ds_clampf(engine_ps, 2.0f, 1200.0f) : 0.0f;
+    st->truck_loaded = truck_loaded;
+    st->bus_type = bus_type;
+}
+
 void ds_vehicle_shift_up(ds_vehicle_state_t *st) {
-    if (st == nullptr || st->transmission != DS_TRANS_MANUAL) return;
-    if (st->manual_gear < 6) st->manual_gear++;
+    if (st == nullptr) return;
+    if (st->transmission != DS_TRANS_MANUAL && st->transmission != DS_TRANS_MANUAL_ASSIST) return;
+    if (st->manual_gear < 6) {
+        st->manual_gear++;
+        if (st->transmission == DS_TRANS_MANUAL_ASSIST) st->assist_shift_timer = 0.18f;
+    }
 }
 
 void ds_vehicle_shift_down(ds_vehicle_state_t *st) {
-    if (st == nullptr || st->transmission != DS_TRANS_MANUAL) return;
+    if (st == nullptr) return;
+    if (st->transmission != DS_TRANS_MANUAL && st->transmission != DS_TRANS_MANUAL_ASSIST) return;
     if (st->manual_gear > -1) {
         /* Prevent shifting straight into Reverse while moving forward quickly. */
         if (st->manual_gear == 0 && st->speed_mps > 1.5f) return;
         st->manual_gear--;
+        if (st->transmission == DS_TRANS_MANUAL_ASSIST) st->assist_shift_timer = 0.18f;
     }
 }
 
@@ -137,6 +163,9 @@ void ds_vehicle_set_manual_gear(ds_vehicle_state_t *st, int8_t gear) {
     if (gear < -1) gear = -1;
     if (gear > 6) gear = 6;
     if (gear == -1 && st->speed_mps > 1.5f) return;
+    if (st->transmission == DS_TRANS_MANUAL_ASSIST && st->manual_gear != gear) {
+        st->assist_shift_timer = 0.18f;
+    }
     st->manual_gear = gear;
 }
 
@@ -199,7 +228,40 @@ void ds_vehicle_step_terrain(
     float pwr = ds_clampf(st->power_scale > 0.1f ? st->power_scale : 1.0f, 0.5f, 2.0f);
     float grip = ds_clampf(st->surface_grip > 0.1f ? st->surface_grip : 1.0f, 0.38f, 1.0f);
     float drive_grip = 0.45f + 0.55f * grip;
-    float eff_brake = def->brake_mps2 * grip;
+
+    /* v0.6.6 Vehicle tuning: explicit engine power (PS), Category C load & Category D bus type. */
+    float base_ps = fmaxf(def->power_kw * 1.35962f, 2.0f);
+    float ps_ratio = (st->engine_power_ps > 0.5f) ? (st->engine_power_ps / base_ps) : 1.0f;
+    float ps_accel_scale = ds_clampf(powf(ps_ratio, 0.72f), 0.28f, 3.40f);
+    float ps_vmax_scale = ds_clampf(powf(ps_ratio, 0.333f), 0.38f, 1.65f);
+
+    float tuning_accel = ps_accel_scale;
+    float tuning_vmax = ps_vmax_scale;
+    float tuning_brake = 1.0f;
+    float tuning_drag = 1.0f;
+    float tuning_grav = 1.0f;
+
+    if ((def->license_category == DS_LIC_C || def->license_category == DS_LIC_CE) && st->truck_loaded) {
+        float mass_scale = def->has_trailer ? 2.10f : 1.85f;
+        tuning_accel /= powf(mass_scale, 0.78f);
+        tuning_brake /= powf(mass_scale, 0.32f);
+        tuning_vmax /= powf(mass_scale, 0.10f);
+        tuning_grav = 1.0f + 0.35f * (mass_scale - 1.0f);
+    } else if (def->license_category == DS_LIC_D || def->license_category == DS_LIC_DE) {
+        if (st->bus_type == DS_BUS_INTERCITY) {
+            tuning_accel *= 0.94f;
+            tuning_vmax *= 1.12f;
+            tuning_drag *= 0.82f;
+        } else {
+            tuning_accel *= 1.10f;
+            tuning_vmax *= 0.78f;
+            tuning_drag *= 1.08f;
+        }
+    }
+
+    float eff_accel_mps2 = def->accel_mps2 * tuning_accel;
+    float eff_brake = def->brake_mps2 * grip * tuning_brake;
+    float eff_drag = def->drag_coeff * tuning_drag;
 
     slope_fwd = ds_clampf(slope_fwd, -0.32f, 0.32f);
     slope_right = ds_clampf(slope_right, -0.25f, 0.25f);
@@ -239,9 +301,9 @@ void ds_vehicle_step_terrain(
         st->cruise_active = false;
     }
 
-    float max_speed_mps = (def->max_speed_kmh / 3.6f) * (0.82f + 0.18f * pwr);
+    float max_speed_mps = (def->max_speed_kmh / 3.6f) * (0.82f + 0.18f * pwr) * tuning_vmax;
     float max_rev_mps = 30.0f / 3.6f;
-    float grav_accel = -9.81f * sinf(target_pitch); /* Uphill (+pitch) pulls car backward! */
+    float grav_accel = -9.81f * sinf(target_pitch) * tuning_grav; /* Uphill (+pitch) pulls car backward! */
     bool brake_lamps_on = false;
 
     if (st->transmission == DS_TRANS_MANUAL) {
@@ -287,7 +349,7 @@ void ds_vehicle_step_terrain(
                 float rpm_norm = ds_clampf((st->engine_rpm - 600.0f) / 3800.0f, 0.0f, 1.0f);
                 float torque_factor = 0.45f + 0.75f * sinf(rpm_norm * DS_PI_F * 0.85f);
                 float ratio_scale = fabsf(ratio) / 2.2f;
-                float drive_accel = torque_dir * throttle * def->accel_mps2 * pwr * drive_grip * torque_factor * ratio_scale * engagement;
+                float drive_accel = torque_dir * throttle * eff_accel_mps2 * pwr * drive_grip * torque_factor * ratio_scale * engagement;
                 /* Slight creep torque when releasing clutch gently in 1st/R on flat ground. */
                 if (throttle < 0.05f && abs(st->manual_gear) == 1 && st->engine_rpm > 680.0f) {
                     drive_accel += torque_dir * 0.85f * engagement * pwr * drive_grip;
@@ -327,7 +389,7 @@ void ds_vehicle_step_terrain(
         if (brake > 0.02f) brake_lamps_on = true;
         float total_brake = brake * eff_brake + (st->handbrake ? eff_brake * 1.25f : 0.0f);
         float rolling = 0.35f;
-        float aero = 0.0014f * def->drag_coeff * st->speed_mps * fabsf(st->speed_mps);
+        float aero = 0.0014f * eff_drag * st->speed_mps * fabsf(st->speed_mps);
         if (fabsf(st->speed_mps) > 0.02f) {
             accel -= copysignf(rolling, st->speed_mps) + aero;
         }
@@ -348,9 +410,89 @@ void ds_vehicle_step_terrain(
         st->speed_mps = ds_clampf(st->speed_mps, -max_rev_mps, max_speed_mps);
         st->gear = (st->manual_gear < 0) ? DS_GEAR_R : ((st->manual_gear == 0) ? DS_GEAR_N : DS_GEAR_D);
         st->auto_gear_num = (st->manual_gear > 0) ? (uint8_t)st->manual_gear : 1U;
+    } else if (st->transmission == DS_TRANS_MANUAL_ASSIST) {
+        /* Manual Transmission with Auto-Clutch Assist: manual gear shifting, automatic clutch bite, never stalls! */
+        st->stalled = false;
+        st->stall_timer = 0.0f;
+        if (st->assist_shift_timer > 0.0f) {
+            st->assist_shift_timer = fmaxf(0.0f, st->assist_shift_timer - dt);
+        }
+
+        float ratio = manual_gear_ratio(st->manual_gear);
+        float wheel_rpm = fabsf(st->speed_mps) * fabsf(ratio) * 95.0f;
+        float accel = grav_accel * 0.65f;
+
+        if (st->cruise_active && st->manual_gear >= 1) {
+            float err = (st->cruise_target_kmh / 3.6f) - st->speed_mps;
+            float cth = ds_clampf(err * 0.48f, 0.0f, 0.75f);
+            if (cth > throttle) throttle = cth;
+        }
+
+        float auto_eng = 0.0f;
+        if (st->manual_gear != 0 && !st->handbrake) {
+            if (brake > 0.10f && fabsf(st->speed_mps) < 4.5f) {
+                auto_eng = 0.0f;
+            } else if (throttle > 0.02f || st->cruise_active) {
+                auto_eng = ds_clampf(0.45f + 0.55f * (wheel_rpm / 1100.0f), 0.45f, 1.0f);
+            } else if (fabsf(st->speed_mps) > 2.0f) {
+                auto_eng = 0.92f;
+            }
+        }
+        if (st->assist_shift_timer > 0.0f) {
+            auto_eng *= 0.28f;
+        }
+
+        float free_rpm = 820.0f + throttle * 4600.0f;
+        if (st->manual_gear == 0 || auto_eng < 0.08f) {
+            st->engine_rpm = ds_lerpf(st->engine_rpm, free_rpm, ds_clampf(dt * 8.0f, 0.0f, 1.0f));
+        } else {
+            float torque_dir = (ratio > 0.0f) ? 1.0f : -1.0f;
+            float coupled_rpm = wheel_rpm + (1.0f - auto_eng * 0.76f) * (free_rpm - wheel_rpm);
+            coupled_rpm = fmaxf(coupled_rpm, 820.0f + throttle * 1100.0f);
+            st->engine_rpm = ds_lerpf(st->engine_rpm, ds_clampf(coupled_rpm, 780.0f, 6200.0f), ds_clampf(dt * 10.0f, 0.0f, 1.0f));
+
+            float rpm_norm = ds_clampf((st->engine_rpm - 600.0f) / 3800.0f, 0.0f, 1.0f);
+            float torque_factor = 0.50f + 0.72f * sinf(rpm_norm * DS_PI_F * 0.85f);
+            float ratio_scale = fabsf(ratio) / 2.2f;
+            float drive_accel = torque_dir * throttle * eff_accel_mps2 * pwr * drive_grip * torque_factor * ratio_scale * auto_eng;
+            if (wheel_rpm > 5900.0f && (st->speed_mps * torque_dir) > 0.0f) {
+                drive_accel = -1.5f * torque_dir;
+            }
+            accel += drive_accel;
+        }
+
+        if (brake > 0.02f) brake_lamps_on = true;
+        float total_brake = brake * eff_brake + (st->handbrake ? eff_brake * 1.25f : 0.0f);
+        float rolling = 0.35f;
+        float aero = 0.0014f * eff_drag * st->speed_mps * fabsf(st->speed_mps);
+        if (fabsf(st->speed_mps) > 0.02f) {
+            accel -= copysignf(rolling, st->speed_mps) + aero;
+        } else if (throttle < 0.02f && brake < 0.02f) {
+            /* Gentle hill-hold assist at standstill so auto-clutch never rolls unexpectedly. */
+            accel = 0.0f;
+        }
+
+        if (total_brake > 0.05f) {
+            if (fabsf(st->speed_mps) < 0.08f && fabsf(accel) <= total_brake) {
+                st->speed_mps = 0.0f;
+            } else {
+                float decel = total_brake * dt;
+                float next_v = st->speed_mps + accel * dt;
+                if (fabsf(next_v) <= decel) st->speed_mps = 0.0f;
+                else st->speed_mps = next_v - copysignf(decel, next_v);
+            }
+        } else {
+            st->speed_mps += accel * dt;
+        }
+        st->speed_mps = ds_clampf(st->speed_mps, -max_rev_mps, max_speed_mps);
+        st->gear = (st->manual_gear < 0) ? DS_GEAR_R : ((st->manual_gear == 0) ? DS_GEAR_N : DS_GEAR_D);
+        st->auto_gear_num = (st->manual_gear > 0) ? (uint8_t)st->manual_gear : 1U;
     } else {
-        /* Comfort Automatic Transmission (AT default) with smooth hill-hold & gravity assist. */
-        float accel = grav_accel * 0.45f; /* Mild realistic slope load in AT with auto hill-hold at stop */
+        /* Comfort Automatic (AT) or Stepless Variator (CVT) with smooth hill-hold & gravity assist. */
+        bool is_cvt = (st->transmission == DS_TRANS_CVT);
+        st->stalled = false;
+        st->stall_timer = 0.0f;
+        float accel = grav_accel * 0.45f; /* Mild realistic slope load with auto hill-hold at stop */
         if (st->handbrake) {
             brake_lamps_on = (fabsf(st->speed_mps) > 0.1f);
             float stop_decel = eff_brake * 1.25f;
@@ -371,8 +513,10 @@ void ds_vehicle_step_terrain(
             if (st->gear == DS_GEAR_D) {
                 if (throttle > 0.0f) {
                     float speed_ratio = ds_clampf(st->speed_mps / max_speed_mps, 0.0f, 1.0f);
-                    float power_curve = 1.0f - 0.65f * speed_ratio * speed_ratio;
-                    accel += throttle * def->accel_mps2 * pwr * drive_grip * power_curve;
+                    float power_curve = is_cvt
+                        ? (1.08f - 0.62f * speed_ratio * speed_ratio)
+                        : (1.0f - 0.65f * speed_ratio * speed_ratio);
+                    accel += throttle * eff_accel_mps2 * pwr * drive_grip * power_curve;
                 }
                 if (brake > 0.0f && st->speed_mps > 0.05f) {
                     accel -= brake * eff_brake;
@@ -381,7 +525,7 @@ void ds_vehicle_step_terrain(
             } else if (st->gear == DS_GEAR_R) {
                 if (brake > 0.0f) {
                     float rev_ratio = ds_clampf(-st->speed_mps / max_rev_mps, 0.0f, 1.0f);
-                    accel -= brake * (def->accel_mps2 * pwr * drive_grip * 0.65f) * (1.0f - rev_ratio);
+                    accel -= brake * (eff_accel_mps2 * pwr * drive_grip * 0.65f) * (1.0f - rev_ratio);
                 }
                 if (throttle > 0.0f && st->speed_mps < -0.05f) {
                     accel += throttle * eff_brake;
@@ -390,11 +534,11 @@ void ds_vehicle_step_terrain(
             }
 
             float rolling = 0.45f;
-            float aero = 0.0014f * def->drag_coeff * st->speed_mps * fabsf(st->speed_mps);
+            float aero = 0.0014f * eff_drag * st->speed_mps * fabsf(st->speed_mps);
             if (fabsf(st->speed_mps) > 0.02f) {
                 accel -= copysignf(rolling, st->speed_mps) + aero;
             } else if (throttle < 0.02f && brake < 0.02f) {
-                /* Automatic hill-hold at standstill in AT mode. */
+                /* Automatic hill-hold at standstill in AT / CVT mode. */
                 accel = 0.0f;
             }
 
@@ -407,18 +551,26 @@ void ds_vehicle_step_terrain(
 
         float abs_v = fabsf(st->speed_mps);
         float kmh = abs_v * 3.6f;
-        uint8_t g = 1U;
-        if (kmh > 110.0f) g = 6U;
-        else if (kmh > 82.0f) g = 5U;
-        else if (kmh > 58.0f) g = 4U;
-        else if (kmh > 36.0f) g = 3U;
-        else if (kmh > 18.0f) g = 2U;
-        st->auto_gear_num = g;
+        if (is_cvt) {
+            /* Stepless variator holds optimal continuous RPM band without shift drops. */
+            st->auto_gear_num = 1U;
+            float spd_frac = ds_clampf(abs_v / fmaxf(max_speed_mps, 1.0f), 0.0f, 1.0f);
+            float target_rpm = 850.0f + throttle * 2750.0f + spd_frac * 1650.0f;
+            st->engine_rpm = ds_lerpf(st->engine_rpm, ds_clampf(target_rpm, 820.0f, 5400.0f), ds_clampf(dt * 6.5f, 0.0f, 1.0f));
+        } else {
+            uint8_t g = 1U;
+            if (kmh > 110.0f) g = 6U;
+            else if (kmh > 82.0f) g = 5U;
+            else if (kmh > 58.0f) g = 4U;
+            else if (kmh > 36.0f) g = 3U;
+            else if (kmh > 18.0f) g = 2U;
+            st->auto_gear_num = g;
 
-        static const float GEAR_TOP_KMH[7] = {1.0f, 32.0f, 56.0f, 82.0f, 114.0f, 152.0f, 210.0f};
-        float gear_frac = ds_clampf(kmh / GEAR_TOP_KMH[g], 0.0f, 1.0f);
-        float target_rpm = 820.0f + gear_frac * 3200.0f + throttle * 750.0f;
-        st->engine_rpm = ds_lerpf(st->engine_rpm, ds_clampf(target_rpm, 780.0f, 5600.0f), ds_clampf(dt * 8.0f, 0.0f, 1.0f));
+            static const float GEAR_TOP_KMH[7] = {1.0f, 32.0f, 56.0f, 82.0f, 114.0f, 152.0f, 210.0f};
+            float gear_frac = ds_clampf(kmh / GEAR_TOP_KMH[g], 0.0f, 1.0f);
+            float target_rpm = 820.0f + gear_frac * 3200.0f + throttle * 750.0f;
+            st->engine_rpm = ds_lerpf(st->engine_rpm, ds_clampf(target_rpm, 780.0f, 5600.0f), ds_clampf(dt * 8.0f, 0.0f, 1.0f));
+        }
     }
 
     /* Speed-sensitive smooth steering & self-centering (softens slightly on wet/snowy surfaces). */

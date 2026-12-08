@@ -97,7 +97,7 @@ typedef struct {
 
     /* Cached JSON output buffers for thin JS glue */
     char hud_json[3200];
-    char settings_json[1024];
+    char settings_json[1280];
     char categories_json[2048];
     char route_json[32768];
     char trail_json[16384];

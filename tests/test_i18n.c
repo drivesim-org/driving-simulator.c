@@ -26,13 +26,19 @@ void test_i18n_run(void) {
     }
 
     /* "What's new" changelog MUST be translated into all 5 languages, including Russian. */
-    DS_CHECK(ds_changelog_count() >= 12);
-    DS_CHECK(strcmp(ds_changelog_get(0)->version, "0.6.5") == 0);
+    DS_CHECK(ds_changelog_count() >= 13);
+    DS_CHECK(strcmp(ds_changelog_get(0)->version, "0.6.6") == 0);
     DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_POI_TRANSIT), "Остановки общественного транспорта") == 0);
     DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_CONTROLS_OPACITY), "Прозрачность кнопок управления") == 0);
     DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_SUBDESC_B), "Легковой автомобиль") == 0);
     DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_MODE_FREE_DRIVE), "Свободная езда") == 0);
     DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_PICK_ON_MAP), "Выбрать на карте") == 0);
+    DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_TRANS_AUTO_FULL), "Автоматическая коробка") == 0);
+    DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_TRANS_MANUAL_ASSIST), "Механика (с помощником сцепления)") == 0);
+    DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_TRANS_MANUAL_CLUTCH), "Механика (сцепление самостоятельно)") == 0);
+    DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_LOAD_LOADED), "Гружёный") == 0);
+    DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_BUS_INTERCITY), "Междугородний") == 0);
+    DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_CLUTCH), "Сцепление") == 0);
     for (size_t i = 0; i < ds_changelog_count(); ++i) {
         const ds_changelog_entry_t *e = ds_changelog_get(i);
         DS_CHECK(e != nullptr);

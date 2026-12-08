@@ -5,6 +5,39 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.6.6",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.6.6 — Vehicle Parameters Menu, Gearbox Modes (Auto / Clutch Assist / Full Manual / CVT), Engine Power (PS) & Per-Category Physics",
+            [DS_LANG_DE] = "v0.6.6 — Fahrzeugparameter-Menü, Getriebearten (Automatik / Kupplungsassistent / Vollmanuell / CVT), Motorleistung (PS) & Klassen-Physik",
+            [DS_LANG_RU] = "v0.6.6 — Меню параметров транспорта, режимы КПП (Автомат / Механика с помощником / Полная механика / CVT), мощность (PS) и физика категорий",
+            [DS_LANG_ES] = "v0.6.6 — Menú de parámetros del vehículo, cajas de cambios (Automática / Asistente / Manual / CVT), potencia (PS) y física por categoría",
+            [DS_LANG_FR] = "v0.6.6 — Menu des paramètres du véhicule, boîtes de vitesses (Auto / Aide embrayage / Manuelle / CVT), puissance (PS) et physique par catégorie",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Category B Vehicle Parameters Popover: tapping the parameters icon next to B / BE opens a matching black-and-white dropdown with 3 gearbox modes — Automatic (default), Manual (with clutch assist: manual shifts, auto-clutch, never stalls), and Manual (full manual clutch with bite-point, stalling, hill rollback, dedicated proportional HUD clutch slider, analog touch clutch pedal, and Left/Right Shift key) — plus selectable Engine Power (60, 75, 95, 115, 150, 200 PS) wired directly into C23 acceleration and top-speed physics.\n"
+                "- Dedicated Settings for Every License Category: AM (moped/motorcycle: Variator CVT / Manual; 3, 15, 48, 100 PS), C (trucks: Automatic / Manual; 180, 280, 420, 540 PS; Cargo Load Empty / Loaded affecting weight, acceleration, braking & hills), D (buses: Automatic; 250, 320, 400 PS; City vs Intercity coach affecting gearing, top speed & StVO Autobahn 80/100 km/h cap), and L (tractors: Manual / Stepless CVT; 60, 120, 200, 300 PS).\n"
+                "- Independent Per-Category Persistence: chosen gearbox, horsepower (PS), cargo load, and bus type are saved separately for each category (AM, B, C, D, L) in localStorage and applied instantly on switch or reload.",
+            [DS_LANG_DE] =
+                "- Fahrzeugparameter-Menü für Klasse B: ein Klick auf das Parameter-Symbol neben B / BE öffnet das schwarz-weiße Menü mit 3 Getriebearten — Automatikgetriebe (Standard), Schaltgetriebe mit Kupplungsassistent (manuelles Schalten ohne Abwürgen) und Schaltgetriebe mit eigener Kupplung (realistischer Schleifpunkt, Abwürgen, Rückrollen, proportionaler Kupplungsregler im HUD, analoges Touch-Kupplungspedal & Shift-Taste) — sowie Motorleistung (60, 75, 95, 115, 150, 200 PS), die Beschleunigung und Höchstgeschwindigkeit in der C23-Physik direkt bestimmt.\n"
+                "- Individuelle Optionen für alle weiteren Klassen: AM (Variomatik / Schaltgetriebe; 3, 15, 48, 100 PS), C (Automatik / Schaltgetriebe; 180, 280, 420, 540 PS; Beladung Leer / Beladen mit spürbarer Wirkung auf Masse, Bremsweg und Steigungen), D (Automatik; 250, 320, 400 PS; Stadtbus vs. Überlandbus inkl. Tempo-80/100-Autobahnlimit) und L (Schaltgetriebe / Stufenlos CVT; 60, 120, 200, 300 PS).\n"
+                "- Getrennte Speicherung je Klasse: alle gewählten Fahrzeugparameter werden für AM, B, C, D und L separat in localStorage gespeichert.",
+            [DS_LANG_RU] =
+                "- Выпадающее меню параметров транспорта для категории B (B / BE): выполнено в едином чёрно-белом стиле интерфейса и предлагает 3 режима КПП — Автоматическая коробка (по умолчанию), Механика с помощником сцепления (ручное переключение передач с автосцеплением без заглохания) и Механика со сцеплением самостоятельно (полный ручной контроль сцепления, пропорциональный ползунок сцепления в HUD, аналоговая сенсорная педаль сцепления и клавиша Shift) — а также выбор мощности двигателя (60, 75, 95, 115, 150, 200 PS), напрямую влияющей на разгон и максимальную скорость в C23-физике.\n"
+                "- Индивидуальные настройки для всех остальных категорий: AM (вариатор / механика; 3, 15, 48, 100 PS), C (автомат / механика; 180, 280, 420, 540 PS; загрузка Пустой / Гружёный с реальным влиянием на разгон, торможение и подъёмы), D (автомат; 250, 320, 400 PS; тип Городской / Междугородний с разными передаточными числами, максимальной скоростью и лимитом на автобане 80/100 км/ч) и L (механика / бесступенчатая CVT; 60, 120, 200, 300 PS).\n"
+                "- Раздельное сохранение по категориям: все выбранные параметры сохраняются отдельно для каждой категории (AM, B, C, D, L) в localStorage.",
+            [DS_LANG_ES] =
+                "- Menú de parámetros para categoría B: al pulsar el icono de ajustes junto a B / BE se abre un menú en blanco y negro con 3 modos de transmisión — Caja automática (predeterminada), Manual con asistente de embrague (cambio manual sin calar el motor) y Manual con embrague propio (control total del embrague con deslizador proporcional en el HUD, pedal táctil analógico y tecla Shift) — más potencia del motor seleccionable (60, 75, 95, 115, 150, 200 PS) aplicada directamente a la aceleración y velocidad máxima en la física C23.\n"
+                "- Ajustes propios para cada categoría: AM (Variador / Manual; 3, 15, 48, 100 PS), C (Automático / Manual; 180, 280, 420, 540 PS; Carga Vacío / Cargado con efecto real en aceleración, frenado y pendientes), D (Automático; 250, 320, 400 PS; Urbano / Interurbano con límite de autopista 80/100 km/h) y L (Manual / Continua CVT; 60, 120, 200, 300 PS).\n"
+                "- Guardado independiente por categoría: todos los parámetros se guardan por separado para AM, B, C, D y L en localStorage.",
+            [DS_LANG_FR] =
+                "- Menu de paramètres pour la catégorie B : l'icône de réglages près de B / BE ouvre un menu noir et blanc avec 3 boîtes — Boîte automatique (par défaut), Manuelle avec aide à l'embrayage (passages manuels sans caler) et Manuelle avec embrayage manuel (point de patinage réaliste, calage, curseur d'embrayage proportionnel dans le HUD, pédale tactile analogique et touche Shift) — ainsi que la puissance moteur (60, 75, 95, 115, 150, 200 PS) reliée directement à l'accélération et à la vitesse maximale dans la physique C23.\n"
+                "- Paramètres propres à chaque catégorie : AM (Variateur / Manuelle ; 3, 15, 48, 100 PS), C (Automatique / Manuelle ; 180, 280, 420, 540 PS ; Chargement À vide / Chargé affectant masse, accélération et freinage), D (Automatique ; 250, 320, 400 PS ; Urbain / Interurbain avec limite autoroute 80/100 km/h) et L (Manuelle / Continue CVT ; 60, 120, 200, 300 PS).\n"
+                "- Sauvegarde par catégorie : chaque réglage est mémorisé séparément pour AM, B, C, D et L dans localStorage.",
+        },
+    },
+    {
         .version = "0.6.5",
         .date = "2026-12",
         .title = {

@@ -6,7 +6,7 @@
   <title>DriveSim 2: Your Streets</title>
   <meta name="theme-color" content="#1463ff">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=0.6.5-1">
+  <link rel="stylesheet" href="style.css?v=0.6.6-1">
 </head>
 <body>
   <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
@@ -71,20 +71,11 @@
                 <strong id="lbl-veh-params-title">Vehicle parameters</strong>
                 <button id="btn-close-veh-params" class="start-popover-close" type="button" aria-label="Close">✕</button>
               </div>
+              <div id="veh-params-body" class="veh-params-body"></div>
               <div id="veh-params-models-wrap" class="veh-params-section hidden">
                 <div id="lbl-veh-model" class="veh-params-label">Vehicle model</div>
                 <div id="veh-params-models" class="veh-params-models"></div>
               </div>
-              <div class="veh-params-section">
-                <div class="veh-params-row">
-                  <span id="lbl-veh-trans" class="veh-params-label">Transmission</span>
-                  <div class="veh-params-seg">
-                    <button id="btn-vp-at" class="vp-seg-btn active" type="button">AT</button>
-                    <button id="btn-vp-mt" class="vp-seg-btn" type="button">MT</button>
-                  </div>
-                </div>
-              </div>
-              <div id="lbl-veh-params-soon" class="veh-params-soon">Full vehicle customization coming in v0.6.6</div>
             </div>
           </div>
         </div>
@@ -366,12 +357,18 @@
         </div>
       </div>
 
-      <!-- Manual Transmission gear & clutch controls (visible in MT mode) -->
+      <!-- Manual Transmission gear & proportional clutch slider (visible in MT / MT-Assist modes) -->
       <div id="mt-bar" class="mt-bar hidden">
-        <button id="act-clutch" class="btn-chip" type="button" title="Hold Left Shift">CLUTCH</button>
-        <button id="act-gear-dn" class="btn-chip" type="button" title="V / PageDown">G−</button>
-        <button id="act-gear-up" class="btn-chip" type="button" title="R / PageUp">G+</button>
-        <button id="act-ignition" class="btn-chip" type="button" title="I">⚡I</button>
+        <div id="hud-clutch-wrap" class="hud-clutch-wrap hidden">
+          <div id="hud-clutch-slider" class="hud-clutch-slider" role="slider" aria-label="Clutch" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" title="Hold Shift or drag clutch">
+            <div id="hud-clutch-fill" class="hud-clutch-fill" aria-hidden="true"></div>
+            <span id="lbl-hud-clutch" class="hud-clutch-lbl">Clutch</span>
+            <span id="hud-clutch-pct" class="hud-clutch-pct">Shift</span>
+          </div>
+        </div>
+        <button id="act-gear-dn" class="btn-chip" type="button" title="J / V / PageDown">G−</button>
+        <button id="act-gear-up" class="btn-chip" type="button" title="U / R / PageUp">G+</button>
+        <button id="act-ignition" class="btn-chip hidden" type="button" title="I">⚡I</button>
       </div>
 
       <div class="cluster-actions">
@@ -400,6 +397,11 @@
         </div>
       </div>
       <div class="touch-right">
+        <button id="touch-clutch" class="touch-btn touch-pedal touch-clutch hidden" type="button" aria-label="Clutch">
+          <span class="pedal-fill" aria-hidden="true"></span>
+          <span class="pedal-pct" aria-hidden="true"></span>
+          <span id="lbl-touch-clutch" class="pedal-label">CLUTCH</span>
+        </button>
         <button id="touch-brake" class="touch-btn touch-pedal touch-brake" type="button" aria-label="Brake">
           <span class="pedal-fill" aria-hidden="true"></span>
           <span class="pedal-pct" aria-hidden="true"></span>
@@ -536,7 +538,9 @@
           <label id="lbl-trans" for="sel-trans"></label>
           <select id="sel-trans" class="form-control">
             <option id="opt-trans-auto" value="0"></option>
+            <option id="opt-trans-assist" value="2"></option>
             <option id="opt-trans-manual" value="1"></option>
+            <option id="opt-trans-cvt" value="3"></option>
           </select>
         </div>
 
@@ -736,7 +740,7 @@
     </div>
   </div>
 
-  <script src="glue.js?v=0.6.5-1"></script>
-  <script async src="drivesim.js?v=0.6.5-1"></script>
+  <script src="glue.js?v=0.6.6-1"></script>
+  <script async src="drivesim.js?v=0.6.6-1"></script>
 </body>
 </html>
