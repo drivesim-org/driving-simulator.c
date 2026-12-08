@@ -235,11 +235,11 @@ void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
     ds_vehicle_reset_trailer(&app->vehicle, &app->vehicle_def);
 
     char cfg_url[160];
-    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.6.3-1", app->settings.selected_vehicle);
+    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.6.4-1", app->settings.selected_vehicle);
     fetch_asset(cfg_url, on_vehicle_json_fetched, app);
 
     char glb_url[192];
-    snprintf(glb_url, sizeof(glb_url), "%s?v=0.6.3-1", app->vehicle_def.model_path);
+    snprintf(glb_url, sizeof(glb_url), "%s?v=0.6.4-1", app->vehicle_def.model_path);
     fetch_asset(glb_url, on_vehicle_glb_fetched, app);
 }
 
@@ -345,7 +345,7 @@ void ds_app_on_gps_position(ds_app_t *app, double lat, double lon) {
     if (ds_geo_in_bounds(ll, DS_COVERAGE_BOUNDS)) {
         ds_app_teleport_geo(app, lat, lon);
         app->notice_str_id = (int)DS_STR_GPS_SNAPPED_NOTICE;
-        app->notice_timer = 5.5f;
+        app->notice_timer = 2.75f;
     } else {
         ds_app_on_gps_fallback(app);
     }
@@ -356,7 +356,7 @@ void ds_app_on_gps_fallback(ds_app_t *app) {
     ds_app_teleport_geo(app, DS_BAUNATAL_DEFAULT_LAT, DS_BAUNATAL_DEFAULT_LON);
     memcpy(app->current_street, "Friedrich-Ebert-Allee", 22);
     app->notice_str_id = (int)DS_STR_GPS_FALLBACK_NOTICE;
-    app->notice_timer = 7.0f;
+    app->notice_timer = 3.5f;
 }
 
 void ds_app_start_driving(ds_app_t *app) {
@@ -404,10 +404,10 @@ ds_result_t ds_app_init(ds_app_t *app) {
     app->pending_snap = true;
 
     /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb). */
-    fetch_asset("assets/rules/DE/profile.json?v=0.6.3-1", on_profile_fetched, app);
-    fetch_asset("assets/signs/DE/atlas.png?v=0.6.3-1", on_signs_atlas_fetched, app);
-    fetch_asset("assets/textures/facade_de.png?v=0.6.3-1", on_facade_tex_fetched, app);
-    fetch_asset("assets/textures/roof_tiles_de.png?v=0.6.3-1", on_roof_tex_fetched, app);
+    fetch_asset("assets/rules/DE/profile.json?v=0.6.4-1", on_profile_fetched, app);
+    fetch_asset("assets/signs/DE/atlas.png?v=0.6.4-1", on_signs_atlas_fetched, app);
+    fetch_asset("assets/textures/facade_de.png?v=0.6.4-1", on_facade_tex_fetched, app);
+    fetch_asset("assets/textures/roof_tiles_de.png?v=0.6.4-1", on_roof_tex_fetched, app);
 
     char rg_url[256];
     snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg?v=0.6.3", DS_TILES_BASE_URL);

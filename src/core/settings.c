@@ -2,6 +2,7 @@
 /* DriveSim 2: Your Streets — Persistent player settings JSON serialization */
 
 #include "core/settings.h"
+#include "map/dsmt_format.h"
 
 #define JSMN_STATIC
 #include "jsmn/jsmn.h"
@@ -32,7 +33,7 @@ void ds_settings_init_defaults(ds_settings_t *s) {
         .seat_y = 0.0f,
         .seat_z = 0.0f,
         .cockpit_fov = 68.0f,
-        .poi_filter_mask = 0x1FFU,
+        .poi_filter_mask = DS_POI_MASK_TRANSIT,
         .poi_3d_markers = true,
         .voice_guidance = true,
         .traffic_density = 2U,
@@ -40,6 +41,7 @@ void ds_settings_init_defaults(ds_settings_t *s) {
         .weather_mode = 0U,
         .roadworks_enabled = true,
         .transit_enabled = true,
+        .controls_opacity = 0.55f,
     };
 }
 
@@ -55,7 +57,8 @@ size_t ds_settings_to_json(const ds_settings_t *s, char *buf, size_t cap) {
         "\"seat_x\":%.3f,\"seat_y\":%.3f,\"seat_z\":%.3f,\"cockpit_fov\":%.1f,"
         "\"poi_filter_mask\":%u,\"poi_3d_markers\":%s,\"voice_guidance\":%s,"
         "\"traffic_density\":%u,\"stvo_instructor\":%s,"
-        "\"weather_mode\":%u,\"roadworks_enabled\":%s,\"transit_enabled\":%s}",
+        "\"weather_mode\":%u,\"roadworks_enabled\":%s,\"transit_enabled\":%s,"
+        "\"controls_opacity\":%.2f}",
         ds_lang_code(s->lang),
         (unsigned)s->time_mode,
         (double)s->manual_hour,
@@ -82,7 +85,8 @@ size_t ds_settings_to_json(const ds_settings_t *s, char *buf, size_t cap) {
         s->stvo_instructor ? "true" : "false",
         (unsigned)s->weather_mode,
         s->roadworks_enabled ? "true" : "false",
-        s->transit_enabled ? "true" : "false"
+        s->transit_enabled ? "true" : "false",
+        (double)s->controls_opacity
     );
     return n > 0 ? (size_t)n : 0;
 }
@@ -158,7 +162,7 @@ void ds_settings_from_json(ds_settings_t *s, const char *json, size_t len) {
         } else if (tok_eq(json, k, "cockpit_fov")) {
             s->cockpit_fov = ds_clampf(strtof(tmp, nullptr), 50.0f, 90.0f);
         } else if (tok_eq(json, k, "poi_filter_mask")) {
-            s->poi_filter_mask = (uint16_t)(strtoul(tmp, nullptr, 10) & 0x1FFU);
+            s->poi_filter_mask = (uint16_t)(strtoul(tmp, nullptr, 10) & DS_POI_MASK_ALL);
         } else if (tok_eq(json, k, "poi_3d_markers")) {
             s->poi_3d_markers = (strcmp(tmp, "true") == 0);
         } else if (tok_eq(json, k, "voice_guidance")) {
@@ -175,6 +179,8 @@ void ds_settings_from_json(ds_settings_t *s, const char *json, size_t len) {
             s->roadworks_enabled = (strcmp(tmp, "true") == 0);
         } else if (tok_eq(json, k, "transit_enabled")) {
             s->transit_enabled = (strcmp(tmp, "true") == 0);
+        } else if (tok_eq(json, k, "controls_opacity")) {
+            s->controls_opacity = ds_clampf(strtof(tmp, nullptr), 0.20f, 1.0f);
         }
     }
 }

@@ -955,7 +955,8 @@ static void draw_poi_beacons(
     uint16_t filter_mask,
     double sim_time_s
 ) {
-    if (tile->poi_count == 0U || filter_mask == 0U) return;
+    bool show_transit_poi = (filter_mask & DS_POI_MASK_TRANSIT) != 0U && tile->pt_stop_count > 0U;
+    if ((tile->poi_count == 0U && !show_transit_poi) || filter_mask == 0U) return;
     static const ds_vec3_t POI_COL[DS_POI_CAT_COUNT] = {
         {0.96f, 0.45f, 0.08f}, /* FUEL: orange */
         {0.16f, 0.62f, 0.96f}, /* SHOP: sky blue */
@@ -997,6 +998,28 @@ static void draw_poi_beacons(
         glUniform3f(sh->u_emissive, col.x * 0.45f, col.y * 0.45f, col.z * 0.45f);
         glDrawArrays(GL_TRIANGLES, 0, r->poi_vert_count);
     }
+
+    if (show_transit_poi) {
+        ds_vec3_t pt_col = {0.96f, 0.80f, 0.10f}; /* German Haltestelle yellow-gold beacon */
+        for (uint32_t i = 0; i < tile->pt_stop_count; ++i) {
+            const ds_dsmt_pt_stop_t *st = &tile->pt_stops[i];
+            float wx = st->x * tile_scale.x + tile_off.x;
+            float wz = st->z * tile_scale.z + tile_off.z;
+            float dx = wx - cam->eye.x, dz = wz - cam->eye.z;
+            if (dx * dx + dz * dz > 220.0f * 220.0f) continue;
+
+            float gy = ds_tile_sample_elev(tile, st->x, st->z, nullptr, nullptr);
+            ds_vec3_t pos = {wx, gy + 9.2f + bob * 0.7f, wz};
+            ds_mat4_t model = ds_mat4_mul(ds_mat4_translate(pos), ds_mat4_rotate_y(spin));
+            ds_mat4_t mvp = ds_mat4_mul(cam->vp, model);
+            glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, model.m);
+            glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
+            glUniform4f(sh->u_tint, pt_col.x, pt_col.y, pt_col.z, 1.0f);
+            glUniform3f(sh->u_emissive, pt_col.x * 0.48f, pt_col.y * 0.48f, pt_col.z * 0.48f);
+            glDrawArrays(GL_TRIANGLES, 0, r->poi_vert_count);
+        }
+    }
+
     glBindVertexArray(0);
     glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
     glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
@@ -2743,9 +2766,10 @@ void ds_renderer_draw_frame(
         draw_virtual_mirrors_overlay(r, gl->width, gl->height);
     }
 
-    /* Live WebGL2 road minimap HUD (hidden in Photo Mode for clean screenshots!). */
+    /* Live WebGL2 circular road minimap HUD (hidden in Photo Mode for clean screenshots!). */
     if (show_hud && !cam->photo_mode && tiles != nullptr && veh != nullptr) {
-        ds_hud_draw_minimap(&r->hud, &r->shaders, tiles, veh, traffic, roadworks, transit, maneuvers, route, trail, gl->width, gl->height, gl->dpr);
+        uint16_t poi_mask = settings != nullptr ? settings->poi_filter_mask : DS_POI_MASK_TRANSIT;
+        ds_hud_draw_minimap(&r->hud, &r->shaders, tiles, veh, traffic, roadworks, transit, maneuvers, route, trail, poi_mask, gl->width, gl->height, gl->dpr);
     }
 }
 

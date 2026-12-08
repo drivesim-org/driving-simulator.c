@@ -560,8 +560,10 @@ static const char *const DS_HUD_VS =
     "layout(location = 1) in vec4 a_color;\n"
     "uniform mat4 u_proj;\n"
     "out vec4 v_color;\n"
+    "out vec2 v_pos;\n"
     "void main() {\n"
     "  v_color = a_color;\n"
+    "  v_pos = a_pos;\n"
     "  gl_Position = u_proj * vec4(a_pos, 0.0, 1.0);\n"
     "}\n";
 
@@ -569,9 +571,18 @@ static const char *const DS_HUD_FS =
     "#version 300 es\n"
     "precision mediump float;\n"
     "in vec4 v_color;\n"
+    "in vec2 v_pos;\n"
+    "uniform vec4 u_clip_circle;\n"
     "out vec4 frag_color;\n"
     "void main() {\n"
-    "  frag_color = v_color;\n"
+    "  vec4 col = v_color;\n"
+    "  if (u_clip_circle.z > 0.0) {\n"
+    "    float dist = length(v_pos - u_clip_circle.xy);\n"
+    "    float r = u_clip_circle.z;\n"
+    "    if (dist > r + 0.75) discard;\n"
+    "    col.a *= smoothstep(r + 0.75, r - 0.75, dist);\n"
+    "  }\n"
+    "  frag_color = col;\n"
     "}\n";
 
 static const char *const DS_MIRROR_VS =
@@ -673,6 +684,7 @@ ds_result_t ds_shaders_init(ds_shaders_t *sh) {
     sh->inst_shadow_u_tile_off = glGetUniformLocation(sh->inst_shadow_prog, "u_tile_off");
 
     sh->hud_u_proj = glGetUniformLocation(sh->hud_prog, "u_proj");
+    sh->hud_u_clip_circle = glGetUniformLocation(sh->hud_prog, "u_clip_circle");
 
     sh->mirror_u_rect = glGetUniformLocation(sh->mirror_prog, "u_rect");
     sh->mirror_u_tex = glGetUniformLocation(sh->mirror_prog, "u_tex");

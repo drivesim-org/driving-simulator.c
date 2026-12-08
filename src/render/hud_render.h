@@ -21,9 +21,13 @@ typedef struct {
     GLuint vao;
     GLuint vbo;
     size_t vbo_cap_bytes;
+    float minimap_css_x;
+    float minimap_css_y;
+    float minimap_css_size;
 } ds_hud_renderer_t;
 
 void ds_hud_init(ds_hud_renderer_t *hud);
+void ds_hud_set_minimap_rect(ds_hud_renderer_t *hud, float css_x, float css_y, float css_size);
 void ds_hud_draw_minimap(
     ds_hud_renderer_t *hud,
     const ds_shaders_t *sh,
@@ -35,6 +39,7 @@ void ds_hud_draw_minimap(
     const ds_maneuvers_t *maneuvers,
     const ds_route_t *route,
     const ds_driven_trail_t *trail,
+    uint16_t poi_filter_mask,
     int fb_w,
     int fb_h,
     float dpr

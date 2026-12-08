@@ -129,6 +129,10 @@ typedef enum : uint8_t {
     DS_POI_CAT_COUNT = 9,
 } ds_poi_cat_t;
 
+/* Bit 9 of poi_filter_mask controls Public Transit Stops (bus & tram Haltestellen), ON by default in v0.6.4+. */
+#define DS_POI_MASK_TRANSIT (1U << 9)
+#define DS_POI_MASK_ALL     0x3FFU
+
 typedef struct {
     uint16_t version;
     uint16_t flags;

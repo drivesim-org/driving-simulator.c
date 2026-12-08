@@ -162,6 +162,12 @@ typedef enum : uint16_t {
     /* v0.6.0 Living Public Transit (Real OSM/GTFS Routes, LED Matrix Displays & Offline PWA) */
     DS_STR_OFFLINE_CACHED,
     DS_STR_PT_REAL_ROUTES,
+    /* v0.6.4 Mobile HUD Overhaul, Analog Touch Controls, Circular Draggable Minimap & POI Defaults */
+    DS_STR_CONTROLS_OPACITY,
+    DS_STR_POI_TRANSIT,
+    DS_STR_HUD_MENU_MORE,
+    DS_STR_MAIN_MENU,
+    DS_STR_CLICK_TELEPORT,
     DS_STR_COUNT,
 } ds_str_id_t;
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.6.3)
+// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.6.4)
 // Strictly restricted to browser APIs unavailable directly from WASM:
 // Geolocation, localStorage (settings & favorites), history.pushState/popstate,
 // multi-touch, Web Audio API, Web Speech API, Web Gamepad API, Open-Meteo Live Weather,
@@ -7,9 +7,13 @@
 // light-theme HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.6.3-1';
+  const ASSET_VER = '0.6.4-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
+  const LANG_MANUAL_KEY = 'drivesim2_lang_manual_v1';
+  const MINIMAP_POS_KEY = 'drivesim2_minimap_pos_v1';
+  const CONTROLS_OP_KEY = 'drivesim2_controls_op_v1';
+  const POI_MASK_TRANSIT = 0x200;
   const TILES_BASE = 'https://drivesim-org.github.io/driving-simulator.c';
   const LIVE_URL = 'https://c.drivesim.org';
   const LANG_CODES = ['en', 'de', 'ru', 'es', 'fr'];
@@ -56,6 +60,8 @@
     MAN_HINT_EBRAKE: 132, MAN_HINT_UTURN: 133, MAN_STOP_NOW: 134,
     MAN_PASSED: 135, MAN_FAILED: 136, RETRY: 137, JACKKNIFE_WARN: 138,
     OFFLINE_CACHED: 139, PT_REAL_ROUTES: 140,
+    CONTROLS_OPACITY: 141, POI_TRANSIT: 142, HUD_MENU_MORE: 143,
+    MAIN_MENU: 144, CLICK_TELEPORT: 145,
   };
 
   const POI_COLORS = [
@@ -70,7 +76,8 @@
   let selectedVehicleId = 'compact_hatch';
   let audioEnabled = true;
   let voiceGuidance = true;
-  let poiFilterMask = 0x1FF;
+  let poiFilterMask = POI_MASK_TRANSIT;
+  let controlsOpacity = 0.55;
   let satelliteEnabled = true;
   let clickTeleportMode = false;
   let latestHud = null;
@@ -83,10 +90,40 @@
   let lastLiveWeatherFetchMs = 0;
   let liveWeatherInFlight = false;
 
-  // Input state (merged keyboard + proportional multi-touch steering slider + Web Gamepad)
+  // Input state (merged keyboard + proportional analog touch steering/pedals + Web Gamepad)
   const keys = new Set();
-  const touch = { steerVal: 0.0, steerDragging: false, gas: false, brake: false, clutch: false, horn: false };
+  const touch = { steerVal: 0.0, steerDragging: false, gasVal: 0.0, brakeVal: 0.0, clutch: false, horn: false };
   const prevGpBtns = new Set();
+
+  function detectBrowserLangIdx() {
+    const list = (Array.isArray(navigator.languages) && navigator.languages.length > 0)
+      ? navigator.languages
+      : [navigator.language || 'en'];
+    for (const raw of list) {
+      if (typeof raw !== 'string' || !raw) continue;
+      const code = raw.trim().slice(0, 2).toLowerCase();
+      const idx = LANG_CODES.indexOf(code);
+      if (idx >= 0) return idx;
+    }
+    return 0; // Fallback to EN
+  }
+
+  function applyControlsOpacity(alpha, persist) {
+    const clamped = Math.max(0.20, Math.min(1.0, Number.isFinite(alpha) ? alpha : 0.55));
+    controlsOpacity = clamped;
+    document.documentElement.style.setProperty('--touch-opacity', clamped.toFixed(2));
+    const pct = Math.round(clamped * 100);
+    const rng = document.getElementById('rng-controls-op');
+    const val = document.getElementById('val-controls-op');
+    if (rng) rng.value = String(pct);
+    if (val) val.textContent = `${pct}%`;
+    if (ready && Module._ds_set_controls_opacity) {
+      Module._ds_set_controls_opacity(clamped);
+    }
+    if (persist) {
+      try { localStorage.setItem(CONTROLS_OP_KEY, String(pct)); } catch (_) {}
+    }
+  }
 
   // Minimal Web Audio API synthesizer
   const audio = {
@@ -491,6 +528,20 @@
     $('opt-gfx-med').textContent = t(STR.GFX_MEDIUM);
     $('opt-gfx-high').textContent = t(STR.GFX_HIGH);
     $('lbl-cockpit-op').textContent = t(STR.COCKPIT_OPACITY);
+    $('lbl-controls-op').textContent = t(STR.CONTROLS_OPACITY);
+    $('btn-hud-more').title = t(STR.HUD_MENU_MORE);
+    $('btn-hud-more').setAttribute('aria-label', t(STR.HUD_MENU_MORE));
+    $('lbl-hm-menu').textContent = t(STR.MAIN_MENU);
+    $('lbl-hm-map').textContent = t(STR.MAP_TITLE);
+    $('lbl-hm-stvo').textContent = t(STR.STVO_TITLE);
+    $('lbl-hm-maneuvers').textContent = t(STR.MANEUVERS_TITLE);
+    $('lbl-hm-weather').textContent = t(STR.WEATHER);
+    $('lbl-hm-mirrors').textContent = t(STR.VIRTUAL_MIRRORS);
+    $('lbl-hm-seat').textContent = t(STR.SEAT_FOV);
+    $('lbl-hm-tp').textContent = t(STR.CLICK_TELEPORT);
+    $('lbl-hm-photo').textContent = t(STR.PHOTO_MODE).split(' · ')[0];
+    $('lbl-hm-settings').textContent = t(STR.SETTINGS);
+    $('lbl-hm-changelog').textContent = t(STR.WHATS_NEW);
     $('lbl-traffic').textContent = t(STR.TRAFFIC_DENSITY);
     $('opt-traffic-off').textContent = t(STR.TRAFFIC_OFF);
     $('opt-traffic-low').textContent = t(STR.TRAFFIC_LOW);
@@ -811,32 +862,41 @@
     const grid = $('poi-filter-grid');
     if (!grid) return;
     grid.innerHTML = '';
-    const ids = [
-      STR.POI_FUEL, STR.POI_SHOP, STR.POI_SCHOOL, STR.POI_SPORTS,
-      STR.POI_PARKING, STR.POI_HEALTH, STR.POI_FOOD, STR.POI_GOV, STR.POI_LANDMARK,
-    ];
-    for (let c = 0; c < 9; c++) {
+
+    const addChip = (bitMask, dotBg, dotBorder, icon, text) => {
       const label = document.createElement('label');
       label.className = 'poi-chip';
       const cb = document.createElement('input');
       cb.type = 'checkbox';
-      cb.checked = (poiFilterMask & (1 << c)) !== 0;
+      cb.checked = (poiFilterMask & bitMask) !== 0;
       cb.addEventListener('change', () => {
-        if (cb.checked) poiFilterMask |= (1 << c);
-        else poiFilterMask &= ~(1 << c);
+        if (cb.checked) poiFilterMask |= bitMask;
+        else poiFilterMask &= ~bitMask;
         Module._ds_set_poi_mask(poiFilterMask);
         saveSettings();
         map2d.draw();
       });
       const dot = document.createElement('span');
       dot.className = 'poi-dot';
-      dot.style.background = POI_COLORS[c];
+      dot.style.background = dotBg;
+      if (dotBorder) dot.style.border = `2px solid ${dotBorder}`;
       const txt = document.createElement('span');
-      txt.textContent = `${POI_ICONS[c]} ${t(ids[c])}`;
+      txt.textContent = `${icon} ${text}`;
       label.appendChild(cb);
       label.appendChild(dot);
       label.appendChild(txt);
       grid.appendChild(label);
+    };
+
+    // Dedicated Public Transit Stops category (only POI enabled by default in v0.6.4+)
+    addChip(POI_MASK_TRANSIT, '#facc15', '#15803d', '🚏', t(STR.POI_TRANSIT));
+
+    const ids = [
+      STR.POI_FUEL, STR.POI_SHOP, STR.POI_SCHOOL, STR.POI_SPORTS,
+      STR.POI_PARKING, STR.POI_HEALTH, STR.POI_FOOD, STR.POI_GOV, STR.POI_LANDMARK,
+    ];
+    for (let c = 0; c < 9; c++) {
+      addChip(1 << c, POI_COLORS[c], '', POI_ICONS[c], t(ids[c]));
     }
   }
 
@@ -919,6 +979,14 @@
     $('screen-category').classList.toggle('hidden', screenId !== 0);
     $('screen-vehicle').classList.toggle('hidden', screenId !== 1);
     $('hud-root').classList.toggle('hidden', screenId !== 2);
+    if (screenId === 2) {
+      requestAnimationFrame(() => minimapCtrl.sync());
+    } else {
+      const m = $('hud-more-menu');
+      if (m) m.classList.add('hidden');
+      const b = $('btn-hud-more');
+      if (b) b.setAttribute('aria-expanded', 'false');
+    }
   }
 
   function requestInitialGps() {
@@ -1237,7 +1305,7 @@
               ctx.restore();
             }
           }
-          if (Array.isArray(env.pt_stops) && this.zoom >= 13.5) {
+          if ((poiFilterMask & POI_MASK_TRANSIT) !== 0 && Array.isArray(env.pt_stops) && this.zoom >= 13.5) {
             ctx.textAlign = 'center';
             for (const st of env.pt_stops) {
               const s = this.llToScreen(st[0], st[1], w, h);
@@ -1474,7 +1542,7 @@
         if (n) {
           n.textContent = `${t(STR.GAMEPAD_CONNECTED)}: ${gp.id.slice(0, 32)}`;
           n.classList.remove('hidden');
-          setTimeout(() => n.classList.add('hidden'), 4000);
+          setTimeout(() => n.classList.add('hidden'), 2000);
         }
       }
       const dz = (v) => (Math.abs(v) < 0.12 ? 0.0 : v);
@@ -1521,8 +1589,8 @@
     }
 
     const gp = pollGamepad();
-    let throttle = (keys.has('KeyW') || keys.has('ArrowUp') || touch.gas) ? 1.0 : 0.0;
-    let brake = (keys.has('KeyS') || keys.has('ArrowDown') || touch.brake) ? 1.0 : 0.0;
+    let throttle = (keys.has('KeyW') || keys.has('ArrowUp')) ? 1.0 : touch.gasVal;
+    let brake = (keys.has('KeyS') || keys.has('ArrowDown')) ? 1.0 : touch.brakeVal;
     let clutch = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.clutch) ? 1.0 : 0.0;
     let keySteer = 0.0;
     if (keys.has('KeyA') || keys.has('ArrowLeft')) keySteer += 1.0;
@@ -1540,15 +1608,15 @@
     Module._ds_input_analog_v2(throttle, brake, clutch, steer, horn);
   }
 
-  // Visual update helper for the horizontal yellow steering slider thumb.
-  // Note: C23 steer > 0 turns LEFT, steer < 0 turns RIGHT, so thumb visual offset = -steerVal.
+  // Visual update helper for the compact vertical yellow steering bar.
+  // Note: C23 steer > 0 turns LEFT, steer < 0 turns RIGHT, so visual offset = -steerVal.
   function renderSteerSliderThumb() {
     const track = $('touch-steer-track');
     const thumb = $('touch-steer-thumb');
     if (!track || !thumb) return;
-    const trackW = track.clientWidth || 196;
-    const thumbW = thumb.offsetWidth || 64;
-    const maxTravel = Math.max(20, (trackW - thumbW) * 0.5 - 6);
+    const trackW = track.clientWidth || 136;
+    const thumbW = thumb.offsetWidth || 14;
+    const maxTravel = Math.max(18, (trackW - thumbW) * 0.5 - 8);
     const normX = Math.max(-1, Math.min(1, -touch.steerVal));
     const px = normX * maxTravel;
     thumb.style.transform = `translateX(${px.toFixed(1)}px)`;
@@ -1563,8 +1631,8 @@
 
     const updateFromClientX = (clientX) => {
       const rect = track.getBoundingClientRect();
-      const thumbW = thumb.offsetWidth || 64;
-      const maxTravel = Math.max(20, (rect.width - thumbW) * 0.5 - 6);
+      const thumbW = thumb.offsetWidth || 14;
+      const maxTravel = Math.max(18, (rect.width - thumbW) * 0.5 - 8);
       const centerX = rect.left + rect.width * 0.5;
       const normX = Math.max(-1, Math.min(1, (clientX - centerX) / maxTravel));
       // Drag left (normX < 0) -> steer left (+1); drag right (normX > 0) -> steer right (-1)
@@ -1603,6 +1671,113 @@
     renderSteerSliderThumb();
   }
 
+  // Proportional analog touch pedal (supports PointerEvent.pressure + Touch.force + vertical slide fallback)
+  function bindTouchAnalogPedal(el, field) {
+    if (!el) return;
+    const fillEl = el.querySelector('.pedal-fill');
+    const pctEl = el.querySelector('.pedal-pct');
+    let activePid = null;
+    let startY = 0;
+    let startFrac = 0.5;
+    let firstPressure = 0.5;
+    let dynamicPressure = false;
+    let latestTouchForce = 0.0;
+
+    const applyVisual = (val) => {
+      const clamped = Math.max(0.0, Math.min(1.0, val));
+      touch[field] = clamped;
+      el.classList.toggle('pressed', clamped > 0.01);
+      const pct = Math.round(clamped * 100);
+      if (fillEl) fillEl.style.height = `${pct}%`;
+      if (pctEl) pctEl.textContent = clamped > 0.01 ? `${pct}%` : '';
+      pushAnalogInput();
+    };
+
+    const computeLevel = (clientY, pressure, pointerType) => {
+      const rect = el.getBoundingClientRect();
+      const h = Math.max(36, rect.height);
+      const dy = startY - clientY; // positive when sliding finger up/forward
+      const slideVal = Math.max(0.14, Math.min(1.0, startFrac + (dy / (h * 0.85)) * 0.86));
+
+      // Detect real analog pressure sensor vs dummy fixed values (0.0 / 0.5 / 1.0)
+      let pRaw = 0.0;
+      if (latestTouchForce > 0.02 && Math.abs(latestTouchForce - 1.0) > 0.02 && Math.abs(latestTouchForce - 0.5) > 0.03) {
+        pRaw = latestTouchForce;
+        dynamicPressure = true;
+      } else if (pointerType !== 'mouse' && typeof pressure === 'number' && pressure > 0.01) {
+        if (Math.abs(pressure - 0.5) > 0.04 && pressure < 0.995) {
+          dynamicPressure = true;
+        } else if (Math.abs(pressure - firstPressure) > 0.03) {
+          dynamicPressure = true;
+        }
+        if (dynamicPressure) pRaw = pressure;
+      }
+
+      if (dynamicPressure && pRaw > 0.01) {
+        const pVal = Math.max(0.14, Math.min(1.0, Math.pow(pRaw, 0.85)));
+        return Math.abs(dy) > 10 ? Math.max(pVal, slideVal) : pVal;
+      }
+      return slideVal;
+    };
+
+    // Observe iOS/Safari Touch.force alongside PointerEvent
+    const onTouchForce = (e) => {
+      if (e.targetTouches && e.targetTouches.length > 0) {
+        const f = e.targetTouches[0].force;
+        if (typeof f === 'number' && f > 0) latestTouchForce = f;
+      }
+    };
+    el.addEventListener('touchstart', onTouchForce, { passive: true });
+    el.addEventListener('touchmove', onTouchForce, { passive: true });
+
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      audio.ensure();
+      if (activePid !== null) return;
+      activePid = e.pointerId;
+      startY = e.clientY;
+      firstPressure = typeof e.pressure === 'number' ? e.pressure : 0.5;
+      dynamicPressure = false;
+      latestTouchForce = 0.0;
+      const rect = el.getBoundingClientRect();
+      startFrac = Math.max(0.22, Math.min(0.95, (rect.bottom - e.clientY) / Math.max(36, rect.height)));
+      try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      applyVisual(computeLevel(e.clientY, e.pressure, e.pointerType));
+    });
+
+    el.addEventListener('pointermove', (e) => {
+      if (activePid === null || e.pointerId !== activePid) return;
+      e.preventDefault();
+      applyVisual(computeLevel(e.clientY, e.pressure, e.pointerType));
+    });
+
+    const release = (e) => {
+      if (activePid === null || (e.pointerId !== undefined && e.pointerId !== activePid)) return;
+      activePid = null;
+      latestTouchForce = 0.0;
+      dynamicPressure = false;
+      applyVisual(0.0);
+    };
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+    el.addEventListener('lostpointercapture', release);
+  }
+
+  function resetAnalogPedalVisuals() {
+    touch.gasVal = 0.0;
+    touch.brakeVal = 0.0;
+    ['touch-gas', 'touch-brake'].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.classList.remove('pressed');
+      const f = el.querySelector('.pedal-fill');
+      const p = el.querySelector('.pedal-pct');
+      if (f) f.style.height = '0%';
+      if (p) p.textContent = '';
+    });
+  }
+
   function bindTouchHold(el, field) {
     if (!el) return;
     let activePid = null;
@@ -1629,12 +1804,247 @@
     el.addEventListener('lostpointercapture', end);
   }
 
+  // Circular draggable minimap controller with localStorage persistence & UI overlap protection
+  const minimapCtrl = {
+    x: 0,
+    y: 56,
+    size: 148,
+    rx: null,
+    ry: null,
+    getSize() {
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      const isCoarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      if (vh <= 500 && (vw <= 960 || isCoarse)) return 104;
+      if (vw < 640) return 108;
+      return 148;
+    },
+    getForbiddenRects() {
+      const ids = [
+        'hud-top-signs', 'btn-hud-more', 'touch-steer-track',
+        'touch-brake', 'touch-gas', 'hud-cluster',
+        'hud-route-card', 'hud-maneuver-card',
+      ];
+      const pad = 6;
+      const out = [];
+      for (const id of ids) {
+        const el = $(id);
+        if (!el) continue;
+        const st = window.getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden') continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) continue;
+        out.push({
+          l: r.left - pad,
+          t: r.top - pad,
+          r: r.right + pad,
+          b: r.bottom + pad,
+        });
+      }
+      return out;
+    },
+    circleOverlapsRect(cx, cy, rad, rect) {
+      const nx = Math.max(rect.l, Math.min(cx, rect.r));
+      const ny = Math.max(rect.t, Math.min(cy, rect.b));
+      const dx = cx - nx;
+      const dy = cy - ny;
+      return (dx * dx + dy * dy) < (rad * rad - 0.5);
+    },
+    clampPos(rawX, rawY, size) {
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      const edge = 8;
+      const maxX = Math.max(edge, vw - size - edge);
+      const maxY = Math.max(edge, vh - size - edge);
+      let x = Math.max(edge, Math.min(maxX, rawX));
+      let y = Math.max(edge, Math.min(maxY, rawY));
+      const rad = size * 0.5;
+      const rects = this.getForbiddenRects();
+
+      // Iteratively push circular minimap outside any overlapping HUD or touch control region
+      for (let iter = 0; iter < 8; iter++) {
+        let hitAny = false;
+        for (const rc of rects) {
+          const cx = x + rad;
+          const cy = y + rad;
+          if (!this.circleOverlapsRect(cx, cy, rad, rc)) continue;
+          hitAny = true;
+          const candidates = [
+            { x: rc.l - size, y },
+            { x: rc.r, y },
+            { x, y: rc.t - size },
+            { x, y: rc.b },
+          ].filter((c) => c.x >= edge && c.x <= maxX && c.y >= edge && c.y <= maxY);
+          if (candidates.length > 0) {
+            candidates.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+            x = candidates[0].x;
+            y = candidates[0].y;
+          }
+        }
+        if (!hitAny) break;
+      }
+
+      // If still overlapping after local pushes (tight landscape corner), find nearest completely clear spot
+      const stillHits = (px, py) => rects.some((rc) => this.circleOverlapsRect(px + rad, py + rad, rad, rc));
+      if (stillHits(x, y)) {
+        let bestX = x;
+        let bestY = y;
+        let bestD = Infinity;
+        const step = 16;
+        for (let gy = edge; gy <= maxY; gy += step) {
+          for (let gx = edge; gx <= maxX; gx += step) {
+            if (stillHits(gx, gy)) continue;
+            const d = Math.hypot(gx - rawX, gy - rawY);
+            if (d < bestD) {
+              bestD = d;
+              bestX = gx;
+              bestY = gy;
+            }
+          }
+        }
+        if (bestD < Infinity) {
+          x = bestX;
+          y = bestY;
+        }
+      }
+      return { x: Math.round(x), y: Math.round(y) };
+    },
+    apply(rawX, rawY, persist) {
+      const el = $('btn-minimap-hit');
+      if (!el) return;
+      const size = this.getSize();
+      const clamped = this.clampPos(rawX, rawY, size);
+      this.x = clamped.x;
+      this.y = clamped.y;
+      this.size = size;
+      el.style.left = `${this.x}px`;
+      el.style.top = `${this.y}px`;
+      el.style.width = `${size}px`;
+      el.style.height = `${size}px`;
+      if (ready && Module._ds_set_minimap_rect) {
+        Module._ds_set_minimap_rect(this.x, this.y, size);
+      }
+      if (persist) {
+        const vw = window.innerWidth || 1280;
+        const vh = window.innerHeight || 720;
+        const spanX = Math.max(1, vw - size - 16);
+        const spanY = Math.max(1, vh - size - 16);
+        this.rx = Math.max(0, Math.min(1, (this.x - 8) / spanX));
+        this.ry = Math.max(0, Math.min(1, (this.y - 8) / spanY));
+        try {
+          localStorage.setItem(MINIMAP_POS_KEY, JSON.stringify({ rx: this.rx, ry: this.ry }));
+        } catch (_) {}
+      }
+    },
+    sync() {
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      const size = this.getSize();
+      if (this.rx === null || this.ry === null) {
+        try {
+          const raw = localStorage.getItem(MINIMAP_POS_KEY);
+          if (raw) {
+            const p = JSON.parse(raw);
+            if (typeof p.rx === 'number' && typeof p.ry === 'number') {
+              this.rx = Math.max(0, Math.min(1, p.rx));
+              this.ry = Math.max(0, Math.min(1, p.ry));
+            }
+          }
+        } catch (_) {}
+      }
+      let targetX = vw - size - 12;
+      let targetY = 56;
+      if (this.rx !== null && this.ry !== null) {
+        targetX = 8 + this.rx * Math.max(1, vw - size - 16);
+        targetY = 8 + this.ry * Math.max(1, vh - size - 16);
+      }
+      this.apply(targetX, targetY, false);
+    },
+    init() {
+      const el = $('btn-minimap-hit');
+      if (!el) return;
+      let pid = null;
+      let startX = 0, startY = 0, origX = 0, origY = 0;
+      let dragged = false;
+
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        e.stopPropagation();
+        pid = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+        origX = this.x;
+        origY = this.y;
+        dragged = false;
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+
+      el.addEventListener('pointermove', (e) => {
+        if (pid === null || e.pointerId !== pid) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!dragged && Math.hypot(dx, dy) > 6) {
+          dragged = true;
+          el.classList.add('dragging');
+        }
+        if (dragged) {
+          e.preventDefault();
+          this.apply(origX + dx, origY + dy, false);
+        }
+      });
+
+      const finish = (e) => {
+        if (pid === null || (e.pointerId !== undefined && e.pointerId !== pid)) return;
+        pid = null;
+        el.classList.remove('dragging');
+        if (dragged) {
+          this.apply(this.x, this.y, true);
+        } else if (e.type === 'pointerup') {
+          map2d.open();
+        }
+      };
+      el.addEventListener('pointerup', finish);
+      el.addEventListener('pointercancel', finish);
+
+      const onResize = () => requestAnimationFrame(() => this.sync());
+      window.addEventListener('resize', onResize);
+      window.addEventListener('orientationchange', onResize);
+      this.sync();
+    },
+  };
+
   function wireControlsAndUI() {
+    const closeMoreMenu = () => {
+      const menu = $('hud-more-menu');
+      const btn = $('btn-hud-more');
+      if (menu) menu.classList.add('hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    };
+    const toggleMoreMenu = (e) => {
+      if (e) e.stopPropagation();
+      const menu = $('hud-more-menu');
+      const btn = $('btn-hud-more');
+      if (!menu || !btn) return;
+      const open = menu.classList.contains('hidden');
+      menu.classList.toggle('hidden', !open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    $('btn-hud-more').addEventListener('click', toggleMoreMenu);
+    document.addEventListener('pointerdown', (e) => {
+      const wrap = $('hud-more-wrap');
+      const menu = $('hud-more-menu');
+      if (menu && !menu.classList.contains('hidden') && wrap && !wrap.contains(e.target)) {
+        closeMoreMenu();
+      }
+    });
+
     // Keyboard controls (capture phase so map M/Esc and driving keys work reliably across layouts)
     document.addEventListener('keydown', (e) => {
       if (!ready) return;
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
       if (e.code === 'Escape' || e.key === 'Escape') {
+        if (!$('hud-more-menu').classList.contains('hidden')) { closeMoreMenu(); return; }
         if (!$('modal-fav-name').classList.contains('hidden')) { $('modal-fav-name').classList.add('hidden'); return; }
         if (map2d.openFlag) { map2d.close(); return; }
         if (!$('modal-stvo').classList.contains('hidden')) { closeStvoModal(); return; }
@@ -1646,6 +2056,7 @@
       const isMapKey = e.code === 'KeyM' || e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь';
       if (!e.repeat && isMapKey) {
         e.preventDefault();
+        closeMoreMenu();
         if (map2d.openFlag) map2d.close();
         else if ((latestHud && latestHud.screen === 2) || !$('hud-root').classList.contains('hidden')) map2d.open();
         return;
@@ -1707,7 +2118,8 @@
       keys.clear();
       touch.steerVal = 0.0;
       touch.steerDragging = false;
-      touch.gas = touch.brake = touch.clutch = touch.horn = false;
+      touch.clutch = touch.horn = false;
+      resetAnalogPedalVisuals();
       renderSteerSliderThumb();
       if (ready) Module._ds_cam_shoulder(0);
       pushAnalogInput();
@@ -1753,12 +2165,13 @@
     });
     cv3d.addEventListener('dblclick', () => { if (ready) Module._ds_cam_reset_look(); });
 
-    // Multi-touch yellow steering slider, pedals & clutch
+    // Multi-touch compact yellow vertical steering strip, proportional analog pedals & clutch
     bindTouchSteerSlider();
-    bindTouchHold($('touch-gas'), 'gas');
-    bindTouchHold($('touch-brake'), 'brake');
+    bindTouchAnalogPedal($('touch-gas'), 'gasVal');
+    bindTouchAnalogPedal($('touch-brake'), 'brakeVal');
     bindTouchHold($('act-horn'), 'horn');
     bindTouchHold($('act-clutch'), 'clutch');
+    minimapCtrl.init();
 
     // Schulterblick hold chips
     const bindShoulder = (el, dir) => {
@@ -1785,21 +2198,26 @@
     $('act-ignition').addEventListener('click', () => Module._ds_action_restart_engine());
     $('btn-restart-engine').addEventListener('click', () => Module._ds_action_restart_engine());
 
-    // Top bar & Map buttons
+    // Top ⋮ menu & Map buttons
     $('btn-back-cat').addEventListener('click', () => showScreen(0));
     $('btn-start-drive').addEventListener('click', () => { audio.ensure(); showScreen(2); });
-    $('btn-hud-menu').addEventListener('click', () => showScreen(0));
-    $('btn-hud-map').addEventListener('click', () => map2d.open());
-    $('btn-minimap-hit').addEventListener('click', () => map2d.open());
+    $('btn-hud-menu').addEventListener('click', () => { closeMoreMenu(); showScreen(0); });
+    $('btn-hud-map').addEventListener('click', () => { closeMoreMenu(); map2d.open(); });
     $('btn-close-map').addEventListener('click', () => map2d.close());
-    $('btn-hud-mirrors').addEventListener('click', () => { Module._ds_action_toggle_mirrors(); saveSettings(); });
-    $('btn-hud-photo').addEventListener('click', () => Module._ds_action_toggle_photo());
+    $('btn-hud-mirrors').addEventListener('click', () => { closeMoreMenu(); Module._ds_action_toggle_mirrors(); saveSettings(); });
+    $('btn-hud-photo').addEventListener('click', () => { closeMoreMenu(); Module._ds_action_toggle_photo(); });
     $('btn-exit-photo').addEventListener('click', () => Module._ds_action_toggle_photo());
     $('btn-cancel-route').addEventListener('click', () => Module._ds_action_route_clear());
     $('btn-hud-tp-mode').addEventListener('click', () => {
+      closeMoreMenu();
       clickTeleportMode = !clickTeleportMode;
       $('btn-hud-tp-mode').classList.toggle('active', clickTeleportMode);
       $('canvas').classList.toggle('tp-cursor', clickTeleportMode);
+    });
+    // Auto-close ⋮ menu when clicking StVO, Maneuvers, Settings, Changelog items
+    ['btn-hud-stvo', 'btn-hud-maneuvers', 'btn-hud-settings', 'btn-hud-changelog', 'btn-hud-seat', 'hud-exam-pill', 'hud-hl-pill'].forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener('click', closeMoreMenu);
     });
 
     // Seat & FOV Panel (F4)
@@ -2031,6 +2449,9 @@
       $('sel-gfx').value = String(s.gfx_quality);
       $('rng-cockpit-op').value = String(s.cockpit_opacity);
       $('val-cockpit-op').textContent = `${Math.round(s.cockpit_opacity * 100)}%`;
+      const opVal = typeof s.controls_opacity === 'number' ? s.controls_opacity : controlsOpacity;
+      $('rng-controls-op').value = String(Math.round(opVal * 100));
+      $('val-controls-op').textContent = `${Math.round(opVal * 100)}%`;
       $('sel-traffic').value = String(typeof s.traffic_density === 'number' ? s.traffic_density : 2);
       $('sel-weather').value = String(typeof s.weather_mode === 'number' ? s.weather_mode : 0);
       $('chk-stvo-instructor').checked = s.stvo_instructor !== false;
@@ -2058,7 +2479,9 @@
     $('btn-done-settings').addEventListener('click', closeSettings);
 
     $('sel-lang').addEventListener('change', (e) => {
-      Module._ds_set_lang(parseInt(e.target.value, 10));
+      const idx = parseInt(e.target.value, 10);
+      Module._ds_set_lang(idx);
+      try { localStorage.setItem(LANG_MANUAL_KEY, LANG_CODES[idx] || 'en'); } catch (_) {}
       saveSettings();
       refreshI18nUI();
     });
@@ -2097,6 +2520,11 @@
       const a = parseFloat(e.target.value);
       $('val-cockpit-op').textContent = `${Math.round(a * 100)}%`;
       Module._ds_set_cockpit_opacity(a);
+      saveSettings();
+    });
+    $('rng-controls-op').addEventListener('input', (e) => {
+      const pct = parseInt(e.target.value, 10);
+      applyControlsOpacity(pct / 100, true);
       saveSettings();
     });
     $('sel-traffic').addEventListener('change', (e) => {
@@ -2278,23 +2706,30 @@
             const gSign = hud.grade_pct > 0.4 ? '+' : '';
             $('hud-elev').textContent = `${Math.round(hud.elev_m)} m · ${gSign}${hud.grade_pct.toFixed(1)}%`;
 
-            // StVO Safety Score pill & TÜV Practical Exam timer
+            // StVO Safety Score badge inside ⋮ menu
             const score = typeof hud.score === 'number' ? hud.score : 100;
-            $('hud-stvo-score').textContent = String(score);
-            $('btn-hud-stvo').className = `hud-pill stvo-score-btn ${scoreClass(score)}`;
+            const scoreEl = $('hud-stvo-score');
+            scoreEl.textContent = String(score);
+            scoreEl.className = `hm-badge ${scoreClass(score)}`;
 
-            // Dynamic Weather pill, RSA 21 Baustelle badge & StVO § 17 Headlights hint
+            // Dynamic Weather menu item, RSA 21 Baustelle sign & StVO § 17 Headlights hint
             const wKind = typeof hud.weather === 'number' ? hud.weather : 0;
             const wBtn = $('btn-hud-weather');
             const wCls = weatherClass(wKind);
-            wBtn.className = `hud-pill weather-pill${wCls ? ` ${wCls}` : ''}`;
+            wBtn.className = `hud-more-item${wCls ? ` ${wCls}` : ''}`;
             $('hud-weather-icon').textContent = weatherIcon(wKind);
             const liveMark = hud.weather_mode === 4 ? ' LIVE' : '';
             $('hud-weather-temp').textContent = `${Math.round(typeof hud.temp_c === 'number' ? hud.temp_c : 18)}°C${liveMark}`;
             if (hud.weather_mode === 4) fetchLiveWeather(false);
 
             $('hud-wz-pill').classList.toggle('hidden', !hud.in_wz);
-            $('hud-hl-pill').classList.toggle('hidden', !(hud.hl_req && !hud.low_beam && !hud.high_beam));
+            const hlNeeded = !!(hud.hl_req && !hud.low_beam && !hud.high_beam);
+            $('hud-hl-pill').classList.toggle('hidden', !hlNeeded);
+            const moreDot = $('hud-more-dot');
+            if (moreDot) {
+              const alertActive = hlNeeded || !!hud.jackknife || (hud.exam_state === 1);
+              moreDot.classList.toggle('hidden', !alertActive);
+            }
 
             // Category BE Articulated Trailer Hitch Angle & Jackknife Warning Pill
             const trPill = $('hud-trailer-pill');
@@ -2415,6 +2850,7 @@
 
             // Route Advisor card + optional Web Speech API voice turn prompt
             const rc = $('hud-route-card');
+            const prevNavVis = !rc.classList.contains('hidden');
             if (hud.nav_on) {
               rc.classList.remove('hidden');
               $('hud-route-icon').textContent = maneuverIcon(hud.nav_man);
@@ -2425,6 +2861,9 @@
               if (hud.nav_voice) speakNav(hud);
             } else {
               rc.classList.add('hidden');
+            }
+            if (prevNavVis !== !!hud.nav_on) {
+              requestAnimationFrame(() => minimapCtrl.sync());
             }
 
             const noticeEl = $('hud-notice');
@@ -2456,32 +2895,63 @@
       setInterval(syncUtcClock, 30000);
       loadFavorites();
 
-      // Load saved player settings from localStorage
+      // Load saved player settings from localStorage + browser language auto-detection (v0.6.4)
+      let savedParsed = null;
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved) {
           Module.ccall('ds_load_settings_json', null, ['string'], [saved]);
-          const parsed = JSON.parse(saved);
-          if (parsed.selected_vehicle) selectedVehicleId = parsed.selected_vehicle;
-          if (typeof parsed.audio_enabled === 'boolean') audioEnabled = parsed.audio_enabled;
-          if (typeof parsed.voice_guidance === 'boolean') voiceGuidance = parsed.voice_guidance;
-          if (typeof parsed.poi_filter_mask === 'number') poiFilterMask = parsed.poi_filter_mask;
-          if (typeof parsed.satellite_layer === 'boolean') satelliteEnabled = parsed.satellite_layer;
-          // One-time v0.6.2 upgrade: turn on HVBG DOP20 aerial ground texture by default
-          if (!localStorage.getItem('drivesim2_dop20_v062')) {
-            localStorage.setItem('drivesim2_dop20_v062', '1');
-            satelliteEnabled = true;
-            Module._ds_set_satellite(1);
-            saveSettings();
-          }
-          if (parsed.weather_mode === 4) fetchLiveWeather(true);
-        } else {
-          localStorage.setItem('drivesim2_dop20_v062', '1');
-          const navLang = (navigator.language || 'en').slice(0, 2).toLowerCase();
-          const idx = LANG_CODES.indexOf(navLang);
-          if (idx >= 0) Module._ds_set_lang(idx);
+          savedParsed = JSON.parse(saved);
+          if (savedParsed.selected_vehicle) selectedVehicleId = savedParsed.selected_vehicle;
+          if (typeof savedParsed.audio_enabled === 'boolean') audioEnabled = savedParsed.audio_enabled;
+          if (typeof savedParsed.voice_guidance === 'boolean') voiceGuidance = savedParsed.voice_guidance;
+          if (typeof savedParsed.poi_filter_mask === 'number') poiFilterMask = savedParsed.poi_filter_mask & 0x3FF;
+          if (typeof savedParsed.satellite_layer === 'boolean') satelliteEnabled = savedParsed.satellite_layer;
+          if (typeof savedParsed.controls_opacity === 'number') controlsOpacity = savedParsed.controls_opacity;
+          if (savedParsed.weather_mode === 4) fetchLiveWeather(true);
         }
-      } catch (_) {}
+
+        // One-time v0.6.2 upgrade: turn on HVBG DOP20 aerial ground texture by default
+        if (!localStorage.getItem('drivesim2_dop20_v062')) {
+          localStorage.setItem('drivesim2_dop20_v062', '1');
+          satelliteEnabled = true;
+          Module._ds_set_satellite(1);
+        }
+
+        // One-time v0.6.4 upgrade: only Public Transit Stops POI ON by default & semi-transparent touch controls
+        if (!localStorage.getItem('drivesim2_v064_defaults')) {
+          localStorage.setItem('drivesim2_v064_defaults', '1');
+          poiFilterMask = POI_MASK_TRANSIT;
+          Module._ds_set_poi_mask(poiFilterMask);
+          controlsOpacity = 0.55;
+        }
+
+        // Restore saved control button opacity (dedicated localStorage key takes priority if set)
+        const savedOpPct = localStorage.getItem(CONTROLS_OP_KEY);
+        if (savedOpPct !== null) {
+          const parsedPct = parseInt(savedOpPct, 10);
+          if (Number.isFinite(parsedPct)) controlsOpacity = parsedPct / 100;
+        }
+        applyControlsOpacity(controlsOpacity, false);
+
+        // Browser language auto-detection on first launch (preserved once user manually picks a language)
+        const manualLang = localStorage.getItem(LANG_MANUAL_KEY);
+        if (manualLang && LANG_CODES.includes(manualLang)) {
+          Module._ds_set_lang(LANG_CODES.indexOf(manualLang));
+        } else if (savedParsed && typeof savedParsed.lang === 'string' && savedParsed.lang !== 'en' && LANG_CODES.includes(savedParsed.lang)) {
+          // Respect returning user's previously chosen non-English language
+          localStorage.setItem(LANG_MANUAL_KEY, savedParsed.lang);
+          Module._ds_set_lang(LANG_CODES.indexOf(savedParsed.lang));
+        } else {
+          const autoIdx = detectBrowserLangIdx();
+          Module._ds_set_lang(autoIdx);
+        }
+
+        if (saved) saveSettings();
+      } catch (_) {
+        applyControlsOpacity(0.55, false);
+        Module._ds_set_lang(detectBrowserLangIdx());
+      }
 
       // Fetch modular vehicle catalog & Baunatal-Kassel search index (addresses, POIs, smart teleports)
       try {

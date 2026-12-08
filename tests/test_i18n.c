@@ -26,8 +26,10 @@ void test_i18n_run(void) {
     }
 
     /* "What's new" changelog MUST be translated into all 5 languages, including Russian. */
-    DS_CHECK(ds_changelog_count() >= 10);
-    DS_CHECK(strcmp(ds_changelog_get(0)->version, "0.6.3") == 0);
+    DS_CHECK(ds_changelog_count() >= 11);
+    DS_CHECK(strcmp(ds_changelog_get(0)->version, "0.6.4") == 0);
+    DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_POI_TRANSIT), "Остановки общественного транспорта") == 0);
+    DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_CONTROLS_OPACITY), "Прозрачность кнопок управления") == 0);
     for (size_t i = 0; i < ds_changelog_count(); ++i) {
         const ds_changelog_entry_t *e = ds_changelog_get(i);
         DS_CHECK(e != nullptr);

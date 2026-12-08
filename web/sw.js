@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// DriveSim 2: Your Streets — Offline-First PWA Service Worker (v0.6.3)
+// DriveSim 2: Your Streets — Offline-First PWA Service Worker (v0.6.4)
 // Caches the C23/WASM app shell, vehicle assets, .dsmt map tiles (HVBG DGM1/LoD2/PTST/PTSH),
 // and HVBG DOP20 .webp aerial ground textures so driving works seamlessly offline.
 
-const SHELL_CACHE = 'drivesim-shell-v0.6.3-1';
+const SHELL_CACHE = 'drivesim-shell-v0.6.4-1';
 const DATA_CACHE = 'drivesim-tiles-v0.6.3';
-const ASSET_VER = '0.6.3-1';
+const ASSET_VER = '0.6.4-1';
 
 const PRECACHE_URLS = [
   './',

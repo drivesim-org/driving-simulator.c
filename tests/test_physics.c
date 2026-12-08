@@ -155,14 +155,19 @@ void test_physics_run(void) {
     s1.seat_y = -0.05f;
     s1.seat_z = 0.12f;
     s1.cockpit_fov = 78.0f;
-    s1.poi_filter_mask = 0x0A5U;
+    s1.poi_filter_mask = 0x2A5U;
     s1.poi_3d_markers = false;
     s1.voice_guidance = false;
+    s1.controls_opacity = 0.35f;
 
     char jbuf[1024];
     size_t jlen = ds_settings_to_json(&s1, jbuf, sizeof(jbuf));
     DS_CHECK(jlen > 100 && jlen < sizeof(jbuf));
     ds_settings_init_defaults(&s2);
+    /* v0.6.4 defaults: all regular POI categories OFF, ONLY Public Transit Stops (bit 9) ON; controls semi-transparent 55% */
+    DS_CHECK(s2.poi_filter_mask == DS_POI_MASK_TRANSIT);
+    DS_CHECK((s2.poi_filter_mask & 0x1FFU) == 0U);
+    DS_CHECK_NEAR(s2.controls_opacity, 0.55f, 0.01f);
     ds_settings_from_json(&s2, jbuf, jlen);
     DS_CHECK(s2.lang == DS_LANG_RU);
     DS_CHECK(s2.time_mode == DS_TIME_MANUAL_SLIDER);
@@ -183,9 +188,10 @@ void test_physics_run(void) {
     DS_CHECK_NEAR(s2.seat_y, -0.05f, 0.005f);
     DS_CHECK_NEAR(s2.seat_z, 0.12f, 0.005f);
     DS_CHECK_NEAR(s2.cockpit_fov, 78.0f, 0.2f);
-    DS_CHECK(s2.poi_filter_mask == 0x0A5U);
+    DS_CHECK(s2.poi_filter_mask == 0x2A5U);
     DS_CHECK(!s2.poi_3d_markers);
     DS_CHECK(!s2.voice_guidance);
+    DS_CHECK_NEAR(s2.controls_opacity, 0.35f, 0.02f);
 
     /* 8. Manual Transmission (MT): shifting, clutch launch, stall (Abwuergen) & ignition restart. */
     ds_vehicle_state_t mt = {};

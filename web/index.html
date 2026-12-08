@@ -6,7 +6,7 @@
   <title>DriveSim 2: Your Streets</title>
   <meta name="theme-color" content="#1463ff">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=0.6.3-1">
+  <link rel="stylesheet" href="style.css?v=0.6.4-1">
 </head>
 <body>
   <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
@@ -68,40 +68,84 @@
 
   <!-- Screen 3: Driving HUD -->
   <div id="hud-root" class="hud-root hidden">
-    <!-- Top bar -->
+    <!-- Top bar: ONLY StVO road signs + street name permanently visible; all other tools inside ⋮ menu -->
     <div class="hud-top">
-      <div class="hud-top-left">
-        <div class="hud-top-toolbar">
-          <button id="btn-hud-menu" class="btn btn-surface btn-sm" type="button" title="Menu">☰</button>
-          <button id="btn-hud-map" class="btn btn-surface btn-sm" type="button" title="Map (M)">🗺</button>
-          <button id="btn-hud-maneuvers" class="btn btn-surface btn-sm" type="button" title="Driving School Maneuvers">🅿</button>
-          <button id="btn-hud-tp-mode" class="btn btn-surface btn-sm" type="button" title="3D Click-to-Teleport (Shift+Click)">📍</button>
-          <button id="btn-hud-mirrors" class="btn btn-surface btn-sm" type="button" title="Virtual Mirrors (F2)">🪞</button>
-          <button id="btn-hud-seat" class="btn btn-surface btn-sm" type="button" title="Seat &amp; FOV (F4)">💺</button>
-          <button id="btn-hud-photo" class="btn btn-surface btn-sm" type="button" title="Photo Mode (F)">📷F</button>
-          <button id="btn-hud-settings" class="btn btn-surface btn-sm" type="button" title="Settings">⚙</button>
-          <button id="btn-hud-changelog" class="btn btn-surface btn-sm" type="button" title="What's new">★</button>
-        </div>
-        <div class="hud-top-info">
+      <div class="hud-top-row">
+        <div id="hud-top-signs" class="hud-top-signs">
           <div id="hud-speed-sign" class="speed-limit-sign" title="Speed limit">50</div>
-          <div id="hud-street" class="hud-pill street-pill">Friedrich-Ebert-Allee</div>
-          <div id="hud-elev" class="hud-pill elev-pill">210 m · 0%</div>
-          <button id="btn-hud-stvo" class="hud-pill stvo-score-btn score-ok" type="button" title="StVO Rules &amp; Practical Exam">
-            <span aria-hidden="true">🛡</span>
-            <span id="hud-stvo-score">100</span>
-          </button>
-          <button id="hud-exam-pill" class="hud-pill exam-pill hidden" type="button" title="Practical Exam (TÜV)">
-            <span class="exam-dot" aria-hidden="true"></span>
-            <span id="hud-exam-text">05:00 · 0/1200 m</span>
-          </button>
-          <button id="btn-hud-weather" class="hud-pill weather-pill" type="button" title="Weather (G)">
-            <span id="hud-weather-icon" aria-hidden="true">☀</span>
-            <span id="hud-weather-temp">18°C</span>
-          </button>
           <span id="hud-wz-pill" class="hud-pill wz-pill hidden">🚧 30</span>
-          <button id="hud-hl-pill" class="hud-pill hl-pill hidden" type="button" title="Headlights (L)">💡 L</button>
-          <span id="hud-trailer-pill" class="hud-pill trailer-pill hidden">🚛 ∠ 0°</span>
-          <span id="hud-offline-pill" class="hud-pill offline-pill hidden">📡 Offline · Cached</span>
+          <div id="hud-street" class="hud-pill street-pill">Friedrich-Ebert-Allee</div>
+        </div>
+
+        <div id="hud-more-wrap" class="hud-more-wrap">
+          <button id="btn-hud-more" class="btn btn-surface hud-more-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Menu &amp; Tools" title="Menu &amp; Tools">
+            <span aria-hidden="true">⋮</span>
+            <span id="hud-more-dot" class="more-status-dot hidden" aria-hidden="true"></span>
+          </button>
+          <div id="hud-more-menu" class="hud-more-menu hidden" role="menu">
+            <button id="btn-hud-menu" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">☰</span>
+              <span id="lbl-hm-menu" class="hm-lbl">Main menu</span>
+            </button>
+            <button id="btn-hud-map" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">🗺</span>
+              <span id="lbl-hm-map" class="hm-lbl">Interactive Map</span>
+              <span class="hm-kbd">M</span>
+            </button>
+            <button id="btn-hud-stvo" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">🛡</span>
+              <span id="lbl-hm-stvo" class="hm-lbl">StVO Rules &amp; Exam</span>
+              <span id="hud-stvo-score" class="hm-badge score-ok">100</span>
+            </button>
+            <button id="btn-hud-maneuvers" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">🅿</span>
+              <span id="lbl-hm-maneuvers" class="hm-lbl">Maneuvers</span>
+            </button>
+            <button id="btn-hud-weather" class="hud-more-item" type="button" role="menuitem">
+              <span id="hud-weather-icon" class="hm-ico" aria-hidden="true">☀</span>
+              <span id="lbl-hm-weather" class="hm-lbl">Weather</span>
+              <span id="hud-weather-temp" class="hm-badge">18°C</span>
+            </button>
+            <div class="hud-more-sep" aria-hidden="true"></div>
+            <button id="btn-hud-mirrors" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">🪞</span>
+              <span id="lbl-hm-mirrors" class="hm-lbl">Virtual Mirrors</span>
+              <span class="hm-kbd">F2</span>
+            </button>
+            <button id="btn-hud-seat" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">💺</span>
+              <span id="lbl-hm-seat" class="hm-lbl">Seat &amp; FOV</span>
+              <span class="hm-kbd">F4</span>
+            </button>
+            <button id="btn-hud-tp-mode" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">📍</span>
+              <span id="lbl-hm-tp" class="hm-lbl">3D Click-to-Teleport</span>
+            </button>
+            <button id="btn-hud-photo" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">📷</span>
+              <span id="lbl-hm-photo" class="hm-lbl">Photo Mode</span>
+              <span class="hm-kbd">F</span>
+            </button>
+            <div class="hud-more-sep" aria-hidden="true"></div>
+            <button id="btn-hud-settings" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">⚙</span>
+              <span id="lbl-hm-settings" class="hm-lbl">Settings</span>
+            </button>
+            <button id="btn-hud-changelog" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">★</span>
+              <span id="lbl-hm-changelog" class="hm-lbl">What's new</span>
+            </button>
+            <div class="hud-more-meta">
+              <span id="hud-elev" class="hm-meta-pill">210 m · 0%</span>
+              <button id="hud-exam-pill" class="hm-meta-pill exam-pill hidden" type="button" title="Practical Exam (TÜV)">
+                <span class="exam-dot" aria-hidden="true"></span>
+                <span id="hud-exam-text">05:00 · 0/1200 m</span>
+              </button>
+              <button id="hud-hl-pill" class="hm-meta-pill hl-pill hidden" type="button" title="Headlights (L)">💡 L</button>
+              <span id="hud-trailer-pill" class="hm-meta-pill trailer-pill hidden">🚛 ∠ 0°</span>
+              <span id="hud-offline-pill" class="hm-meta-pill offline-pill hidden">📡 Offline</span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -133,23 +177,24 @@
         <div id="hud-man-metrics" class="man-card-metrics hidden"></div>
         <div class="man-prog-track"><div id="hud-man-prog" class="man-prog-fill"></div></div>
       </div>
-
-      <div id="hud-notice" class="hud-notice hidden"></div>
     </div>
 
-    <!-- Live StVO Violation Instructor Toast -->
+    <!-- Compact Top System / Error Notice -->
+    <div id="hud-notice" class="hud-notice hidden" role="status" aria-live="polite"></div>
+
+    <!-- Compact Top StVO Violation Instructor Toast (2x shorter duration) -->
     <div id="hud-stvo-toast" class="stvo-toast hidden" role="alert" aria-live="polite">
       <div class="stvo-toast-head">
         <strong id="stvo-toast-title"></strong>
         <span id="stvo-toast-pts" class="stvo-pts-badge">-10</span>
       </div>
-      <div id="stvo-toast-tip" class="stvo-toast-tip"></div>
-      <div class="stvo-toast-foot">
+      <div class="stvo-toast-sub">
+        <span id="stvo-toast-tip" class="stvo-toast-tip"></span>
         <a id="stvo-toast-law" class="stvo-law-link" target="_blank" rel="noopener noreferrer" href="#">StVO ↗</a>
       </div>
     </div>
 
-    <!-- Clickable transparent hitbox over the WebGL2 minimap to open Fullscreen Map -->
+    <!-- Circular Draggable Minimap Overlay (tap to open Fullscreen Map, drag to reposition) -->
     <button id="btn-minimap-hit" class="minimap-hitbox" type="button" title="Open Fullscreen Map (M)" aria-label="Open Map">
       <span class="minimap-expand-badge" aria-hidden="true">⤢</span>
     </button>
@@ -261,20 +306,26 @@
       <div id="hud-controls-hint" class="controls-hint"></div>
     </div>
 
-    <!-- Smartphone Touch Controls (Yellow horizontal proportional steering slider + Gas/Brake pedals) -->
+    <!-- Compact Semi-Transparent Touch Controls (Vertical Yellow Steering Bar + Analog Pressure/Slide Pedals) -->
     <div id="touch-controls" class="touch-controls">
       <div class="touch-left">
         <div id="touch-steer-track" class="touch-steer-slider" role="slider" aria-label="Steering" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
           <div class="steer-track-rail" aria-hidden="true"></div>
           <div class="steer-center-mark" aria-hidden="true"></div>
-          <div id="touch-steer-thumb" class="steer-thumb">
-            <span class="steer-thumb-arrows">◀ ● ▶</span>
-          </div>
+          <div id="touch-steer-thumb" class="steer-thumb" aria-hidden="true"></div>
         </div>
       </div>
       <div class="touch-right">
-        <button id="touch-brake" class="touch-btn touch-pedal touch-brake" type="button">STOP</button>
-        <button id="touch-gas" class="touch-btn touch-pedal touch-gas" type="button">GAS</button>
+        <button id="touch-brake" class="touch-btn touch-pedal touch-brake" type="button" aria-label="Brake">
+          <span class="pedal-fill" aria-hidden="true"></span>
+          <span class="pedal-pct" aria-hidden="true"></span>
+          <span class="pedal-label">STOP</span>
+        </button>
+        <button id="touch-gas" class="touch-btn touch-pedal touch-gas" type="button" aria-label="Gas">
+          <span class="pedal-fill" aria-hidden="true"></span>
+          <span class="pedal-pct" aria-hidden="true"></span>
+          <span class="pedal-label">GAS</span>
+        </button>
       </div>
     </div>
   </div>
@@ -454,6 +505,13 @@
         </div>
 
         <div class="form-group">
+          <label for="rng-controls-op">
+            <span id="lbl-controls-op"></span>: <strong id="val-controls-op">55%</strong>
+          </label>
+          <input id="rng-controls-op" type="range" min="20" max="100" step="5" value="55" class="form-range">
+        </div>
+
+        <div class="form-group">
           <label id="lbl-traffic" for="sel-traffic"></label>
           <select id="sel-traffic" class="form-control">
             <option id="opt-traffic-off" value="0"></option>
@@ -590,7 +648,7 @@
     </div>
   </div>
 
-  <script src="glue.js?v=0.6.3-1"></script>
-  <script async src="drivesim.js?v=0.6.3-1"></script>
+  <script src="glue.js?v=0.6.4-1"></script>
+  <script async src="drivesim.js?v=0.6.4-1"></script>
 </body>
 </html>

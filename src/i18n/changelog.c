@@ -5,6 +5,54 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.6.4",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.6.4 — Compact Mobile HUD, Analog Pressure Pedals, Circular Draggable Minimap & Auto-Language",
+            [DS_LANG_DE] = "v0.6.4 — Kompaktes Mobil-HUD, analoge Pedale, runde verschiebbare Minimap & Auto-Sprache",
+            [DS_LANG_RU] = "v0.6.4 — Компактный мобильный HUD, аналоговые педали, круглая перетаскиваемая мини-карта и автоязык",
+            [DS_LANG_ES] = "v0.6.4 — HUD móvil compacto, pedales analógicos, minimapa circular arrastrable e idioma automático",
+            [DS_LANG_FR] = "v0.6.4 — HUD mobile compact, pédales analogiques, minicarte circulaire déplaçable et langue auto",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Compact Semi-Transparent Touch Controls & Analog Pedals: reduced all on-screen touch controls and made them semi-transparent by default (55%), added a 'Control buttons opacity' slider (20%–100%, saved in localStorage), redesigned steering into a compact semi-transparent vertical yellow strip with smooth centering, and upgraded Gas & Brake pedals to proportional analog input supporting real PointerEvent.pressure / Touch.force plus smooth vertical finger-slide fallback with live fill indicator.\n"
+                "- Automatic Browser Language Detection: detects the user's preferred language from navigator.languages / navigator.language (EN, DE, RU, ES, FR; fallback EN) on first launch, while preserving any manual language choice in localStorage.\n"
+                "- Clean POI Menu Defaults: all ordinary POI categories are now OFF by default; added a dedicated 'Public transit stops' (bus & tram Haltestellen) category that is the sole POI category enabled by default across 2D map, minimap, and 3D markers.\n"
+                "- Decluttered Top HUD (Three-Dots ⋮ Menu): moved all secondary buttons and badges into a compact top-corner '⋮' dropdown menu, keeping only StVO traffic signs and street names permanently visible at the top.\n"
+                "- Circular Draggable Minimap with Overlap Protection: redesigned the minimap into a crisp circular display draggable via touch or mouse (persisted in localStorage) with automatic clamping/collision avoidance against road signs, street names, '⋮' menu, and touch controls on drag and resize.\n"
+                "- Compact Top Notifications (2× Faster): moved violation & system notifications to the top of the screen in a much smaller pill style and halved their display duration so your road view stays unobstructed.",
+            [DS_LANG_DE] =
+                "- Kompakte halbtransparente Touch-Steuerung & analoge Pedale: alle Bildschirm-Bedienelemente verkleinert und standardmäßig halbtransparent (55 %), neuer Regler „Transparenz der Bedienelemente“ (20–100 %, in localStorage gespeichert), Lenkung als schmaler halbtransparenter vertikaler gelber Streifen mit sanfter Rückstellung sowie proportionale Gas-/Bremspedale mit PointerEvent.pressure / Touch.force und vertikalem Finger-Slide-Fallback samt Füllstandsanzeige.\n"
+                "- Automatische Browser-Spracherkennung: erkennt beim ersten Start automatisch navigator.languages / navigator.language (EN, DE, RU, ES, FR; Fallback EN) und merkt sich manuelle Sprachwechsel dauerhaft in localStorage.\n"
+                "- Aufgeräumtes POI-Menü: alle regulären POI-Kategorien sind standardmäßig deaktiviert; neue Kategorie „ÖPNV-Haltestellen“ (Bus & Tram) als einzige standardmäßig aktive POI-Kategorie auf Karte, Minimap und in 3D.\n"
+                "- Freie Sicht im oberen HUD (Drei-Punkte-Menü ⋮): alle Zusatzschaltflächen wandern in ein kompaktes Dropdown-Menü (⋮) in der oberen Ecke — oben bleiben dauerhaft nur StVO-Verkehrszeichen und Straßennamen sichtbar.\n"
+                "- Runde verschiebbare Minimap mit Kollisionsschutz: kreisrunde Minimap per Touch und Maus frei verschiebbar (Position in localStorage gespeichert) mit automatischem Schutz vor Überlappung mit Verkehrszeichen, Straßennamen, Menü ⋮ und Touch-Steuerung.\n"
+                "- Kompakte Benachrichtigungen oben (2× kürzer): Hinweise und StVO-Meldungen erscheinen kompakt am oberen Rand mit halbierter Anzeigedauer für freie Sicht auf die Fahrbahn.",
+            [DS_LANG_RU] =
+                "- Компактное полупрозрачное сенсорное управление и аналоговые педали: все экранные кнопки уменьшены и по умолчанию полупрозрачны (55%), добавлен ползунок «Прозрачность кнопок управления» (20–100%, сохраняется в localStorage), руль выполнен в виде компактной полупрозрачной вертикальной жёлтой полоски с плавным возвратом в центр, а педали газа и тормоза работают пропорционально по силе нажатия (PointerEvent.pressure / Touch.force) с плавным вертикальным сдвигом пальца и визуальным индикатором усилия.\n"
+                "- Автоопределение языка браузера: при первом запуске автоматически выбирается язык из navigator.languages / navigator.language (EN, DE, RU, ES, FR; fallback EN), а ручной выбор пользователя сохраняется в localStorage.\n"
+                "- Новые настройки POI: все обычные категории POI по умолчанию выключены; добавлена отдельная категория «Остановки общественного транспорта» (автобусы и трамваи), которая единственная включена по умолчанию на карте, мини-карте и в 3D.\n"
+                "- Очищенная верхняя панель HUD (меню «три точки» ⋮): все вспомогательные кнопки и значки перенесены в компактное выпадающее меню «⋮» в верхнем углу; вверху постоянно видны только дорожные знаки StVO и названия улиц.\n"
+                "- Круглая перетаскиваемая мини-карта с защитой от наложения: мини-карта стала круглой, перетаскивается пальцем и мышью с сохранением позиции в localStorage и автоматически обходит область знаков, названий улиц, меню «⋮» и органов управления.\n"
+                "- Компактные верхние уведомления (в 2 раза быстрее): уведомления и сообщения об ошибках перенесены в верхнюю часть экрана, стали значительно компактнее, а время их показа сокращено вдвое.",
+            [DS_LANG_ES] =
+                "- Controles táctiles compactos y pedales analógicos: controles reducidos y semitransparentes por defecto (55 %), nuevo control deslizante de opacidad (20–100 %, guardado en localStorage), volante como franja vertical amarilla compacta y semitransparente con centrado suave, y pedales proporcionales de gas y freno con PointerEvent.pressure / Touch.force más deslizamiento vertical con indicador de nivel.\n"
+                "- Detección automática del idioma del navegador: detecta navigator.languages / navigator.language en el primer inicio (EN, DE, RU, ES, FR; por defecto EN) y conserva el cambio manual en localStorage.\n"
+                "- Menú POI limpio: todas las categorías POI normales vienen desactivadas por defecto; nueva categoría «Paradas de transporte público» como única categoría activada por defecto.\n"
+                "- Barra superior limpia (menú ⋮): todos los botones secundarios se agrupan en el menú desplegable «⋮» en la esquina superior; arriba solo permanecen visibles las señales StVO y los nombres de calles.\n"
+                "- Minimapa circular arrastrable con protección anti-solapamiento: minimapa redondo movible con tacto o ratón (guardado en localStorage) evitando solaparse con señales, calles, menú ⋮ y controles táctiles.\n"
+                "- Notificaciones superiores compactas (2× más rápidas): avisos y errores compactos en la parte superior con la mitad de duración en pantalla.",
+            [DS_LANG_FR] =
+                "- Commandes tactiles compactes et pédales analogiques : boutons réduits et semi-transparents par défaut (55 %), curseur d'opacité (20–100 %, enregistré dans localStorage), direction en bande verticale jaune compacte et semi-transparente à recentrage fluide, et pédales d'accélérateur/frein proportionnelles via PointerEvent.pressure / Touch.force avec glissement vertical et jauge visuelle.\n"
+                "- Détection automatique de la langue du navigateur : détecte navigator.languages / navigator.language au premier lancement (EN, DE, RU, ES, FR ; EN par défaut) tout en conservant le choix manuel dans localStorage.\n"
+                "- Menu POI épuré : toutes les catégories POI classiques sont désactivées par défaut ; ajout de « Arrêts de transport public » comme unique catégorie activée par défaut.\n"
+                "- Bandeau supérieur allégé (menu ⋮) : tous les boutons secondaires sont regroupés dans le menu déroulant « ⋮ » en haut ; seuls les panneaux StVO et les noms de rues restent visibles en permanence en haut.\n"
+                "- Minicarte circulaire déplaçable avec anti-chevauchement : minicarte ronde déplaçable au toucher ou à la souris (sauvegardée dans localStorage) sans jamais recouvrir panneaux, noms de rues, menu ⋮ ni commandes.\n"
+                "- Notifications compactes en haut (2× plus courtes) : alertes réduites en haut de l'écran avec une durée d'affichage divisée par deux.",
+        },
+    },
+    {
         .version = "0.6.3",
         .date = "2026-12",
         .title = {

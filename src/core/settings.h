@@ -53,8 +53,8 @@ typedef struct {
     float seat_z; /* -0.30 .. +0.30 m */
     float cockpit_fov; /* 50 .. 90 deg */
 
-    /* v0.2.0 POI & Route Advisor */
-    uint16_t poi_filter_mask; /* 9-bit mask for ds_poi_cat_t */
+    /* v0.2.0 / v0.6.4 POI & Route Advisor */
+    uint16_t poi_filter_mask; /* 10-bit mask: bits 0..8 ds_poi_cat_t + bit 9 Public Transit Stops */
     bool poi_3d_markers;
     bool voice_guidance;
 
@@ -66,6 +66,9 @@ typedef struct {
     uint8_t weather_mode; /* 0=Clear, 1=Fog, 2=Rain, 3=Snow, 4=Live Weather */
     bool roadworks_enabled; /* German RSA 21 Baustellen */
     bool transit_enabled; /* NVV City Bus & KVG Tram */
+
+    /* v0.6.4 Mobile HUD & semi-transparent touch controls */
+    float controls_opacity; /* 0.20 .. 1.0 (default 0.55) */
 } ds_settings_t;
 
 void ds_settings_init_defaults(ds_settings_t *s);

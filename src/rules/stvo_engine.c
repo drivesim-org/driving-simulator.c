@@ -421,7 +421,7 @@ static void record_violation(
     }
 
     eng->active_toast = ev;
-    eng->toast_timer = 5.5f;
+    eng->toast_timer = 2.75f;
 
     /* Practical Exam instant-fail on critical StVO infraction or score < 75 */
     if (eng->exam_state == DS_EXAM_RUNNING) {

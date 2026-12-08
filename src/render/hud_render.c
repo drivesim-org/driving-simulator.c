@@ -69,6 +69,13 @@ void ds_hud_init(ds_hud_renderer_t *hud) {
     glBindVertexArray(0);
 }
 
+void ds_hud_set_minimap_rect(ds_hud_renderer_t *hud, float css_x, float css_y, float css_size) {
+    if (hud == nullptr) return;
+    hud->minimap_css_x = css_x;
+    hud->minimap_css_y = css_y;
+    hud->minimap_css_size = css_size;
+}
+
 void ds_hud_draw_minimap(
     ds_hud_renderer_t *hud,
     const ds_shaders_t *sh,
@@ -80,32 +87,42 @@ void ds_hud_draw_minimap(
     const ds_maneuvers_t *maneuvers,
     const ds_route_t *route,
     const ds_driven_trail_t *trail,
+    uint16_t poi_filter_mask,
     int fb_w,
     int fb_h,
     float dpr
 ) {
     if (hud == nullptr || sh == nullptr || tiles == nullptr || veh == nullptr || fb_w < 100 || fb_h < 100) return;
 
-    float size = (fb_w / dpr < 640.0f) ? (122.0f * dpr) : (168.0f * dpr);
-    float margin = 14.0f * dpr;
-    float x1 = (float)fb_w - margin;
-    float x0 = x1 - size;
-    float y0 = 64.0f * dpr;
+    float css_w = (float)fb_w / fmaxf(dpr, 0.5f);
+    float css_h = (float)fb_h / fmaxf(dpr, 0.5f);
+    float size_css = (hud->minimap_css_size >= 64.0f)
+        ? hud->minimap_css_size
+        : ((css_w < 640.0f || css_h < 500.0f) ? 108.0f : 148.0f);
+    float x0_css = (hud->minimap_css_size >= 64.0f)
+        ? hud->minimap_css_x
+        : (css_w - size_css - 12.0f);
+    float y0_css = (hud->minimap_css_size >= 64.0f)
+        ? hud->minimap_css_y
+        : 56.0f;
+
+    float size = size_css * dpr;
+    float x0 = ds_clampf(x0_css * dpr, 0.0f, fmaxf(0.0f, (float)fb_w - size));
+    float y0 = ds_clampf(y0_css * dpr, 0.0f, fmaxf(0.0f, (float)fb_h - size));
+    float x1 = x0 + size;
     float y1 = y0 + size;
     float cx = 0.5f * (x0 + x1);
     float cy = 0.5f * (y0 + y1);
 
-    float world_radius_m = 175.0f;
+    float world_radius_m = 170.0f;
     float px_per_m = (size * 0.5f) / world_radius_m;
     float c_rot = cosf(-veh->yaw_rad);
     float s_rot = sinf(-veh->yaw_rad);
 
     ds_hud_buf_t buf = {};
 
-    /* Crisp white-theme card border + clean light map backdrop (single atomic VBO batch). */
-    float bw = 2.0f * dpr;
-    hb_rect(&buf, x0, y0, x1, y1, (ds_vec4_t){0.74f, 0.80f, 0.88f, 1.0f});
-    hb_rect(&buf, x0 + bw, y0 + bw, x1 - bw, y1 - bw, (ds_vec4_t){0.96f, 0.98f, 0.96f, 0.96f});
+    /* Clean light circular map backdrop (anti-aliased circular clipping applied in DS_HUD_FS). */
+    hb_rect(&buf, x0, y0, x1, y1, (ds_vec4_t){0.96f, 0.98f, 0.96f, 0.94f});
 
     /* 1. Streets & signals from loaded .dsmt tiles. */
     for (int si = 0; si < DS_TILE_CACHE_SLOTS; ++si) {
@@ -169,19 +186,21 @@ void ds_hud_draw_minimap(
             }
         }
 
-        /* Real OSM Haltestellen (German green-yellow H markers). */
-        for (uint32_t si_p = 0; si_p < slot->data.pt_stop_count; ++si_p) {
-            const ds_dsmt_pt_stop_t *st = &slot->data.pt_stops[si_p];
-            float ax = (st->x + toff.x) - veh->pos.x;
-            float az = (st->z + toff.z) - veh->pos.z;
-            if (fabsf(ax) > world_radius_m * 1.3f || fabsf(az) > world_radius_m * 1.3f) continue;
-            float rax = c_rot * ax + s_rot * az;
-            float raz = -s_rot * ax + c_rot * az;
-            float sx = cx + rax * px_per_m;
-            float sy = cy + raz * px_per_m;
-            float rdot = 2.4f * dpr;
-            hb_rect(&buf, sx - rdot - 0.7f * dpr, sy - rdot - 0.7f * dpr, sx + rdot + 0.7f * dpr, sy + rdot + 0.7f * dpr, (ds_vec4_t){0.08f, 0.45f, 0.22f, 0.96f});
-            hb_rect(&buf, sx - rdot, sy - rdot, sx + rdot, sy + rdot, (ds_vec4_t){0.98f, 0.84f, 0.14f, 0.98f});
+        /* Real OSM Haltestellen (German green-yellow H markers, controlled by Public Transit Stops POI). */
+        if ((poi_filter_mask & DS_POI_MASK_TRANSIT) != 0U) {
+            for (uint32_t si_p = 0; si_p < slot->data.pt_stop_count; ++si_p) {
+                const ds_dsmt_pt_stop_t *st = &slot->data.pt_stops[si_p];
+                float ax = (st->x + toff.x) - veh->pos.x;
+                float az = (st->z + toff.z) - veh->pos.z;
+                if (fabsf(ax) > world_radius_m * 1.3f || fabsf(az) > world_radius_m * 1.3f) continue;
+                float rax = c_rot * ax + s_rot * az;
+                float raz = -s_rot * ax + c_rot * az;
+                float sx = cx + rax * px_per_m;
+                float sy = cy + raz * px_per_m;
+                float rdot = 2.4f * dpr;
+                hb_rect(&buf, sx - rdot - 0.7f * dpr, sy - rdot - 0.7f * dpr, sx + rdot + 0.7f * dpr, sy + rdot + 0.7f * dpr, (ds_vec4_t){0.08f, 0.45f, 0.22f, 0.96f});
+                hb_rect(&buf, sx - rdot, sy - rdot, sx + rdot, sy + rdot, (ds_vec4_t){0.98f, 0.84f, 0.14f, 0.98f});
+            }
         }
 
         for (uint32_t ti = 0; ti < slot->data.tlight_count; ++ti) {
@@ -331,23 +350,17 @@ void ds_hud_draw_minimap(
     hb_push(&buf, cx - ar * 0.85f, cy + ar * 0.85f, blue);
     hb_push(&buf, cx + ar * 0.85f, cy + ar * 0.85f, blue);
 
-    /* Crisp outer 2px frame. */
-    ds_vec4_t border_col = {0.72f, 0.78f, 0.86f, 1.0f};
-    hb_rect(&buf, x0, y0, x1, y0 + bw, border_col);
-    hb_rect(&buf, x0, y1 - bw, x1, y1, border_col);
-    hb_rect(&buf, x0, y0, x0 + bw, y1, border_col);
-    hb_rect(&buf, x1 - bw, y0, x1, y1, border_col);
-
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glEnable(GL_SCISSOR_TEST);
-    glScissor((GLint)x0, (GLint)(fb_h - (int)y1), (GLsizei)size, (GLsizei)size);
+    glScissor((GLint)floorf(x0), (GLint)(fb_h - (int)ceilf(y1)), (GLsizei)ceilf(size) + 2, (GLsizei)ceilf(size) + 2);
 
     ds_mat4_t proj = ds_mat4_ortho(0.0f, (float)fb_w, (float)fb_h, 0.0f, -1.0f, 1.0f);
     glUseProgram(sh->hud_prog);
     glUniformMatrix4fv(sh->hud_u_proj, 1, GL_FALSE, proj.m);
+    glUniform4f(sh->hud_u_clip_circle, cx, cy, fmaxf(4.0f, size * 0.5f - 1.5f * dpr), 0.0f);
     glBindVertexArray(hud->vao);
     glBindBuffer(GL_ARRAY_BUFFER, hud->vbo);
     if (buf.count > 0) {

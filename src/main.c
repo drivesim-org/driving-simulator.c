@@ -198,9 +198,15 @@ EMSCRIPTEN_KEEPALIVE void ds_set_seat_fov(float x, float y, float z, float fov) 
     g_app.settings.seat_z = ds_clampf(z, -0.30f, 0.30f);
     g_app.settings.cockpit_fov = ds_clampf(fov, 50.0f, 90.0f);
 }
-EMSCRIPTEN_KEEPALIVE void ds_set_poi_mask(int mask) { g_app.settings.poi_filter_mask = (uint16_t)(mask & 0x1FF); }
+EMSCRIPTEN_KEEPALIVE void ds_set_poi_mask(int mask) { g_app.settings.poi_filter_mask = (uint16_t)((unsigned)mask & DS_POI_MASK_ALL); }
 EMSCRIPTEN_KEEPALIVE void ds_set_poi_3d(int on) { g_app.settings.poi_3d_markers = (on != 0); }
 EMSCRIPTEN_KEEPALIVE void ds_set_voice_guidance(int on) { g_app.settings.voice_guidance = (on != 0); }
+EMSCRIPTEN_KEEPALIVE void ds_set_controls_opacity(float alpha) {
+    g_app.settings.controls_opacity = ds_clampf(alpha, 0.20f, 1.0f);
+}
+EMSCRIPTEN_KEEPALIVE void ds_set_minimap_rect(float css_x, float css_y, float css_size) {
+    ds_hud_set_minimap_rect(&g_app.renderer.hud, css_x, css_y, css_size);
+}
 
 /* v0.2.0 Camera look, Schulterblick & Photo Mode (F) */
 EMSCRIPTEN_KEEPALIVE void ds_cam_free_look(float dyaw, float dpitch) {

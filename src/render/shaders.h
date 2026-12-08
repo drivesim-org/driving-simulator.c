@@ -67,9 +67,10 @@ typedef struct {
     GLint inst_shadow_u_vp;
     GLint inst_shadow_u_tile_off;
 
-    /* 2D orthographic HUD / live minimap */
+    /* 2D orthographic HUD / live circular minimap */
     GLuint hud_prog;
     GLint hud_u_proj;
+    GLint hud_u_clip_circle;
 
     /* 2D textured quad for Virtual Rear-View Mirrors (F2) */
     GLuint mirror_prog;

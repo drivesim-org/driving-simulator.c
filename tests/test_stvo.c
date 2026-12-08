@@ -140,6 +140,7 @@ void test_stvo_run(void) {
         DS_CHECK(eng.total_violations >= 1U);
         DS_CHECK(eng.score == 95);
         DS_CHECK(eng.active_toast.rule == DS_VIOL_SPEED_MINOR);
+        DS_CHECK(eng.toast_timer > 2.0f && eng.toast_timer <= 2.80f);
     }
 
     /* 3. Red light running rule (StVO § 37 Abs. 2) fails Practical Exam immediately. */
