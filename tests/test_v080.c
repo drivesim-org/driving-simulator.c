@@ -153,12 +153,30 @@ void test_v080_run(void) {
         }
     }
 
-    /* Catalog JSON serialization in Russian */
-    char cat_json[12288];
-    size_t clen = ds_tour_write_catalog_json(DS_LANG_RU, cat_json, sizeof(cat_json));
-    DS_CHECK(clen > 200 && clen < sizeof(cat_json));
-    DS_CHECK(strstr(cat_json, "\"baunatal_center\"") != nullptr);
-    DS_CHECK(strstr(cat_json, "\"kassel_royal\"") != nullptr);
+    /* Catalog JSON serialization strictly parses as valid JSON across all 5 languages */
+    for (uint8_t lang = 0U; lang < DS_LANG_COUNT; ++lang) {
+        char cat_json[12288];
+        size_t clen = ds_tour_write_catalog_json((ds_lang_t)lang, cat_json, sizeof(cat_json));
+        DS_CHECK(clen > 200 && clen < sizeof(cat_json));
+        DS_CHECK(strstr(cat_json, "\"baunatal_center\"") != nullptr);
+        DS_CHECK(strstr(cat_json, "\"kassel_royal\"") != nullptr);
+        DS_CHECK(strstr(cat_json, ",\"lon\":9.") != nullptr);
+        /* Verify balanced braces and brackets (catches snprintf truncation immediately) */
+        int brace = 0, brack = 0;
+        bool in_str = false;
+        for (size_t k = 0U; k < clen; ++k) {
+            char ch = cat_json[k];
+            if (ch == '\\' && in_str && k + 1U < clen) { ++k; continue; }
+            if (ch == '"') { in_str = !in_str; continue; }
+            if (!in_str) {
+                if (ch == '{') brace++;
+                else if (ch == '}') brace--;
+                else if (ch == '[') brack++;
+                else if (ch == ']') brack--;
+            }
+        }
+        DS_CHECK(!in_str && brace == 0 && brack == 0);
+    }
 
     /* 4. Multi-waypoint Street Tour leg advancement & completion */
     ds_tour_runner_t tr = {};

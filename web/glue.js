@@ -7,7 +7,7 @@
 // C23 simulation & TheoryExamPack state onto the minimalist HTML shell & 2D map.
 
 (() => {
-  const ASSET_VER = '0.8.0-1';
+  const ASSET_VER = '0.8.0-2';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const VEH_PARAMS_KEY = 'drivesim2_veh_params_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';

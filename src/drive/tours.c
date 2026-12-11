@@ -681,7 +681,7 @@ size_t ds_tour_write_catalog_json(ds_lang_t lang, char *out, size_t cap) {
         const ds_builtin_tour_t *bt = &DS_BUILTIN_TOURS[i];
         if (i > 0U) append_raw(out, cap, &pos, ",");
         append_raw(out, cap, &pos, "{\"index\":");
-        char num[32];
+        char num[96];
         snprintf(num, sizeof(num), "%zu", i);
         append_raw(out, cap, &pos, num);
         append_raw(out, cap, &pos, ",\"id\":");
