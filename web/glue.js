@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.6.7)
+// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.7.0)
 // Strictly restricted to browser APIs unavailable directly from WASM:
-// Geolocation, localStorage (settings & favorites), history.pushState/popstate,
+// Geolocation, localStorage (settings, favorites & theory mastery), history.pushState/popstate,
 // Fullscreen API, multi-touch, Web Audio API, Web Speech API, Web Gamepad API,
 // Open-Meteo Live Weather, offline PWA Service Worker registration, and reflecting
-// C23 simulation state onto the minimalist HTML shell & 2D interactive map.
+// C23 simulation & TheoryExamPack state onto the minimalist HTML shell & 2D map.
 
 (() => {
-  const ASSET_VER = '0.6.7-1';
+  const ASSET_VER = '0.7.0-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const VEH_PARAMS_KEY = 'drivesim2_veh_params_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
+  const THEORY_MASTERY_KEY = 'drivesim2_theory_mastery_v1';
   const LANG_MANUAL_KEY = 'drivesim2_lang_manual_v1';
   const MINIMAP_POS_KEY = 'drivesim2_minimap_pos_v1';
   const CONTROLS_OP_KEY = 'drivesim2_controls_op_v1';
@@ -78,6 +79,14 @@
     ENGINE_POWER_PS: 185, CARGO_LOAD: 186, LOAD_EMPTY: 187, LOAD_LOADED: 188,
     BUS_TYPE: 189, BUS_CITY: 190, BUS_INTERCITY: 191, CLUTCH: 192,
     TRANS_AUTO_FULL: 193,
+    THEORY_TITLE: 194, THEORY_TAB_LESSONS: 195, THEORY_TAB_STUDY: 196, THEORY_TAB_EXAM: 197,
+    THEORY_CHECK: 198, THEORY_NEXT: 199, THEORY_PREV: 200, THEORY_FLAG: 201,
+    THEORY_SUBMIT: 202, THEORY_RETRY: 203, THEORY_PRACTICE_3D: 204, THEORY_MULTI_HINT: 205,
+    THEORY_CORRECT: 206, THEORY_WRONG: 207, THEORY_PASSED: 208, THEORY_FAILED: 209,
+    THEORY_FIVE_PT_FAIL: 210, THEORY_FP_SHORT: 211, THEORY_MASTERY: 212,
+    THEORY_ALL_TOPICS: 213, THEORY_MISTAKES: 214, THEORY_LOADING: 215,
+    TOPIC_RIGHT_OF_WAY: 216, TOPIC_SIGNS: 217, TOPIC_SPEED: 218, TOPIC_TRANSIT: 219,
+    TOPIC_INTERSECTIONS: 220, TOPIC_WEATHER: 221, TOPIC_SAFETY: 222, TOPIC_CATEGORY: 223,
   };
 
   // Start Screen 5 Main Categories (strict order AM — B — C — D — L) & Subcategories
@@ -193,9 +202,9 @@
     { id: 'street_tour',     strId: STR.MODE_STREET_TOUR,     available: false },
     { id: 'driving_lessons', strId: STR.MODE_DRIVING_LESSONS, available: true },
     { id: 'driving_exam',    strId: STR.MODE_DRIVING_EXAM,    available: true },
-    { id: 'theory_lessons',  strId: STR.MODE_THEORY_LESSONS,  available: false },
+    { id: 'theory_lessons',  strId: STR.MODE_THEORY_LESSONS,  available: true },
     { id: 'fav_routes',      strId: STR.MODE_FAV_ROUTES,      available: false },
-    { id: 'study',           strId: STR.MODE_STUDY,           available: false },
+    { id: 'study',           strId: STR.MODE_STUDY,           available: true },
   ];
 
   const POI_COLORS = [
@@ -233,6 +242,9 @@
   let lastManState = 0;
   let lastLiveWeatherFetchMs = 0;
   let liveWeatherInFlight = false;
+  let deSignsCatalog = null;
+  let theoryPollTimer = null;
+  let theoryCurrentSpot = '';
 
   // Input state (merged keyboard + proportional analog touch steering/pedals + HUD clutch slider + Web Gamepad)
   const keys = new Set();
@@ -611,6 +623,511 @@
 
   function closeStvoModal() {
     $('modal-stvo').classList.add('hidden');
+    syncRenderPaused();
+  }
+
+  // ---------------- v0.7.0 Modular Theory Lessons, Smart Study & TÜV Mock Exam ----------------
+
+  function theoryTopicLabel(code) {
+    switch (code) {
+      case 'RIGHT_OF_WAY': return t(STR.TOPIC_RIGHT_OF_WAY);
+      case 'SIGNS': return t(STR.TOPIC_SIGNS);
+      case 'SPEED_DISTANCE': return t(STR.TOPIC_SPEED);
+      case 'TRANSIT_PEDESTRIANS': return t(STR.TOPIC_TRANSIT);
+      case 'INTERSECTIONS': return t(STR.TOPIC_INTERSECTIONS);
+      case 'WEATHER_NIGHT': return t(STR.TOPIC_WEATHER);
+      case 'ECO_SAFETY': return t(STR.TOPIC_SAFETY);
+      default:
+        if (code && code.startsWith('CATEGORY_')) return t(STR.TOPIC_CATEGORY);
+        return code || t(STR.THEORY_ALL_TOPICS);
+    }
+  }
+
+  function persistTheoryMastery() {
+    if (!ready || !Module._ds_theory_get_mastery_json) return;
+    try {
+      const mjson = Module.UTF8ToString(Module._ds_theory_get_mastery_json());
+      if (mjson && mjson.length >= 2) localStorage.setItem(THEORY_MASTERY_KEY, mjson);
+    } catch (_) {}
+  }
+
+  function loadTheoryMastery() {
+    if (!ready || !Module._ds_theory_load_mastery_json) return;
+    try {
+      const saved = localStorage.getItem(THEORY_MASTERY_KEY);
+      if (saved && saved.startsWith('[')) {
+        Module.ccall('ds_theory_load_mastery_json', null, ['string'], [saved]);
+      }
+    } catch (_) {}
+  }
+
+  function activeTheoryPackCategory() {
+    if (selectedSubCat === 'BE') return 'BE';
+    if (selectedMainCat === 'AM') return 'AM';
+    if (selectedMainCat === 'C') return 'C';
+    if (selectedMainCat === 'D') return 'D';
+    if (selectedMainCat === 'L') return 'L';
+    return 'B';
+  }
+
+  function formatTheoryClock(sec) {
+    const s = Math.max(0, Math.ceil(sec || 0));
+    const mm = String(Math.floor(s / 60)).padStart(2, '0');
+    const ss = String(s % 60).padStart(2, '0');
+    return `${mm}:${ss}`;
+  }
+
+  // Crisp top-down vector traffic-situation diagrams for scene3d theory questions (zero extra images!)
+  function renderTheorySceneSvg(ref) {
+    const baseRoad = '<rect width="380" height="156" fill="#5e7c4d"/>';
+    const defMarkers = '<defs><marker id="arrY" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#f5c828"/></marker><marker id="arrB" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#38bdf8"/></marker><marker id="arrR" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#ef4444"/></marker></defs>';
+    let body = '';
+    if (ref === 'rvl_4way') {
+      body = `
+        <rect x="148" y="0" width="84" height="156" fill="#464b52"/>
+        <rect x="0" y="38" width="380" height="80" fill="#464b52"/>
+        <line x1="190" y1="0" x2="190" y2="38" stroke="#e5e7eb" stroke-width="2" stroke-dasharray="6,6"/>
+        <line x1="190" y1="118" x2="190" y2="156" stroke="#e5e7eb" stroke-width="2" stroke-dasharray="6,6"/>
+        <line x1="0" y1="78" x2="148" y2="78" stroke="#e5e7eb" stroke-width="2" stroke-dasharray="6,6"/>
+        <line x1="232" y1="78" x2="380" y2="78" stroke="#e5e7eb" stroke-width="2" stroke-dasharray="6,6"/>
+        <rect x="198" y="122" width="22" height="30" rx="5" fill="#f5c828" stroke="#111" stroke-width="1.5"/>
+        <line x1="209" y1="120" x2="209" y2="62" stroke="#f5c828" stroke-width="3" marker-end="url(#arrY)"/>
+        <rect x="255" y="47" width="32" height="22" rx="5" fill="#2563eb" stroke="#fff" stroke-width="1.5"/>
+        <line x1="252" y1="58" x2="164" y2="58" stroke="#38bdf8" stroke-width="3" marker-end="url(#arrB)"/>
+        <text x="14" y="24" fill="#fff" font-size="11" font-weight="700" font-family="system-ui">ZONE 30 · Rechts vor Links</text>`;
+    } else if (ref === 'bus_hazard' || ref === 'bus_pullout') {
+      const isPull = ref === 'bus_pullout';
+      body = `
+        <rect x="0" y="34" width="380" height="88" fill="#464b52"/>
+        <line x1="0" y1="78" x2="380" y2="78" stroke="#e5e7eb" stroke-width="2" stroke-dasharray="8,7"/>
+        <rect x="128" y="12" width="124" height="20" rx="3" fill="#cbd5e1"/>
+        <circle cx="142" cy="22" r="8" fill="#0f7a38" stroke="#f5c828" stroke-width="2"/><text x="138" y="26" fill="#f5c828" font-size="11" font-weight="800">H</text>
+        <rect x="132" y="84" width="96" height="28" rx="5" fill="#e2e8f0" stroke="#1e3a8a" stroke-width="2"/>
+        <text x="155" y="102" fill="#1e3a8a" font-size="10" font-weight="800" font-family="system-ui">NVV BUS</text>
+        ${isPull
+          ? '<circle cx="136" cy="84" r="5" fill="#f59e0b"/><circle cx="224" cy="84" r="5" fill="#f59e0b"/><path d="M180,82 Q196,62 248,62" fill="none" stroke="#f59e0b" stroke-width="3" marker-end="url(#arrY)"/>'
+          : '<circle cx="134" cy="85" r="5" fill="#f59e0b"/><circle cx="134" cy="111" r="5" fill="#f59e0b"/><circle cx="226" cy="85" r="5" fill="#f59e0b"/><circle cx="226" cy="111" r="5" fill="#f59e0b"/><text x="154" y="138" fill="#fef08a" font-size="10.5" font-weight="800">WARNBLINKLICHT!</text>'}
+        <rect x="52" y="87" width="34" height="20" rx="4" fill="#f5c828" stroke="#111" stroke-width="1.5"/>
+        <line x1="88" y1="97" x2="122" y2="97" stroke="#f5c828" stroke-width="2.5" marker-end="url(#arrY)"/>
+        <rect x="292" y="46" width="34" height="20" rx="4" fill="#38bdf8" stroke="#111" stroke-width="1.5"/>
+        <line x1="289" y1="56" x2="220" y2="56" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#arrB)"/>`;
+    } else if (ref === 'tram_right') {
+      body = `
+        <rect x="0" y="28" width="380" height="100" fill="#464b52"/>
+        <line x1="0" y1="68" x2="380" y2="68" stroke="#94a3b8" stroke-width="2"/>
+        <line x1="0" y1="88" x2="380" y2="88" stroke="#94a3b8" stroke-width="2"/>
+        <rect x="134" y="64" width="112" height="28" rx="5" fill="#f5c828" stroke="#111" stroke-width="2"/>
+        <text x="156" y="82" fill="#111" font-size="10" font-weight="800" font-family="system-ui">KVG TRAM 5</text>
+        <rect x="64" y="96" width="36" height="20" rx="4" fill="#38bdf8" stroke="#111" stroke-width="1.5"/>
+        <line x1="103" y1="106" x2="296" y2="106" stroke="#f5c828" stroke-width="3" marker-end="url(#arrY)"/>
+        <text x="16" y="20" fill="#fff" font-size="11" font-weight="700">StVO § 5 Abs. 7 — Tram</text>`;
+    } else if (ref === 'rettungsgasse') {
+      body = `
+        <rect x="0" y="20" width="380" height="116" fill="#464b52"/>
+        <line x1="0" y1="58" x2="380" y2="58" stroke="#e5e7eb" stroke-width="2" stroke-dasharray="9,7"/>
+        <line x1="0" y1="98" x2="380" y2="98" stroke="#e5e7eb" stroke-width="2" stroke-dasharray="9,7"/>
+        <rect x="28" y="24" width="34" height="18" rx="4" fill="#94a3b8"/><rect x="120" y="24" width="34" height="18" rx="4" fill="#94a3b8"/><rect x="220" y="24" width="34" height="18" rx="4" fill="#94a3b8"/>
+        <rect x="44" y="72" width="34" height="18" rx="4" fill="#f5c828" stroke="#111" stroke-width="1.5"/><rect x="148" y="72" width="34" height="18" rx="4" fill="#94a3b8"/><rect x="242" y="72" width="34" height="18" rx="4" fill="#94a3b8"/>
+        <rect x="52" y="112" width="36" height="18" rx="4" fill="#94a3b8"/><rect x="168" y="112" width="36" height="18" rx="4" fill="#94a3b8"/>
+        <rect x="292" y="44" width="46" height="22" rx="4" fill="#ef4444" stroke="#fff" stroke-width="1.5"/>
+        <line x1="286" y1="55" x2="184" y2="55" stroke="#ef4444" stroke-width="3" stroke-dasharray="6,4" marker-end="url(#arrR)"/>
+        <text x="12" y="14" fill="#fff" font-size="10.5" font-weight="800">AUTOBAHN · RETTUNGSGASSE (§ 11 Abs. 2)</text>`;
+    } else if (ref === 'zipper_merge') {
+      body = `
+        <rect x="0" y="34" width="380" height="88" fill="#464b52"/>
+        <line x1="0" y1="78" x2="215" y2="78" stroke="#e5e7eb" stroke-width="2" stroke-dasharray="8,7"/>
+        <polygon points="215,34 380,34 380,78 255,78" fill="#dc2626" opacity="0.88"/>
+        <text x="276" y="60" fill="#fff" font-size="11" font-weight="800">BAUSTELLE</text>
+        <rect x="146" y="46" width="34" height="20" rx="4" fill="#f5c828" stroke="#111" stroke-width="1.5"/>
+        <path d="M182,56 Q220,56 244,96 L310,96" fill="none" stroke="#f5c828" stroke-width="3" marker-end="url(#arrY)"/>
+        <rect x="92" y="88" width="34" height="20" rx="4" fill="#38bdf8" stroke="#111" stroke-width="1.5"/>
+        <rect x="196" y="88" width="34" height="20" rx="4" fill="#38bdf8" stroke="#111" stroke-width="1.5"/>
+        <text x="14" y="24" fill="#fff" font-size="11" font-weight="700">Reißverschlussverfahren (StVO § 7 Abs. 4)</text>`;
+    } else if (ref === 'left_turn_bike' || ref === 'truck_blindspot') {
+      const isTruck = ref === 'truck_blindspot';
+      body = `
+        <rect x="136" y="0" width="96" height="156" fill="#464b52"/>
+        <rect x="232" y="0" width="22" height="156" fill="#a84a42"/>
+        <rect x="0" y="36" width="380" height="72" fill="#464b52"/>
+        <rect x="232" y="108" width="22" height="48" fill="#a84a42"/>
+        <rect x="232" y="0" width="22" height="36" fill="#a84a42"/>
+        <rect x="${isTruck ? '186' : '192'}" y="96" width="${isTruck ? '34' : '24'}" height="${isTruck ? '52' : '38'}" rx="4" fill="#f5c828" stroke="#111" stroke-width="1.5"/>
+        <path d="M204,95 Q204,72 288,72" fill="none" stroke="#f5c828" stroke-width="3" marker-end="url(#arrY)"/>
+        <circle cx="243" cy="122" r="7" fill="#38bdf8" stroke="#fff" stroke-width="1.5"/>
+        <line x1="243" y1="112" x2="243" y2="28" stroke="#38bdf8" stroke-width="3" marker-end="url(#arrB)"/>
+        <text x="12" y="22" fill="#fff" font-size="10.5" font-weight="700">${isTruck ? 'LKW > 3,5t · Toter Winkel (§ 9 Abs. 6)' : 'Radweg · Schulterblick (§ 9 Abs. 3)'}</text>`;
+    } else if (ref === 'left_turn_oncoming') {
+      body = `
+        <rect x="144" y="0" width="92" height="156" fill="#464b52"/>
+        <rect x="0" y="38" width="380" height="80" fill="#464b52"/>
+        <rect x="196" y="114" width="24" height="34" rx="5" fill="#f5c828" stroke="#111" stroke-width="1.5"/>
+        <path d="M208,112 Q208,74 114,74" fill="none" stroke="#f5c828" stroke-width="3" marker-end="url(#arrY)"/>
+        <rect x="158" y="8" width="24" height="34" rx="5" fill="#38bdf8" stroke="#fff" stroke-width="1.5"/>
+        <line x1="170" y1="45" x2="170" y2="132" stroke="#38bdf8" stroke-width="3" marker-end="url(#arrB)"/>
+        <text x="14" y="24" fill="#fff" font-size="11" font-weight="700">Linksabbiegen · Gegenverkehr (§ 9 Abs. 3)</text>`;
+    } else if (ref === 'gruenpfeil') {
+      body = `
+        <rect x="140" y="0" width="100" height="156" fill="#464b52"/>
+        <rect x="0" y="36" width="380" height="80" fill="#464b52"/>
+        <line x1="190" y1="116" x2="240" y2="116" stroke="#fff" stroke-width="5"/>
+        <rect x="252" y="76" width="22" height="52" rx="4" fill="#181c22"/>
+        <circle cx="263" cy="88" r="6" fill="#ef4444"/><circle cx="263" cy="102" r="5" fill="#334155"/><circle cx="263" cy="116" r="5" fill="#334155"/>
+        <rect x="278" y="78" width="22" height="22" rx="3" fill="#111" stroke="#fff" stroke-width="1.5"/>
+        <path d="M282,89 L295,89 M290,84 L296,89 L290,94" fill="none" stroke="#22c55e" stroke-width="2.5" stroke-linecap="round"/>
+        <rect x="202" y="122" width="24" height="30" rx="5" fill="#f5c828" stroke="#111" stroke-width="1.5"/>
+        <path d="M214,120 Q214,88 276,88" fill="none" stroke="#f5c828" stroke-width="2.5" stroke-dasharray="5,4" marker-end="url(#arrY)"/>
+        <text x="14" y="24" fill="#fff" font-size="11" font-weight="700">Grünpfeil-Blechschild (StVO § 37)</text>`;
+    } else if (ref === 'fog_50m' || ref === 'safety_gap' || ref === 'stopping_50') {
+      const label = ref === 'fog_50m'
+        ? 'NEBEL < 50 m · Max. 50 km/h + Nebelschlussleuchte'
+        : (ref === 'safety_gap' ? 'LEITPFOSTEN = 50 m · Regel: Halber Tacho' : 'FAUSTFORMEL: Reaktionsweg + Bremsweg');
+      body = `
+        <rect x="0" y="38" width="380" height="80" fill="#464b52"/>
+        <line x1="0" y1="78" x2="380" y2="78" stroke="#e5e7eb" stroke-width="2" stroke-dasharray="8,7"/>
+        <rect x="78" y="118" width="5" height="16" fill="#fff"/><rect x="78" y="121" width="5" height="4" fill="#111"/>
+        <rect x="292" y="118" width="5" height="16" fill="#fff"/><rect x="292" y="121" width="5" height="4" fill="#111"/>
+        <line x1="84" y1="128" x2="290" y2="128" stroke="#f5c828" stroke-width="2"/>
+        <text x="166" y="144" fill="#fef08a" font-size="11" font-weight="800">← 50 m →</text>
+        <rect x="52" y="88" width="38" height="20" rx="4" fill="#f5c828" stroke="#111" stroke-width="1.5"/>
+        <rect x="278" y="88" width="38" height="20" rx="4" fill="#38bdf8" stroke="#111" stroke-width="1.5"/>
+        ${ref === 'fog_50m' ? '<rect x="0" y="0" width="380" height="156" fill="#e2e8f0" opacity="0.46"/>' : ''}
+        <text x="14" y="24" fill="#111827" font-size="10.5" font-weight="800" style="paint-order:stroke;stroke:#fff;stroke-width:3px">${label}</text>`;
+    } else if (ref === 'bending_priority') {
+      body = `
+        <rect x="148" y="0" width="84" height="156" fill="#464b52"/>
+        <rect x="0" y="38" width="380" height="80" fill="#464b52"/>
+        <path d="M190,154 L190,78 L376,78" fill="none" stroke="#f5c828" stroke-width="6" opacity="0.7"/>
+        <rect x="198" y="118" width="22" height="32" rx="4" fill="#f5c828" stroke="#111" stroke-width="1.5"/>
+        <path d="M209,116 Q209,88 286,88" fill="none" stroke="#f5c828" stroke-width="3" marker-end="url(#arrY)"/>
+        <rect x="252" y="118" width="30" height="30" rx="3" fill="#fff" stroke="#111" stroke-width="2"/>
+        <path d="M267,144 L267,133 L278,133" fill="none" stroke="#111" stroke-width="4.5"/>
+        <path d="M267,122 L267,133 M256,133 L267,133" fill="none" stroke="#111" stroke-width="1.6"/>
+        <text x="12" y="24" fill="#fff" font-size="11" font-weight="700">Abknickende Vorfahrtstraße (Z. 1002)</text>`;
+    } else {
+      // lowered_curb, trailer_load, tractor_mud & any future custom scenario
+      const titleMap = {
+        lowered_curb: 'Abgesenkter Bordstein (StVO § 10)',
+        trailer_load: 'Stützlast & Anhänger (Klasse BE)',
+        tractor_mud: 'Fahrbahnverschmutzung (StVO § 32)',
+      };
+      body = `
+        <rect x="0" y="36" width="380" height="80" fill="#464b52"/>
+        <line x1="0" y1="76" x2="380" y2="76" stroke="#e5e7eb" stroke-width="2" stroke-dasharray="8,7"/>
+        <rect x="152" y="116" width="76" height="40" fill="#9ca3af"/>
+        <line x1="152" y1="116" x2="228" y2="116" stroke="#f5c828" stroke-width="4"/>
+        <rect x="178" y="122" width="24" height="30" rx="4" fill="#f5c828" stroke="#111" stroke-width="1.5"/>
+        <rect x="92" y="86" width="36" height="20" rx="4" fill="#38bdf8" stroke="#111" stroke-width="1.5"/>
+        <line x1="130" y1="96" x2="256" y2="96" stroke="#38bdf8" stroke-width="3" marker-end="url(#arrB)"/>
+        <text x="14" y="24" fill="#fff" font-size="11" font-weight="700">${titleMap[ref] || 'StVO Verkehrssituation'}</text>`;
+    }
+    return `<svg class="theory-scene-svg" viewBox="0 0 380 156" role="img" aria-label="${ref}">${defMarkers}${baseRoad}${body}</svg>`;
+  }
+
+  function renderTheoryModal() {
+    if (!ready || !Module._ds_theory_get_state_json) return;
+    let st = null;
+    try {
+      st = JSON.parse(Module.UTF8ToString(Module._ds_theory_get_state_json()));
+    } catch (_) {
+      return;
+    }
+    $('theory-title').textContent = t(STR.THEORY_TITLE);
+    $('btn-theory-tab-0').textContent = t(STR.THEORY_TAB_LESSONS);
+    $('btn-theory-tab-1').textContent = t(STR.THEORY_TAB_STUDY);
+    $('btn-theory-tab-2').textContent = t(STR.THEORY_TAB_EXAM);
+    $('btn-theory-prev').textContent = `← ${t(STR.THEORY_PREV)}`;
+    $('btn-theory-next').textContent = `${t(STR.THEORY_NEXT)} →`;
+    $('btn-theory-check').textContent = t(STR.THEORY_CHECK);
+    $('btn-theory-submit').textContent = t(STR.THEORY_SUBMIT);
+    $('btn-theory-retry').textContent = t(STR.THEORY_RETRY);
+    $('btn-theory-practice-3d').textContent = t(STR.THEORY_PRACTICE_3D);
+    $('theory-loading').textContent = t(STR.THEORY_LOADING);
+
+    if (!st || !st.loaded) {
+      $('theory-loading').classList.remove('hidden');
+      $('theory-q-card').classList.add('hidden');
+      $('theory-result-card').classList.add('hidden');
+      return;
+    }
+    $('theory-loading').classList.add('hidden');
+    $('theory-q-card').classList.remove('hidden');
+
+    // Header badge & mode tabs
+    $('theory-pack-pill').textContent = `${st.country} · ${st.law_code} · ${st.category}`;
+    for (let m = 0; m <= 2; m++) {
+      const tb = $(`btn-theory-tab-${m}`);
+      if (tb) tb.classList.toggle('active', st.mode === m);
+    }
+
+    const masPct = st.total_pack_q > 0 ? Math.round((st.mastered_q * 100) / st.total_pack_q) : 0;
+    $('theory-mastery-pill').textContent = `${t(STR.THEORY_MASTERY)}: ${masPct}% (${st.mastered_q}/${st.total_pack_q})`;
+    $('theory-progress-pill').textContent = `${st.cur + 1} / ${st.q_count}`;
+
+    const timerEl = $('theory-timer-pill');
+    if (st.mode === 2) {
+      timerEl.classList.remove('hidden');
+      timerEl.textContent = `⏱ ${formatTheoryClock(st.rem_s)}`;
+      timerEl.classList.toggle('timer-warn', st.rem_s <= 300);
+    } else {
+      timerEl.classList.add('hidden');
+    }
+
+    // Topic filter chips (hidden during active TÜV Mock Exam)
+    const tbar = $('theory-topics-bar');
+    tbar.innerHTML = '';
+    tbar.classList.toggle('hidden', st.mode === 2);
+    if (st.mode !== 2) {
+      const addChip = (code, label, extraCls = '') => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `theory-topic-chip${extraCls}${st.topic_filter === code ? ' active' : ''}`;
+        b.textContent = label;
+        b.addEventListener('click', () => {
+          Module.ccall('ds_theory_start_session', 'number', ['number', 'string', 'number'],
+            [st.mode, code === 'ALL' ? '' : code, (Date.now() & 0xFFFFFF) >>> 0]);
+          renderTheoryModal();
+        });
+        tbar.appendChild(b);
+      };
+      addChip('ALL', `${t(STR.THEORY_ALL_TOPICS)} (${st.total_pack_q})`);
+      if (st.open_mistakes > 0) {
+        addChip('MISTAKES', `${t(STR.THEORY_MISTAKES)} (${st.open_mistakes})`, ' mistakes-chip');
+      }
+      (st.topics || []).forEach((tp) => {
+        addChip(tp.code, `${theoryTopicLabel(tp.code)} (${tp.mastered}/${tp.total})`);
+      });
+    }
+
+    // Compact question navigator strip
+    const strip = $('theory-q-strip');
+    strip.innerHTML = '';
+    (st.items || []).forEach((it) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      let cls = 'theory-q-dot';
+      if (it.chk) cls += it.ok ? ' ok' : ' bad';
+      else if (it.ans) cls += ' answered';
+      if (it.flg) cls += ' flagged';
+      if (it.i === st.cur) cls += ' current';
+      b.className = cls;
+      b.textContent = String(it.i + 1);
+      b.addEventListener('click', () => {
+        Module._ds_theory_goto(it.i);
+        renderTheoryModal();
+      });
+      strip.appendChild(b);
+    });
+
+    // Result certificate card (when Exam or Study session is submitted)
+    const resCard = $('theory-result-card');
+    const finished = (st.state === 2 || st.state === 3 || st.state === 4);
+    if (finished) {
+      resCard.classList.remove('hidden', 'passed', 'failed');
+      if (st.state === 2) {
+        resCard.classList.add('passed');
+        $('theory-result-verdict').textContent = `✓ ${t(STR.THEORY_PASSED)}`;
+      } else if (st.state === 3) {
+        resCard.classList.add('failed');
+        $('theory-result-verdict').textContent = `✕ ${t(STR.THEORY_FAILED)}`;
+      } else {
+        resCard.classList.add('passed');
+        $('theory-result-verdict').textContent = `${t(STR.THEORY_MASTERY)}: ${st.correct} / ${st.q_count}`;
+      }
+      const fpUnit = t(STR.THEORY_FP_SHORT);
+      $('theory-result-stats').textContent =
+        `${st.fp} / ${st.max_fp} ${fpUnit}  ·  ✓ ${st.correct}  ·  ✕ ${st.wrong}  ·  ⏱ ${formatTheoryClock(st.elapsed_s)}`;
+      const warnEl = $('theory-result-warn');
+      if (st.failed_5pt) {
+        warnEl.textContent = t(STR.THEORY_FIVE_PT_FAIL);
+        warnEl.classList.remove('hidden');
+      } else {
+        warnEl.classList.add('hidden');
+      }
+    } else {
+      resCard.classList.add('hidden');
+    }
+
+    // Active question content
+    const q = st.q;
+    if (!q) return;
+    $('theory-q-law').textContent = `${q.law_ref} · ${theoryTopicLabel(q.topic)}`;
+    const fpEl = $('theory-q-fp');
+    fpEl.textContent = `${q.fp} ${t(STR.THEORY_FP_SHORT)}`;
+    fpEl.classList.toggle('fp-high', q.fp >= 5);
+
+    // Visual media stage (official StVO sign from atlas OR crisp SVG traffic situation diagram)
+    const mediaEl = $('theory-media-stage');
+    mediaEl.innerHTML = '';
+    if (q.media_kind === 1 && q.media_ref) {
+      mediaEl.classList.remove('hidden');
+      const signMeta = deSignsCatalog && Array.isArray(deSignsCatalog.signs)
+        ? deSignsCatalog.signs.find((s) => s.code === q.media_ref)
+        : null;
+      const box = document.createElement('div');
+      box.className = 'theory-sign-preview';
+      if (signMeta) {
+        const cols = deSignsCatalog.cols || 4;
+        const rows = deSignsCatalog.rows || 3;
+        box.style.backgroundImage = `url("assets/signs/DE/atlas.png?v=${ASSET_VER}")`;
+        box.style.backgroundSize = `${cols * 100}% ${rows * 100}%`;
+        const xp = cols > 1 ? (signMeta.col / (cols - 1)) * 100 : 0;
+        const yp = rows > 1 ? (signMeta.row / (rows - 1)) * 100 : 0;
+        box.style.backgroundPosition = `${xp}% ${yp}%`;
+      }
+      const cap = document.createElement('div');
+      cap.className = 'theory-sign-caption';
+      const langCode = LANG_CODES[Module._ds_get_lang()] || 'en';
+      const signName = (signMeta && signMeta.name && (signMeta.name[langCode] || signMeta.name.en)) || q.media_ref;
+      cap.innerHTML = `<strong>${q.media_ref}</strong><span>${signName}</span>`;
+      mediaEl.append(box, cap);
+    } else if (q.media_kind === 3 && q.media_ref) {
+      mediaEl.classList.remove('hidden');
+      mediaEl.innerHTML = renderTheorySceneSvg(q.media_ref);
+    } else {
+      mediaEl.classList.add('hidden');
+    }
+
+    $('theory-prompt').textContent = q.prompt;
+    const hintEl = $('theory-multi-hint');
+    hintEl.textContent = t(STR.THEORY_MULTI_HINT);
+    hintEl.classList.toggle('hidden', !q.multi);
+
+    // Choices list
+    const chWrap = $('theory-choices');
+    chWrap.innerHTML = '';
+    const locked = finished || (st.mode !== 2 && q.checked);
+    (q.choices || []).forEach((ch, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      let cls = 'theory-choice-btn';
+      let boxMark = ch.sel ? '✓' : '';
+      if (q.checked || finished) {
+        if (ch.correct && ch.sel) { cls += ' res-correct'; boxMark = '✓'; }
+        else if (!ch.correct && ch.sel) { cls += ' res-wrong'; boxMark = '✕'; }
+        else if (ch.correct && !ch.sel) { cls += ' res-missed'; boxMark = '!'; }
+      } else if (ch.sel) {
+        cls += ' selected';
+      }
+      btn.className = cls;
+      btn.disabled = locked;
+      const box = document.createElement('span');
+      box.className = 'theory-choice-box';
+      box.textContent = boxMark;
+      const txt = document.createElement('span');
+      txt.textContent = ch.text;
+      btn.append(box, txt);
+      if (!locked) {
+        btn.addEventListener('click', () => {
+          Module._ds_theory_toggle_choice(idx);
+          renderTheoryModal();
+        });
+      }
+      chWrap.appendChild(btn);
+    });
+
+    // Legal explanation & 3D Practice jump
+    const expEl = $('theory-explanation');
+    theoryCurrentSpot = q.practice_spot || '';
+    if ((q.checked || finished) && q.explanation) {
+      expEl.classList.remove('hidden', 'ok', 'bad');
+      expEl.classList.add(q.ok ? 'ok' : 'bad');
+      $('theory-exp-status').textContent = q.ok
+        ? `✓ ${t(STR.THEORY_CORRECT)}`
+        : `✕ ${t(STR.THEORY_WRONG)} (+${q.fp} ${t(STR.THEORY_FP_SHORT)})`;
+      $('theory-exp-text').textContent = q.explanation;
+      $('btn-theory-practice-3d').classList.toggle('hidden', !theoryCurrentSpot);
+    } else {
+      expEl.classList.add('hidden');
+    }
+
+    // Footer buttons
+    $('btn-theory-prev').disabled = (st.cur <= 0);
+    $('btn-theory-next').disabled = (st.cur + 1 >= st.q_count);
+    const flgBtn = $('btn-theory-flag');
+    flgBtn.textContent = q.flagged ? `⚑ ${t(STR.THEORY_FLAG)} ✓` : `⚑ ${t(STR.THEORY_FLAG)}`;
+    flgBtn.classList.toggle('hidden', finished);
+
+    const chkBtn = $('btn-theory-check');
+    const subBtn = $('btn-theory-submit');
+    if (finished) {
+      chkBtn.classList.add('hidden');
+      subBtn.classList.add('hidden');
+    } else if (st.mode === 2) {
+      chkBtn.classList.add('hidden');
+      subBtn.classList.remove('hidden');
+    } else {
+      chkBtn.classList.toggle('hidden', q.checked);
+      subBtn.classList.add('hidden');
+    }
+  }
+
+  function practiceTheoryIn3D(spot) {
+    // Verified real Baunatal coordinates matched to theory scenarios
+    const fallbackSpots = {
+      baunatal_markt: { lat: 51.255815, lon: 9.413452 },
+      zone30_rvl:     { lat: 51.258420, lon: 9.409210 },
+      roundabout:     { lat: 51.255380, lon: 9.419820 },
+      tram_corridor:  { lat: 51.257180, lon: 9.414850 },
+      bridge:         { lat: 51.252840, lon: 9.420380 },
+      autobahn_ramp:  { lat: 51.251200, lon: 9.423900 },
+    };
+    let pt = fallbackSpots[spot] || fallbackSpots.baunatal_markt;
+    if (searchIndex && searchIndex.smart_teleports && Array.isArray(searchIndex.smart_teleports[spot]) &&
+        searchIndex.smart_teleports[spot].length > 0) {
+      const cand = searchIndex.smart_teleports[spot][0];
+      if (typeof cand.lat === 'number' && typeof cand.lon === 'number') pt = cand;
+    }
+    closeTheoryModal();
+    showScreen(2);
+    Module._ds_teleport_geo(pt.lat, pt.lon);
+  }
+
+  function openTheoryModal(initialMode = 0) {
+    if (!ready || !Module._ds_theory_load_pack) return;
+    const cat = activeTheoryPackCategory();
+    Module.ccall('ds_theory_load_pack', null, ['string'], [cat]);
+    Module.ccall('ds_theory_start_session', 'number', ['number', 'string', 'number'],
+      [initialMode, '', (Date.now() & 0xFFFFFF) >>> 0]);
+    Module._ds_theory_set_modal_open(1);
+    $('modal-theory').classList.remove('hidden');
+    syncRenderPaused();
+    renderTheoryModal();
+
+    if (theoryPollTimer) clearInterval(theoryPollTimer);
+    theoryPollTimer = setInterval(() => {
+      if ($('modal-theory').classList.contains('hidden')) {
+        clearInterval(theoryPollTimer);
+        theoryPollTimer = null;
+        return;
+      }
+      // Refresh countdown timer & auto-render once async pack finishes loading
+      try {
+        const st = JSON.parse(Module.UTF8ToString(Module._ds_theory_get_state_json()));
+        if (st && st.loaded) {
+          if (!$('theory-loading').classList.contains('hidden')) {
+            renderTheoryModal();
+          } else if (st.mode === 2) {
+            $('theory-timer-pill').textContent = `⏱ ${formatTheoryClock(st.rem_s)}`;
+            if ((st.state === 2 || st.state === 3) && $('theory-result').classList.contains('hidden')) {
+              persistTheoryMastery();
+              renderTheoryModal();
+            }
+          }
+        }
+      } catch (_) {}
+    }, 450);
+  }
+
+  function closeTheoryModal() {
+    $('modal-theory').classList.add('hidden');
+    if (ready && Module._ds_theory_set_modal_open) {
+      Module._ds_theory_set_modal_open(0);
+    }
+    if (theoryPollTimer) {
+      clearInterval(theoryPollTimer);
+      theoryPollTimer = null;
+    }
+    persistTheoryMastery();
     syncRenderPaused();
   }
 
@@ -1124,6 +1641,7 @@
     $('lbl-hm-map').textContent = t(STR.MAP_TITLE);
     $('lbl-hm-stvo').textContent = t(STR.STVO_TITLE);
     $('lbl-hm-maneuvers').textContent = t(STR.MANEUVERS_TITLE);
+    if ($('lbl-hm-theory')) $('lbl-hm-theory').textContent = t(STR.THEORY_TITLE);
     $('lbl-hm-weather').textContent = t(STR.WEATHER);
     $('lbl-hm-mirrors').textContent = t(STR.VIRTUAL_MIRRORS);
     $('lbl-hm-seat').textContent = t(STR.SEAT_FOV);
@@ -1215,6 +1733,9 @@
     renderFavoritesList();
     if (!$('modal-stvo').classList.contains('hidden')) {
       renderStvoModal();
+    }
+    if (!$('modal-theory').classList.contains('hidden')) {
+      renderTheoryModal();
     }
   }
 
@@ -1710,6 +2231,7 @@
     const anyModal = map2d.openFlag ||
       !$('modal-settings').classList.contains('hidden') ||
       !$('modal-stvo').classList.contains('hidden') ||
+      !$('modal-theory').classList.contains('hidden') ||
       !$('modal-changelog').classList.contains('hidden');
     Module._ds_set_render_paused(anyModal ? 1 : 0);
   }
@@ -1725,6 +2247,8 @@
           $('modal-fav-name').classList.add('hidden');
         } else if (!$('modal-map').classList.contains('hidden')) {
           map2d.close();
+        } else if (!$('modal-theory').classList.contains('hidden')) {
+          closeTheoryModal();
         } else if (!$('modal-stvo').classList.contains('hidden')) {
           closeStvoModal();
         } else if (!$('modal-changelog').classList.contains('hidden')) {
@@ -2892,6 +3416,7 @@
       !$('modal-settings').classList.contains('hidden') ||
       !$('modal-changelog').classList.contains('hidden') ||
       !$('modal-stvo').classList.contains('hidden') ||
+      !$('modal-theory').classList.contains('hidden') ||
       !$('modal-fav-name').classList.contains('hidden') ||
       !$('modal-exit').classList.contains('hidden')
     );
@@ -2936,6 +3461,7 @@
         if (!$('hud-more-menu').classList.contains('hidden')) { closeMoreMenu(); return; }
         if (!$('modal-fav-name').classList.contains('hidden')) { $('modal-fav-name').classList.add('hidden'); return; }
         if (map2d.openFlag) { map2d.close(); return; }
+        if (!$('modal-theory').classList.contains('hidden')) { closeTheoryModal(); return; }
         if (!$('modal-stvo').classList.contains('hidden')) { closeStvoModal(); return; }
         if (!$('modal-changelog').classList.contains('hidden')) { $('modal-changelog').classList.add('hidden'); syncRenderPaused(); return; }
         if (!$('modal-settings').classList.contains('hidden')) { $('modal-settings').classList.add('hidden'); syncRenderPaused(); return; }
@@ -3221,6 +3747,14 @@
     $('btn-start-play').addEventListener('click', () => {
       audio.ensure();
       closeStartPopovers();
+      if (selectedGameMode === 'theory_lessons') {
+        openTheoryModal(0);
+        return;
+      }
+      if (selectedGameMode === 'study') {
+        openTheoryModal(1);
+        return;
+      }
       showScreen(2);
       if (selectedGameMode === 'driving_exam') {
         Module._ds_action_start_exam();
@@ -3638,6 +4172,69 @@
     $('hud-exam-pill').addEventListener('click', openStvoModal);
     $('btn-close-stvo').addEventListener('click', closeStvoModal);
     $('btn-done-stvo').addEventListener('click', closeStvoModal);
+
+    // v0.7.0 Modular Theory Lessons, Smart Study & German TÜV Mock Exam modal controls
+    if ($('btn-hud-theory')) {
+      $('btn-hud-theory').addEventListener('click', () => { closeMoreMenu(); openTheoryModal(0); });
+    }
+    $('btn-close-theory').addEventListener('click', closeTheoryModal);
+    $('modal-theory').addEventListener('click', (e) => {
+      if (e.target === $('modal-theory')) closeTheoryModal();
+    });
+    $('modal-settings').addEventListener('click', (e) => {
+      if (e.target === $('modal-settings')) {
+        $('modal-settings').classList.add('hidden');
+        syncRenderPaused();
+      }
+    });
+    for (let tm = 0; tm <= 2; tm++) {
+      const tb = $(`btn-theory-tab-${tm}`);
+      if (tb) {
+        tb.addEventListener('click', () => {
+          Module.ccall('ds_theory_start_session', 'number', ['number', 'string', 'number'],
+            [tm, '', (Date.now() & 0xFFFFFF) >>> 0]);
+          renderTheoryModal();
+        });
+      }
+    }
+    $('btn-theory-prev').addEventListener('click', () => {
+      try {
+        const st = JSON.parse(Module.UTF8ToString(Module._ds_theory_get_state_json()));
+        if (st && st.cur > 0) { Module._ds_theory_goto(st.cur - 1); renderTheoryModal(); }
+      } catch (_) {}
+    });
+    $('btn-theory-next').addEventListener('click', () => {
+      try {
+        const st = JSON.parse(Module.UTF8ToString(Module._ds_theory_get_state_json()));
+        if (st && st.cur + 1 < st.q_count) { Module._ds_theory_goto(st.cur + 1); renderTheoryModal(); }
+      } catch (_) {}
+    });
+    $('btn-theory-flag').addEventListener('click', () => {
+      Module._ds_theory_toggle_flag();
+      renderTheoryModal();
+    });
+    $('btn-theory-check').addEventListener('click', () => {
+      Module._ds_theory_check_current();
+      persistTheoryMastery();
+      renderTheoryModal();
+    });
+    $('btn-theory-submit').addEventListener('click', () => {
+      Module._ds_theory_submit();
+      persistTheoryMastery();
+      renderTheoryModal();
+    });
+    $('btn-theory-retry').addEventListener('click', () => {
+      try {
+        const st = JSON.parse(Module.UTF8ToString(Module._ds_theory_get_state_json()));
+        const m = st ? st.mode : 2;
+        Module.ccall('ds_theory_start_session', 'number', ['number', 'string', 'number'],
+          [m, '', (Date.now() & 0xFFFFFF) >>> 0]);
+        renderTheoryModal();
+      } catch (_) {}
+    });
+    $('btn-theory-practice-3d').addEventListener('click', () => {
+      if (theoryCurrentSpot) practiceTheoryIn3D(theoryCurrentSpot);
+    });
     for (let k = 1; k <= 4; k++) {
       const mb = $(`btn-man-${k}`);
       if (mb) {
@@ -4063,6 +4660,17 @@
           if (idx) {
             searchIndex = idx;
             if (map2d.openFlag) map2d.draw();
+          }
+        })
+        .catch(() => {});
+
+      loadTheoryMastery();
+      fetch(`assets/signs/DE/signs.json?v=${ASSET_VER}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((cat) => {
+          if (cat) {
+            deSignsCatalog = cat;
+            if (!$('modal-theory').classList.contains('hidden')) renderTheoryModal();
           }
         })
         .catch(() => {});

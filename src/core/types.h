@@ -8,9 +8,9 @@
 #include <stdint.h>
 
 #define DS_VERSION_MAJOR 0
-#define DS_VERSION_MINOR 6
-#define DS_VERSION_PATCH 7
-#define DS_VERSION_STR "0.6.7"
+#define DS_VERSION_MINOR 7
+#define DS_VERSION_PATCH 0
+#define DS_VERSION_STR "0.7.0"
 
 #define DS_PI 3.14159265358979323846
 #define DS_PI_F 3.14159265358979323846f

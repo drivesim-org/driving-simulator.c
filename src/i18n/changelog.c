@@ -5,6 +5,44 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.7.0",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.7.0 — Modular Theoretical Exam Engine (TheoryExamPack), Official German StVO Lessons, Smart Study & TÜV Mock Exam",
+            [DS_LANG_DE] = "v0.7.0 — Modulares Theorieprüfungs-System (TheoryExamPack), StVO-Lektionen, Smart-Lernen & TÜV-Prüfungssimulation",
+            [DS_LANG_RU] = "v0.7.0 — Модульный движок теоретического экзамена (TheoryExamPack), Уроки теории StVO, Учёба и симуляция экзамена TÜV",
+            [DS_LANG_ES] = "v0.7.0 — Motor modular de examen teórico (TheoryExamPack), Clases de teoría StVO, Estudio inteligente y simulacro TÜV",
+            [DS_LANG_FR] = "v0.7.0 — Moteur modulaire d'examen théorique (TheoryExamPack), Cours de code StVO, Étude intelligente et examen blanc TÜV",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Pure C23 Modular TheoryExamPack Engine: implemented a zero-dependency JSON loader and grading engine (src/exam/exam_pack.c) loading external country & category packs (assets/exams/<ISO>/<category>/pack.json) without recompiling the simulator — ready for community packs across any country.\n"
+                "- Complete 5-Language German StVO / FeV Question Packs for All License Categories: authored authentic, legally cited packs for Class B (36 questions / 30-question exam) plus AM/A, BE, C1/C, D1/D, and L/T (24 questions each) covering Right of Way, StVO Signs, Speed & Stopping Distance Formulas, Public Transit & Pedestrians (§ 20/§ 26), Intersections & Rettungsgasse, Weather & Night, Safety/Eco, and class-specific Zusatzstoff in EN, DE, RU, ES & FR.\n"
+                "- Unlocked 'Theory Lessons' & 'Study' Game Modes + Official TÜV/DEKRA Mock Exam: learn topic-by-topic with instant StVO explanations, train weak & missed questions in Smart Study with persistent localStorage mastery tracking, or take a timed 45-minute mock exam graded by exact German FeV Fehlerpunkte rules (≤ 10 FP to pass, automatic fail on two 5-point questions wrong).\n"
+                "- Visual StVO Signs, Interactive Traffic Diagrams & 'Practice in 3D →': questions display official StVO sign graphics from the DE atlas or top-down vector intersection diagrams, and link straight to matching real 3D locations in Baunatal (Zone 30, roundabout, Marktplatz, tram corridor, bridges & ramps) — all cached offline via PWA.",
+            [DS_LANG_DE] =
+                "- Modulares C23-TheoryExamPack-System: neuer JSON-Loader und Bewertungs-Engine in reinem C23 (src/exam/exam_pack.c) lädt externe Länder- und Klassenpakete (assets/exams/<ISO>/<Klasse>/pack.json) ohne Neukompilierung des Simulators.\n"
+                "- Vollständige 5-sprachige deutsche StVO-/FeV-Fragenpakete für alle Führerscheinklassen: juristisch fundierte Pakete für Klasse B (36 Fragen / 30-Fragen-Prüfung) sowie AM/A, BE, C1/C, D1/D und L/T (je 24 Fragen) zu Vorfahrt, Verkehrszeichen, Faustformel/Abstand, ÖPNV (§ 20), Kreuzungen & Rettungsgasse, Wetter/Nacht, Technik/Umwelt und Klassenspezifischem Zusatzstoff in EN, DE, RU, ES & FR.\n"
+                "- Freigeschaltete Spielmodi „Theorieunterricht“ & „Lernen“ + offizielle TÜV-/DEKRA-Prüfungssimulation: Themen-Lektionen mit sofortiger StVO-Erklärung, adaptives Smart-Lernen mit dauerhaftem Lernstand und Fehlerfragen-Drill (localStorage) sowie 45-Minuten-Prüfungssimulation nach exakter deutscher FeV-Regel (max. 10 Fehlerpunkte, zwei 5-Punkte-Fragen falsch = nicht bestanden).\n"
+                "- StVO-Verkehrszeichen, interaktive Verkehrssituationen & „In 3D üben →“: Fragen zeigen offizielle StVO-Schilder oder übersichtliche Vektor-Kreuzungsdiagramme und springen per Klick direkt an passende reale 3D-Übungsorte in Baunatal – vollständig offlinefähig per PWA.",
+            [DS_LANG_RU] =
+                "- Модульный C23-движок TheoryExamPack: реализован парсер внешних JSON-пакетов (src/exam/exam_pack.c) по схеме assets/exams/<ISO>/<категория>/pack.json без перекомпиляции движка — позволяет добавлять билеты для любых стран и категорий.\n"
+                "- Полные 5-язычные немецкие пакеты StVO / FeV для всех категорий прав: подготовлены юридически точные билеты с ссылками на параграфы StVO для категории B (36 вопросов / экзамен из 30 вопросов), а также AM/A, BE, C1/C, D1/D и L/T (по 24 вопроса) по приоритету, знакам, формулам тормозного пути, автобусам/трамваям (§ 20), перекрёсткам, Rettungsgasse, погоде и спецвопросам категорий на EN, DE, RU, ES и FR.\n"
+                "- Разблокированы режимы «Уроки теории» и «Учёба» + симуляция экзамена TÜV/DEKRA: пошаговые уроки по темам с мгновенными пояснениями StVO, умная тренировка слабых и ошибочных вопросов с сохранением прогресса в localStorage и официальный экзамен на 45 минут по точным немецким правилам Fehlerpunkte (до 10 штрафных баллов, но 2 ошибки по 5 баллов = автоматический незачёт).\n"
+                "- Знаки StVO, схемы перекрёстков и «Отработать в 3D →»: вопросы показывают официальные знаки из атласа DE или наглядные векторные схемы ситуаций и позволяют одним нажатием перейти на реальный 3D-участок Баунаталя (Зона 30, кольцо, Marktplatz, трамвай, мост) — с полной офлайн-поддержкой PWA.",
+            [DS_LANG_ES] =
+                "- Motor modular TheoryExamPack en C23 puro: nuevo cargador JSON y evaluador (src/exam/exam_pack.c) para paquetes externos (assets/exams/<ISO>/<categoría>/pack.json) sin recompilar el simulador.\n"
+                "- Paquetes oficiales StVO / FeV en 5 idiomas para todas las clases: Clase B (36 preguntas / simulacro de 30) más AM/A, BE, C1/C, D1/D y L/T (24 preguntas cada uno) con citas legales StVO, puntos de penalización (Fehlerpunkte) y explicaciones completas en EN, DE, RU, ES y FR.\n"
+                "- Modos «Clases de teoría» y «Estudio» desbloqueados + Simulacro TÜV/DEKRA: lecciones por temas con corrección inmediata, Estudio inteligente que prioriza errores con progreso guardado en localStorage, y examen cronometrado de 45 min con la regla alemana exacta (≤ 10 PF; 2 fallos de 5 PF = suspenso automático).\n"
+                "- Señales StVO, diagramas vectoriales y «Practicar en 3D →»: cada pregunta incluye su señal oficial o diagrama de cruce y enlace directo a ubicaciones reales en 3D en Baunatal, disponible 100 % sin conexión vía PWA.",
+            [DS_LANG_FR] =
+                "- Moteur modulaire TheoryExamPack en C23 pur : chargeur JSON et moteur d'évaluation (src/exam/exam_pack.c) lisant des packs externes (assets/exams/<ISO>/<catégorie>/pack.json) sans recompiler le simulateur.\n"
+                "- Packs allemands StVO / FeV complets en 5 langues pour toutes les catégories : Classe B (36 questions / examen blanc de 30) plus AM/A, BE, C1/C, D1/D et L/T (24 questions chacun) avec articles StVO, points de pénalité (Fehlerpunkte) et explications en EN, DE, RU, ES et FR.\n"
+                "- Modes « Cours de code » et « Étude » débloqués + Examen blanc TÜV/DEKRA : leçons thématiques avec correction instantanée, révision intelligente ciblant vos erreurs (progression sauvée dans localStorage) et examen chronométré de 45 min appliquant la règle allemande exacte (≤ 10 PF ; 2 erreurs à 5 PF = échec automatique).\n"
+                "- Panneaux StVO, schémas vectoriels et « Pratiquer en 3D → » : illustrations officielles et téléportation directe vers les situations 3D réelles à Baunatal, avec prise en charge hors ligne complète PWA.",
+        },
+    },
+    {
         .version = "0.6.7",
         .date = "2026-12",
         .title = {

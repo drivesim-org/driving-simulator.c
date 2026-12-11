@@ -329,6 +329,59 @@ EMSCRIPTEN_KEEPALIVE void ds_action_stop_maneuver(void) {
     ds_app_stop_maneuver(&g_app);
 }
 
+/* v0.7.0 Modular TheoryExamPack, Theory Lessons, Smart Study & German TÜV Mock Exam */
+EMSCRIPTEN_KEEPALIVE void ds_theory_load_pack(const char *cat_code) {
+    ds_app_load_theory_pack(&g_app, cat_code);
+}
+EMSCRIPTEN_KEEPALIVE void ds_theory_set_modal_open(int open) {
+    g_app.theory_modal_open = (open != 0);
+}
+EMSCRIPTEN_KEEPALIVE int ds_theory_start_session(int mode, const char *topic_filter, unsigned int seed) {
+    ds_theory_mode_t m = (mode >= 0 && mode <= 2) ? (ds_theory_mode_t)mode : DS_THEORY_MODE_LESSON;
+    g_app.theory_pending_mode = m;
+    g_app.theory_pending_topic[0] = '\0';
+    if (topic_filter != nullptr && topic_filter[0] != '\0') {
+        size_t n = strlen(topic_filter);
+        if (n >= sizeof(g_app.theory_pending_topic)) n = sizeof(g_app.theory_pending_topic) - 1U;
+        memcpy(g_app.theory_pending_topic, topic_filter, n);
+        g_app.theory_pending_topic[n] = '\0';
+    }
+    if (g_app.theory_pack.total_questions == 0U) {
+        g_app.theory_pending_start = true;
+        return 0;
+    }
+    g_app.theory_pending_start = false;
+    return ds_theory_session_start(&g_app.theory_session, &g_app.theory_pack, m, topic_filter, (uint32_t)seed) == DS_OK ? 1 : 0;
+}
+EMSCRIPTEN_KEEPALIVE int ds_theory_toggle_choice(int choice_idx) {
+    if (choice_idx < 0 || choice_idx >= DS_EXAM_MAX_CHOICES) return 0;
+    return ds_theory_session_toggle_choice(&g_app.theory_session, (uint8_t)choice_idx) ? 1 : 0;
+}
+EMSCRIPTEN_KEEPALIVE void ds_theory_toggle_flag(void) {
+    ds_theory_session_toggle_flag(&g_app.theory_session);
+}
+EMSCRIPTEN_KEEPALIVE int ds_theory_goto(int index) {
+    if (index < 0) return 0;
+    return ds_theory_session_goto(&g_app.theory_session, (uint16_t)index) ? 1 : 0;
+}
+EMSCRIPTEN_KEEPALIVE int ds_theory_check_current(void) {
+    return ds_theory_session_check_current(&g_app.theory_session) ? 1 : 0;
+}
+EMSCRIPTEN_KEEPALIVE void ds_theory_submit(void) {
+    ds_theory_session_submit(&g_app.theory_session);
+}
+EMSCRIPTEN_KEEPALIVE const char *ds_theory_get_state_json(void) {
+    return ds_app_build_theory_json(&g_app);
+}
+EMSCRIPTEN_KEEPALIVE void ds_theory_load_mastery_json(const char *json) {
+    if (json != nullptr) {
+        ds_theory_session_load_mastery_json(&g_app.theory_session, json, strlen(json));
+    }
+}
+EMSCRIPTEN_KEEPALIVE const char *ds_theory_get_mastery_json(void) {
+    return ds_app_build_mastery_json(&g_app);
+}
+
 int main(void) {
     if (ds_app_init(&g_app) != DS_OK) {
         fprintf(stderr, "[DriveSim] Initialization failed.\n");

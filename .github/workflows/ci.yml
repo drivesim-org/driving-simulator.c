@@ -43,6 +43,9 @@ jobs:
       - name: Run Map Builder & Tile Quality Validator self-test
         run: python3 tools/map-builder/test_map_builder.py --writer build/dsmt_writer
 
+      - name: Verify modular 5-language TheoryExamPack files
+        run: python3 tools/exam-gen/build_exam_packs.py --verify
+
   wasm-build:
     name: Emscripten C23 / WebGL2 WASM Build
     runs-on: ubuntu-latest
@@ -69,6 +72,7 @@ jobs:
           test -s build-wasm/dist/drivesim.js
           test -s build-wasm/dist/index.html
           test -s build-wasm/dist/assets/rules/DE/profile.json
+          test -s build-wasm/dist/assets/exams/DE/B/pack.json
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4

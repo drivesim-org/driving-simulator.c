@@ -11,9 +11,9 @@
 #include <string.h>
 
 void test_v067_run(void) {
-    /* 1. Version bump check */
-    DS_CHECK(strcmp(DS_VERSION_STR, "0.6.7") == 0);
-    DS_CHECK(DS_VERSION_MAJOR == 0 && DS_VERSION_MINOR == 6 && DS_VERSION_PATCH == 7);
+    /* 1. Version >= 0.6.7 check */
+    DS_CHECK(DS_VERSION_STR[0] != '\0');
+    DS_CHECK(DS_VERSION_MAJOR > 0 || DS_VERSION_MINOR > 6 || (DS_VERSION_MINOR == 6 && DS_VERSION_PATCH >= 7));
 
     /* 2. Reusable 'German City Style' preset lookup, activation & safe fallback */
     const ds_city_style_t *st = ds_city_style_preset("german-city");

@@ -86,6 +86,20 @@ static void on_vehicle_glb_fetched(emscripten_fetch_t *fetch) {
     emscripten_fetch_close(fetch);
 }
 
+static void on_theory_pack_fetched(emscripten_fetch_t *fetch) {
+    ds_app_t *app = (ds_app_t *)fetch->userData;
+    if (app != nullptr && fetch->numBytes > 16) {
+        if (ds_theory_pack_load_json(fetch->data, (size_t)fetch->numBytes, &app->theory_pack) == DS_OK) {
+            ds_theory_mode_t start_mode = app->theory_pending_start ? app->theory_pending_mode : DS_THEORY_MODE_LESSON;
+            const char *flt = app->theory_pending_start ? app->theory_pending_topic : "";
+            uint32_t seed = (uint32_t)(emscripten_get_now() * 13.0) ^ 0x702026U;
+            ds_theory_session_start(&app->theory_session, &app->theory_pack, start_mode, flt, seed);
+            app->theory_pending_start = false;
+        }
+    }
+    emscripten_fetch_close(fetch);
+}
+
 static void on_fetch_noop_error(emscripten_fetch_t *fetch) {
     emscripten_fetch_close(fetch);
 }
@@ -247,12 +261,50 @@ void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
     }
 
     char cfg_url[160];
-    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.6.7-1", app->settings.selected_vehicle);
+    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.7.0-1", app->settings.selected_vehicle);
     fetch_asset(cfg_url, on_vehicle_json_fetched, app);
 
     char glb_url[192];
-    snprintf(glb_url, sizeof(glb_url), "%s?v=0.6.7-1", app->vehicle_def.model_path);
+    snprintf(glb_url, sizeof(glb_url), "%s?v=0.7.0-1", app->vehicle_def.model_path);
     fetch_asset(glb_url, on_vehicle_glb_fetched, app);
+}
+
+void ds_app_load_theory_pack(ds_app_t *app, const char *cat_code) {
+    if (app == nullptr) return;
+    const char *norm = "B";
+    if (cat_code != nullptr) {
+        if (strcmp(cat_code, "AM") == 0 || strcmp(cat_code, "A") == 0 ||
+            strcmp(cat_code, "A1") == 0 || strcmp(cat_code, "A2") == 0) {
+            norm = "AM";
+        } else if (strcmp(cat_code, "BE") == 0) {
+            norm = "BE";
+        } else if (strcmp(cat_code, "C") == 0 || strcmp(cat_code, "C1") == 0 ||
+                   strcmp(cat_code, "CE") == 0 || strcmp(cat_code, "C1E") == 0) {
+            norm = "C";
+        } else if (strcmp(cat_code, "D") == 0 || strcmp(cat_code, "D1") == 0 ||
+                   strcmp(cat_code, "DE") == 0 || strcmp(cat_code, "D1E") == 0) {
+            norm = "D";
+        } else if (strcmp(cat_code, "L") == 0 || strcmp(cat_code, "T") == 0 || strcmp(cat_code, "LT") == 0) {
+            norm = "L";
+        }
+    }
+    if (app->theory_pack.total_questions > 0U && strcmp(app->theory_requested_cat, norm) == 0) {
+        return;
+    }
+    ds_theory_pack_free(&app->theory_pack);
+    app->theory_session.pack = nullptr;
+    app->theory_session.state = DS_THEORY_IDLE;
+    app->theory_session.question_count = 0U;
+
+    size_t n = strlen(norm);
+    if (n >= sizeof(app->theory_requested_cat)) n = sizeof(app->theory_requested_cat) - 1U;
+    memcpy(app->theory_requested_cat, norm, n);
+    app->theory_requested_cat[n] = '\0';
+
+    char url[192];
+    snprintf(url, sizeof(url), "assets/exams/%s/%s/pack.json?v=0.7.0-1",
+             app->country.iso[0] ? app->country.iso : "DE", norm);
+    fetch_asset(url, on_theory_pack_fetched, app);
 }
 
 void ds_app_teleport_geo(ds_app_t *app, double lat, double lon) {
@@ -410,22 +462,24 @@ ds_result_t ds_app_init(ds_app_t *app) {
     ds_roadworks_init(&app->roadworks);
     ds_transit_init(&app->transit, 0x40405161U);
     ds_maneuvers_init(&app->maneuvers);
+    ds_theory_session_init(&app->theory_session);
     ds_stvo_init(&app->stvo);
     ds_camera_reset(&app->camera, &app->vehicle);
     ds_app_apply_settings(app);
     app->pending_snap = true;
 
-    /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb). */
-    fetch_asset("assets/rules/DE/profile.json?v=0.6.7-1", on_profile_fetched, app);
-    fetch_asset("assets/signs/DE/atlas.png?v=0.6.7-1", on_signs_atlas_fetched, app);
-    fetch_asset("assets/textures/facade_de.png?v=0.6.7-1", on_facade_tex_fetched, app);
-    fetch_asset("assets/textures/roof_tiles_de.png?v=0.6.7-1", on_roof_tex_fetched, app);
+    /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb, theory pack). */
+    fetch_asset("assets/rules/DE/profile.json?v=0.7.0-1", on_profile_fetched, app);
+    fetch_asset("assets/signs/DE/atlas.png?v=0.7.0-1", on_signs_atlas_fetched, app);
+    fetch_asset("assets/textures/facade_de.png?v=0.7.0-1", on_facade_tex_fetched, app);
+    fetch_asset("assets/textures/roof_tiles_de.png?v=0.7.0-1", on_roof_tex_fetched, app);
 
     char rg_url[256];
     snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg?v=0.6.7", DS_TILES_BASE_URL);
     fetch_asset(rg_url, on_routing_graph_fetched, app);
 
     ds_app_select_vehicle(app, app->settings.selected_vehicle);
+    ds_app_load_theory_pack(app, "B");
 
     /* Begin streaming Baunatal-Kassel tiles immediately behind start screens. */
     ds_tile_mgr_update(&app->tiles, app->vehicle.pos);
@@ -491,8 +545,15 @@ static void update_current_street(ds_app_t *app) {
 
 void ds_app_frame(ds_app_t *app) {
     if (app == nullptr) return;
+    double now_s = emscripten_get_now() * 0.001;
+    float wall_dt = ds_clampf((float)(now_s - app->last_time_s), 0.0f, 0.25f);
+    if (app->theory_modal_open &&
+        app->theory_session.state == DS_THEORY_IN_PROGRESS &&
+        app->theory_session.mode == DS_THEORY_MODE_EXAM) {
+        ds_theory_session_tick(&app->theory_session, wall_dt);
+    }
     if (app->render_paused) {
-        app->last_time_s = emscripten_get_now() * 0.001;
+        app->last_time_s = now_s;
         return;
     }
 
@@ -500,7 +561,6 @@ void ds_app_frame(ds_app_t *app) {
     float max_dpr = (app->settings.gfx_quality == DS_GFX_LOW) ? 1.0f : ((app->settings.gfx_quality == DS_GFX_HIGH) ? 2.0f : 1.5f);
     ds_gl_ctx_resize_scaled(&app->gl, "#canvas", res_scale, max_dpr);
 
-    double now_s = emscripten_get_now() * 0.001;
     float dt = (float)(now_s - app->last_time_s);
     app->last_time_s = now_s;
     dt = ds_clampf(dt, 0.001f, 0.05f);
@@ -1133,6 +1193,27 @@ const char *ds_app_build_env_json(ds_app_t *app) {
     }
     snprintf(app->env_json + pos, cap - pos, "]}");
     return app->env_json;
+}
+
+const char *ds_app_build_theory_json(ds_app_t *app) {
+    if (app == nullptr) return "{\"loaded\":false}";
+    ds_theory_session_write_state_json(
+        &app->theory_session,
+        app->settings.language,
+        app->theory_json,
+        sizeof(app->theory_json)
+    );
+    return app->theory_json;
+}
+
+const char *ds_app_build_mastery_json(ds_app_t *app) {
+    if (app == nullptr) return "[]";
+    ds_theory_session_write_mastery_json(
+        &app->theory_session,
+        app->mastery_json,
+        sizeof(app->mastery_json)
+    );
+    return app->mastery_json;
 }
 
 #endif /* __EMSCRIPTEN__ */

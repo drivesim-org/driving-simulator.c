@@ -38,5 +38,6 @@ void test_env_run(void);
 void test_v050_run(void);
 void test_v060_run(void);
 void test_v067_run(void);
+void test_v070_run(void);
 
 #endif /* DRIVESIM_TESTS_HARNESS_H */

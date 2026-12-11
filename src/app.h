@@ -10,6 +10,7 @@
 #include "core/types.h"
 #include "env/roadworks.h"
 #include "env/weather.h"
+#include "exam/exam_pack.h"
 #include "exam/maneuvers.h"
 #include "i18n/i18n.h"
 #include "map/router.h"
@@ -69,6 +70,15 @@ typedef struct {
     /* v0.5.0 German Driving School Maneuvers (Grundfahraufgaben) */
     ds_maneuvers_t maneuvers;
 
+    /* v0.7.0 Modular TheoryExamPack, Theory Lessons, Smart Study & TÜV Mock Exam */
+    ds_theory_exam_pack_t theory_pack;
+    ds_theory_session_t theory_session;
+    char theory_requested_cat[8];
+    bool theory_modal_open;
+    ds_theory_mode_t theory_pending_mode;
+    char theory_pending_topic[32];
+    bool theory_pending_start;
+
     /* Photo Mode (F) input velocities */
     float photo_fwd;
     float photo_right;
@@ -104,6 +114,8 @@ typedef struct {
     char violations_json[8192];
     char traffic_json[2048];
     char env_json[8192];
+    char theory_json[16384];
+    char mastery_json[16384];
 } ds_app_t;
 
 ds_result_t ds_app_init(ds_app_t *app);
@@ -119,6 +131,7 @@ bool ds_app_route_to(ds_app_t *app, double lat, double lon, const char *label);
 void ds_app_route_clear(ds_app_t *app);
 void ds_app_start_maneuver(ds_app_t *app, ds_maneuver_kind_t kind);
 void ds_app_stop_maneuver(ds_app_t *app);
+void ds_app_load_theory_pack(ds_app_t *app, const char *cat_code);
 const char *ds_app_build_hud_json(ds_app_t *app);
 const char *ds_app_build_categories_json(ds_app_t *app);
 const char *ds_app_build_route_json(ds_app_t *app);
@@ -126,6 +139,8 @@ const char *ds_app_build_trail_json(ds_app_t *app);
 const char *ds_app_build_violations_json(ds_app_t *app);
 const char *ds_app_build_traffic_json(ds_app_t *app);
 const char *ds_app_build_env_json(ds_app_t *app);
+const char *ds_app_build_theory_json(ds_app_t *app);
+const char *ds_app_build_mastery_json(ds_app_t *app);
 
 #endif /* __EMSCRIPTEN__ */
 

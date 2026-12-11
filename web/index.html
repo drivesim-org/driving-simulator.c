@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>DriveSim 2: Your Streets</title>
   <meta name="theme-color" content="#1463ff">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111419'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23f5c828' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23f5c828'/%3E%3Cpath d='M13 32h13M38 32h13M32 38v15' stroke='%23f5c828' stroke-width='4.5' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=0.6.7-1">
+  <link rel="stylesheet" href="style.css?v=0.7.0-1">
 </head>
 <body>
   <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
@@ -175,6 +176,10 @@
             <button id="btn-hud-maneuvers" class="hud-more-item" type="button" role="menuitem">
               <span class="hm-ico" aria-hidden="true">🅿</span>
               <span id="lbl-hm-maneuvers" class="hm-lbl">Maneuvers</span>
+            </button>
+            <button id="btn-hud-theory" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">🎓</span>
+              <span id="lbl-hm-theory" class="hm-lbl">Theory &amp; Exam</span>
             </button>
             <button id="btn-hud-weather" class="hud-more-item" type="button" role="menuitem">
               <span id="hud-weather-icon" class="hm-ico" aria-hidden="true">☀</span>
@@ -714,6 +719,80 @@
     </div>
   </div>
 
+  <!-- v0.7.0 Modular Theory Lessons, Smart Study & German TÜV Mock Exam Modal -->
+  <div id="modal-theory" class="modal-backdrop hidden">
+    <div class="modal-card modal-theory-card" role="dialog" aria-modal="true" aria-labelledby="theory-title">
+      <div class="theory-header-row">
+        <div class="theory-title-group">
+          <h2 id="theory-title">Theory &amp; Exam</h2>
+          <span id="theory-pack-pill" class="theory-pack-pill">DE · StVO · Class B</span>
+        </div>
+        <button id="btn-close-theory" class="btn btn-ghost btn-sm" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <div class="theory-mode-bar">
+        <div class="theory-tabs" role="tablist">
+          <button id="btn-theory-tab-0" class="theory-tab active" data-tmode="0" type="button" role="tab">Lessons</button>
+          <button id="btn-theory-tab-1" class="theory-tab" data-tmode="1" type="button" role="tab">Smart Study</button>
+          <button id="btn-theory-tab-2" class="theory-tab" data-tmode="2" type="button" role="tab">TÜV Mock Exam</button>
+        </div>
+        <div class="theory-meta-strip">
+          <span id="theory-mastery-pill" class="theory-stat-pill">Mastery: 0%</span>
+          <span id="theory-timer-pill" class="theory-stat-pill hidden">45:00</span>
+          <span id="theory-progress-pill" class="theory-stat-pill">1 / 30</span>
+        </div>
+      </div>
+
+      <div id="theory-topics-bar" class="theory-topics-bar"></div>
+      <div id="theory-q-strip" class="theory-q-strip"></div>
+
+      <div id="theory-body" class="theory-body">
+        <div id="theory-result-card" class="theory-result-card hidden">
+          <div class="theory-result-head">
+            <span id="theory-result-verdict" class="theory-result-verdict"></span>
+            <button id="btn-theory-retry" class="btn btn-secondary btn-sm" type="button">New session</button>
+          </div>
+          <div id="theory-result-stats" class="theory-result-stats"></div>
+          <div id="theory-result-warn" class="theory-result-warn hidden"></div>
+        </div>
+
+        <div id="theory-loading" class="muted">Loading theory pack...</div>
+
+        <div id="theory-q-card" class="hidden">
+          <div class="theory-q-meta">
+            <span id="theory-q-law" class="theory-law-badge">StVO § 8 Abs. 1</span>
+            <span id="theory-q-fp" class="theory-fp-badge">5 FP</span>
+          </div>
+
+          <div id="theory-media-stage" class="theory-media-stage hidden"></div>
+          <div id="theory-prompt" class="theory-prompt"></div>
+          <div id="theory-multi-hint" class="theory-multi-hint hidden"></div>
+          <div id="theory-choices" class="theory-choices"></div>
+
+          <div id="theory-explanation" class="theory-explanation hidden">
+            <div class="theory-exp-head">
+              <span id="theory-exp-status"></span>
+              <button id="btn-theory-practice-3d" class="btn btn-secondary btn-sm hidden" type="button">Practice in 3D →</button>
+            </div>
+            <div id="theory-exp-text"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="theory-footer">
+        <div class="theory-footer-group">
+          <button id="btn-theory-prev" class="btn btn-secondary btn-sm" type="button">← Previous</button>
+          <button id="btn-theory-flag" class="btn btn-ghost btn-sm" type="button">⚑ Flag</button>
+        </div>
+        <div class="theory-footer-group">
+          <button id="btn-theory-check" class="btn btn-theory-accent btn-sm" type="button">Check answer</button>
+          <button id="btn-theory-next" class="btn btn-primary btn-sm" type="button">Next →</button>
+          <button id="btn-theory-submit" class="btn btn-danger btn-sm hidden" type="button">Submit exam</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- What's New Modal (5 languages) -->
   <div id="modal-changelog" class="modal-backdrop hidden">
     <div class="modal-card modal-wide">
@@ -740,7 +819,7 @@
     </div>
   </div>
 
-  <script src="glue.js?v=0.6.7-1"></script>
-  <script async src="drivesim.js?v=0.6.7-1"></script>
+  <script src="glue.js?v=0.7.0-1"></script>
+  <script async src="drivesim.js?v=0.7.0-1"></script>
 </body>
 </html>
