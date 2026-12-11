@@ -26,8 +26,8 @@ void test_i18n_run(void) {
     }
 
     /* "What's new" changelog MUST be translated into all 5 languages, including Russian. */
-    DS_CHECK(ds_changelog_count() >= 13);
-    DS_CHECK(strcmp(ds_changelog_get(0)->version, "0.6.6") == 0);
+    DS_CHECK(ds_changelog_count() >= 14);
+    DS_CHECK(strcmp(ds_changelog_get(0)->version, "0.6.7") == 0);
     DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_POI_TRANSIT), "Остановки общественного транспорта") == 0);
     DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_CONTROLS_OPACITY), "Прозрачность кнопок управления") == 0);
     DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_SUBDESC_B), "Легковой автомобиль") == 0);

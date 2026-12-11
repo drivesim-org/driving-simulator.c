@@ -7,6 +7,7 @@
 
 #include "core/math3d.h"
 #include "map/road_surface.h"
+#include "render/city_style.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,6 +69,27 @@ static void vb_quad(
     ds_vtx_t v1 = {p1.x, p1.y, p1.z, n.x, n.y, n.z, uv1.x, uv1.y, col.x, col.y, col.z, col.w};
     ds_vtx_t v2 = {p2.x, p2.y, p2.z, n.x, n.y, n.z, uv2.x, uv2.y, col.x, col.y, col.z, col.w};
     ds_vtx_t v3 = {p3.x, p3.y, p3.z, n.x, n.y, n.z, uv3.x, uv3.y, col.x, col.y, col.z, col.w};
+    vb_push(vb, v0);
+    vb_push(vb, v1);
+    vb_push(vb, v2);
+    vb_push(vb, v0);
+    vb_push(vb, v2);
+    vb_push(vb, v3);
+}
+
+static void vb_quad_vcol(
+    ds_vbuf_t *vb,
+    ds_vec3_t p0, ds_vec3_t p1, ds_vec3_t p2, ds_vec3_t p3,
+    ds_vec2_t uv0, ds_vec2_t uv1, ds_vec2_t uv2, ds_vec2_t uv3,
+    ds_vec4_t c0, ds_vec4_t c1, ds_vec4_t c2, ds_vec4_t c3
+) {
+    ds_vec3_t e1 = ds_vec3_sub(p1, p0);
+    ds_vec3_t e2 = ds_vec3_sub(p2, p0);
+    ds_vec3_t n = ds_vec3_norm(ds_vec3_cross(e1, e2));
+    ds_vtx_t v0 = {p0.x, p0.y, p0.z, n.x, n.y, n.z, uv0.x, uv0.y, c0.x, c0.y, c0.z, c0.w};
+    ds_vtx_t v1 = {p1.x, p1.y, p1.z, n.x, n.y, n.z, uv1.x, uv1.y, c1.x, c1.y, c1.z, c1.w};
+    ds_vtx_t v2 = {p2.x, p2.y, p2.z, n.x, n.y, n.z, uv2.x, uv2.y, c2.x, c2.y, c2.z, c2.w};
+    ds_vtx_t v3 = {p3.x, p3.y, p3.z, n.x, n.y, n.z, uv3.x, uv3.y, c3.x, c3.y, c3.z, c3.w};
     vb_push(vb, v0);
     vb_push(vb, v1);
     vb_push(vb, v2);
@@ -383,21 +405,22 @@ static void emit_terrain_gpu(
 }
 
 static ds_vec4_t road_surface_color(ds_road_class_t rc, ds_surface_t surf) {
-    /* Encode paving/cobblestone via subtle alpha tag (0.96 -> procedural Pflastersteine in shaders.c) */
+    const ds_city_style_t *st = ds_city_style_active();
+    /* Encode paving/cobblestone via subtle alpha tag (0.95 -> procedural Pflastersteine in shaders.c) */
     if (surf == DS_SURF_COBBLESTONE || surf == DS_SURF_PAVING ||
         rc == DS_ROAD_LIVING_STREET || rc == DS_ROAD_PEDESTRIAN) {
-        return (ds_vec4_t){0.50f, 0.49f, 0.46f, 0.96f};
+        return (ds_vec4_t){st->paving_stones.x, st->paving_stones.y, st->paving_stones.z, 0.95f};
     }
     if (surf == DS_SURF_GRAVEL) {
-        return (ds_vec4_t){0.56f, 0.53f, 0.47f, 1.0f};
+        return (ds_vec4_t){st->gravel.x, st->gravel.y, st->gravel.z, 1.0f};
     }
     if (rc <= DS_ROAD_SECONDARY) {
-        return (ds_vec4_t){0.20f, 0.21f, 0.23f, 1.0f};
+        return (ds_vec4_t){st->arterial_asphalt.x, st->arterial_asphalt.y, st->arterial_asphalt.z, 1.0f};
     }
     if (rc == DS_ROAD_SERVICE) {
-        return (ds_vec4_t){0.31f, 0.32f, 0.34f, 1.0f};
+        return (ds_vec4_t){st->service_asphalt.x, st->service_asphalt.y, st->service_asphalt.z, 1.0f};
     }
-    return (ds_vec4_t){0.25f, 0.26f, 0.28f, 1.0f};
+    return (ds_vec4_t){st->residential_asphalt.x, st->residential_asphalt.y, st->residential_asphalt.z, 1.0f};
 }
 
 /* Smooth circular asphalt bend/intersection disc eliminating angular miter notches on curved roads. */
@@ -569,6 +592,7 @@ static bool sidewalk_span_clear(
 
 static void emit_curb_and_sidewalk(
     ds_vbuf_t *vb,
+    ds_vbuf_t *asphalt_vb,
     const ds_tile_data_t *tile,
     const ds_dsmt_road_t *road,
     ds_dsmt_pt3_t pa, ds_dsmt_pt3_t pb,
@@ -579,18 +603,38 @@ static void emit_curb_and_sidewalk(
     float side_sign,
     bool has_curb,
     bool has_sidewalk,
+    bool has_cycleway,
     float dist_v0,
     float dist_v1
 ) {
-    float curb_extra = 0.12f;
-    float curb_w = 0.18f;
-    float walk_w = 1.60f;
-    /* Alpha encodes material tag for u_asphalt_mode == 8: 0.96 = granite kerb, 1.00 = concrete Gehwegplatten */
-    ds_vec4_t curb_col = {0.67f, 0.67f, 0.65f, 0.96f};
-    ds_vec4_t curb_face = {0.52f, 0.52f, 0.50f, 0.96f};
-    ds_vec4_t walk_col = {0.75f, 0.74f, 0.71f, 1.00f};
+    const ds_city_style_t *st = ds_city_style_active();
+    float gutter_w = st->gutter_width_m;
+    float curb_extra = st->kerb_height_m;
+    float curb_w = st->kerb_width_m;
+    float cycle_w = has_cycleway ? st->cycleway_width_m : 0.0f;
+    float walk_w = st->sidewalk_width_m;
+
+    /* Alpha encodes material tag for u_asphalt_mode == 8:
+     * 0.86 = cobbled Bordrinne gutter, 0.96 = granite kerb, 1.00 = concrete Gehwegplatten
+     */
+    ds_vec4_t gutter_col = {st->gutter_cobble.x, st->gutter_cobble.y, st->gutter_cobble.z, 0.86f};
+    ds_vec4_t curb_col = {st->kerb_granite_top.x, st->kerb_granite_top.y, st->kerb_granite_top.z, 0.96f};
+    ds_vec4_t curb_face = {st->kerb_granite_face.x, st->kerb_granite_face.y, st->kerb_granite_face.z, 0.96f};
+    ds_vec4_t walk_col = {st->sidewalk_slab.x, st->sidewalk_slab.y, st->sidewalk_slab.z, 1.00f};
+    /* Alpha 0.84 in u_asphalt_mode == 1 -> muted terracotta-red German Radweg cycleway */
+    ds_vec4_t cycle_col = {st->cycleway_red.x, st->cycleway_red.y, st->cycleway_red.z, 0.84f};
 
     if (has_curb) {
+        /* 1. Flush cobbled granite drainage gutter (Bordrinne) tucked right inside the kerb */
+        float g_in = edge_off - side_sign * gutter_w;
+        float g_out = edge_off;
+        if (side_sign > 0.0f) {
+            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, g_in, g_out, 0.008f, dist_v0, dist_v1, gutter_col);
+        } else {
+            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, g_out, g_in, 0.008f, dist_v0, dist_v1, gutter_col);
+        }
+
+        /* 2. Raised crystalline granite kerbstone (Bordstein) */
         float c0 = edge_off;
         float c1 = edge_off + side_sign * curb_w;
         float ax = a.x + rx * c0, az = a.z + rz * c0;
@@ -611,10 +655,32 @@ static void emit_curb_and_sidewalk(
         }
     }
 
+    float cur_off = edge_off + side_sign * (has_curb ? curb_w : 0.0f);
+    float sy = has_curb ? (curb_extra - 0.004f) : 0.02f;
+
+    /* 3. Optional dedicated German red side-space cycleway (Radweg) with narrow granite divider */
+    if (has_cycleway && asphalt_vb != nullptr) {
+        float cy0 = cur_off;
+        float cy1 = cur_off + side_sign * cycle_w;
+        if (side_sign > 0.0f) {
+            emit_road_ribbon(asphalt_vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, cy0, cy1, sy + 0.002f, dist_v0, dist_v1, cycle_col);
+        } else {
+            emit_road_ribbon(asphalt_vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, cy1, cy0, sy + 0.002f, dist_v0, dist_v1, cycle_col);
+        }
+        /* Narrow 0.12m light-granite safety divider strip between Radweg and Gehweg */
+        float d0 = cy1;
+        float d1 = cy1 + side_sign * 0.12f;
+        if (side_sign > 0.0f) {
+            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, d0, d1, sy + 0.004f, dist_v0, dist_v1, curb_col);
+        } else {
+            emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, d1, d0, sy + 0.004f, dist_v0, dist_v1, curb_col);
+        }
+        cur_off = d1;
+    }
+
     if (has_sidewalk) {
-        float s0 = edge_off + side_sign * (has_curb ? curb_w : 0.0f);
+        float s0 = cur_off;
         float s1 = s0 + side_sign * walk_w;
-        float sy = has_curb ? curb_extra - 0.004f : 0.02f;
         if (side_sign > 0.0f) {
             emit_road_ribbon(vb, tile, road, pa, pb, t0, t1, a, b, rx, rz, s0, s1, sy, dist_v0, dist_v1, walk_col);
         } else {
@@ -649,9 +715,10 @@ static void emit_curb_round_cap(
     float rx, float rz,
     float side_sign
 ) {
+    const ds_city_style_t *st = ds_city_style_active();
     float r_out = 0.65f;
-    float base_y = ds_road_surface_eval(tile, road, pa, pb, t, edge_pt.x, edge_pt.z) + 0.12f;
-    ds_vec4_t curb_col = {0.67f, 0.67f, 0.65f, 0.96f};
+    float base_y = ds_road_surface_eval(tile, road, pa, pb, t, edge_pt.x, edge_pt.z) + st->kerb_height_m;
+    ds_vec4_t curb_col = {st->kerb_granite_top.x, st->kerb_granite_top.y, st->kerb_granite_top.z, 0.96f};
     ds_vec2_t z = {0.5f, 0.5f};
 
     float ox = rx * side_sign;
@@ -859,7 +926,9 @@ static void emit_ramp_embankment(
     }
 }
 
-/* Crisp painted white German StVO lane direction arrow (Zeichen 297). */
+/* Crisp painted German StVO lane direction arrow (Zeichen 297):
+ * kind 0 = straight, 1 = straight + right turn, 2 = straight + left turn.
+ */
 static void emit_lane_arrow(
     ds_vbuf_t *vb,
     const ds_tile_data_t *tile,
@@ -869,22 +938,45 @@ static void emit_lane_arrow(
     float cx, float cz,
     float ux, float uz,
     float extra_y,
+    int arrow_kind,
     ds_vec4_t col
 ) {
     float rx = -uz;
     float rz = ux;
     float y = ds_road_surface_eval(tile, road, pa, pb, t, cx, cz) + extra_y;
     ds_vec2_t z = {0, 0};
-    ds_vec3_t s0 = {cx - ux * 1.4f - rx * 0.12f, y, cz - uz * 1.4f - rz * 0.12f};
-    ds_vec3_t s1 = {cx - ux * 1.4f + rx * 0.12f, y, cz - uz * 1.4f + rz * 0.12f};
-    ds_vec3_t s2 = {cx + ux * 0.6f + rx * 0.12f, y, cz + uz * 0.6f + rz * 0.12f};
-    ds_vec3_t s3 = {cx + ux * 0.6f - rx * 0.12f, y, cz + uz * 0.6f - rz * 0.12f};
+    /* Main shaft */
+    ds_vec3_t s0 = {cx - ux * 1.60f - rx * 0.11f, y, cz - uz * 1.60f - rz * 0.11f};
+    ds_vec3_t s1 = {cx - ux * 1.60f + rx * 0.11f, y, cz - uz * 1.60f + rz * 0.11f};
+    ds_vec3_t s2 = {cx + ux * 0.65f + rx * 0.11f, y, cz + uz * 0.65f + rz * 0.11f};
+    ds_vec3_t s3 = {cx + ux * 0.65f - rx * 0.11f, y, cz + uz * 0.65f - rz * 0.11f};
     vb_quad(vb, s0, s1, s2, s3, z, z, z, z, col);
 
-    ds_vec3_t h0 = {cx + ux * 0.45f - rx * 0.44f, y, cz + uz * 0.45f - rz * 0.44f};
-    ds_vec3_t h1 = {cx + ux * 0.45f + rx * 0.44f, y, cz + uz * 0.45f + rz * 0.44f};
-    ds_vec3_t h2 = {cx + ux * 1.65f, y, cz + uz * 1.65f};
+    /* Forward arrowhead */
+    ds_vec3_t h0 = {cx + ux * 0.50f - rx * 0.42f, y, cz + uz * 0.50f - rz * 0.42f};
+    ds_vec3_t h1 = {cx + ux * 0.50f + rx * 0.42f, y, cz + uz * 0.50f + rz * 0.42f};
+    ds_vec3_t h2 = {cx + ux * 1.78f, y, cz + uz * 1.78f};
     vb_tri(vb, h0, h1, h2, z, z, z, col);
+
+    /* Optional turn branch (+1 right, -1 left) for approach lanes */
+    if (arrow_kind == 1 || arrow_kind == 2) {
+        float sgn = (arrow_kind == 1) ? 1.0f : -1.0f;
+        float bx0 = cx - ux * 0.20f, bz0 = cz - uz * 0.20f;
+        float bx1 = bx0 + rx * (sgn * 0.52f) + ux * 0.22f;
+        float bz1 = bz0 + rz * (sgn * 0.52f) + uz * 0.22f;
+        ds_vec3_t b0 = {bx0 - ux * 0.09f, y, bz0 - uz * 0.09f};
+        ds_vec3_t b1 = {bx0 + ux * 0.09f, y, bz0 + uz * 0.09f};
+        ds_vec3_t b2 = {bx1 + ux * 0.09f, y, bz1 + uz * 0.09f};
+        ds_vec3_t b3 = {bx1 - ux * 0.09f, y, bz1 - uz * 0.09f};
+        if (sgn > 0.0f) vb_quad(vb, b0, b3, b2, b1, z, z, z, z, col);
+        else vb_quad(vb, b0, b1, b2, b3, z, z, z, z, col);
+
+        ds_vec3_t th0 = {bx1 - ux * 0.28f, y, bz1 - uz * 0.28f};
+        ds_vec3_t th1 = {bx1 + ux * 0.28f, y, bz1 + uz * 0.28f};
+        ds_vec3_t th2 = {bx1 + rx * (sgn * 0.46f) + ux * 0.06f, y, bz1 + rz * (sgn * 0.46f) + uz * 0.06f};
+        if (sgn > 0.0f) vb_tri(vb, th0, th2, th1, z, z, z, col);
+        else vb_tri(vb, th0, th1, th2, z, z, z, col);
+    }
 }
 
 static float cross2(ds_dsmt_pt2_t a, ds_dsmt_pt2_t b, ds_dsmt_pt2_t c) {
@@ -908,8 +1000,9 @@ static ds_vec3_t roof_eave_pt(ds_dsmt_pt2_t p, float cx, float cz, float eave_y,
     return (ds_vec3_t){p.x + dx * s, eave_y - 0.08f, p.z + dz * s};
 }
 
-/* Emit German architecture: ground-aligned facade walls with stone Kellersockel plinths,
- * shopfront/residential tags, 0.30m roof eaves overhangs & oriented HVBG LoD2 pitched roofs.
+/* Emit German City Style architecture: ground-aligned facade walls (Hessian Putz, NF Klinker brick,
+ * ground-floor commercial Schaufenster, civic pilasters, industrial cladding), baked under-eave AO,
+ * 0.30m roof eaves overhangs, oriented HVBG LoD2 pitched roofs & flat-roof architectural parapet rims.
  */
 static void emit_building(
     ds_vbuf_t *walls,
@@ -919,18 +1012,54 @@ static void emit_building(
     const ds_dsmt_pt2_t *pts
 ) {
     if (b->pt_count < 3U || b->pt_count > 128U) return;
+    const ds_city_style_t *st = ds_city_style_active();
 
     float cr = (float)((b->color_rgb >> 16) & 0xFFU) / 255.0f;
     float cg = (float)((b->color_rgb >> 8) & 0xFFU) / 255.0f;
     float cb = (float)(b->color_rgb & 0xFFU) / 255.0f;
-    /* Alpha encodes architectural category for u_asphalt_mode == 6 (opaque pass, blend disabled):
-     * 1.00 = residential (doors + Kippfenster), 0.97 = commercial/civic (ground shopfronts), 0.94 = industrial.
+
+    /* Encode exact German City Style architectural category in alpha (u_asphalt_mode == 6):
+     * 1.00 = residential plaster, 0.94 = residential Klinker brick,
+     * 0.88 = commercial mixed-use (ground Schaufenster + upper floors),
+     * 0.82 = civic/Rathaus/school, 0.76 = industrial/warehouse.
      */
-    float cat_tag = (b->bldg_type == 1U) ? 0.97f : ((b->bldg_type == 2U) ? 0.94f : 1.00f);
+    float cat_tag = 1.00f;
+    float min_c = 0.52f;
+    switch (b->bldg_type) {
+        case DS_BLDG_RESIDENTIAL_KLINKER:
+            cat_tag = 0.94f;
+            min_c = 0.22f; /* Preserve rich North Hessian red-brown/terracotta Klinker brick saturation */
+            break;
+        case DS_BLDG_COMMERCIAL:
+            cat_tag = 0.88f;
+            min_c = 0.48f;
+            break;
+        case DS_BLDG_CIVIC:
+            cat_tag = 0.82f;
+            min_c = 0.48f;
+            break;
+        case DS_BLDG_INDUSTRIAL:
+            cat_tag = 0.76f;
+            min_c = 0.45f;
+            break;
+        case DS_BLDG_RESIDENTIAL_PLASTER:
+        default:
+            cat_tag = 1.00f;
+            min_c = 0.52f;
+            break;
+    }
+
     ds_vec4_t wall_col = {
-        ds_clampf(cr * 1.04f, 0.56f, 0.98f),
-        ds_clampf(cg * 1.04f, 0.56f, 0.98f),
-        ds_clampf(cb * 1.04f, 0.56f, 0.98f),
+        ds_clampf(cr, min_c, 0.96f),
+        ds_clampf(cg, min_c, 0.96f),
+        ds_clampf(cb, min_c, 0.96f),
+        cat_tag,
+    };
+    float eave_ao = (b->roof_shape == DS_ROOF_FLAT) ? 0.93f : 0.78f;
+    ds_vec4_t wall_eave_col = {
+        wall_col.x * eave_ao,
+        wall_col.y * eave_ao,
+        wall_col.z * eave_ao,
         cat_tag,
     };
 
@@ -960,39 +1089,49 @@ static void emit_building(
         : ds_clampf(roundf(bldg_h / 3.05f), 1.0f, 14.0f);
     float floor_h = fmaxf(2.4f, bldg_h / levels);
     float v_bot = -(base_ground - y0) / floor_h;
+    float ao_band_h = fminf(0.60f, bldg_h * 0.18f);
+    float y_ao = eave_y - ao_band_h;
+    float v_ao = (y_ao - base_ground) / floor_h;
 
     for (uint32_t i = 0; i < b->pt_count; ++i) {
         uint32_t j = (i + 1U) % b->pt_count;
         float elen = hypotf(pts[j].x - pts[i].x, pts[j].z - pts[i].z);
-        float bay_w = (b->bldg_type == 1U) ? 3.4f : ((b->bldg_type == 2U) ? 4.4f : 3.2f);
+        float bay_w = (b->bldg_type == DS_BLDG_COMMERCIAL) ? 3.6f
+            : ((b->bldg_type == DS_BLDG_INDUSTRIAL) ? 4.4f
+            : ((b->bldg_type == DS_BLDG_CIVIC) ? 3.5f : 3.1f));
         float u_rep = fmaxf(0.5f, roundf(elen / bay_w));
+
         ds_vec3_t a0 = {pts[i].x, y0, pts[i].z};
         ds_vec3_t b0 = {pts[j].x, y0, pts[j].z};
+        ds_vec3_t a_mid = {pts[i].x, y_ao, pts[i].z};
+        ds_vec3_t b_mid = {pts[j].x, y_ao, pts[j].z};
         ds_vec3_t b1 = {pts[j].x, eave_y, pts[j].z};
         ds_vec3_t a1 = {pts[i].x, eave_y, pts[i].z};
+
+        /* Main sunlit facade up to under-eave AO start */
         vb_quad(
-            walls, b0, a0, a1, b1,
+            walls, b0, a0, a_mid, b_mid,
             (ds_vec2_t){0.0f, v_bot},
             (ds_vec2_t){u_rep, v_bot},
+            (ds_vec2_t){u_rep, v_ao},
+            (ds_vec2_t){0.0f, v_ao},
+            wall_col
+        );
+        /* Soft under-eave contact shadow band right below overhanging roof line */
+        vb_quad_vcol(
+            walls, b_mid, a_mid, a1, b1,
+            (ds_vec2_t){0.0f, v_ao},
+            (ds_vec2_t){u_rep, v_ao},
             (ds_vec2_t){u_rep, levels},
             (ds_vec2_t){0.0f, levels},
-            wall_col
+            wall_col, wall_col, wall_eave_col, wall_eave_col
         );
     }
 
     uint32_t h_hash = (uint32_t)(fabsf(cx * 31.7f + cz * 17.3f));
-    ds_vec4_t roof_col;
-    if (b->roof_shape == DS_ROOF_FLAT) {
-        roof_col = (ds_vec4_t){0.45f, 0.47f, 0.50f, 1.0f};
-    } else if ((h_hash % 5U) == 0U || b->bldg_type == 2U) {
-        roof_col = (ds_vec4_t){0.25f, 0.27f, 0.31f, 1.0f}; /* Anthracite Hessian slate / Ziegel */
-    } else if ((h_hash % 3U) == 0U) {
-        roof_col = (ds_vec4_t){0.56f, 0.28f, 0.20f, 1.0f}; /* Deep terracotta Ziegel */
-    } else {
-        roof_col = (ds_vec4_t){0.69f, 0.36f, 0.23f, 1.0f}; /* Classic German clay tile */
-    }
-
-    const float overhang_m = 0.30f;
+    ds_vec3_t rc3 = ds_city_style_roof_color(st, (uint8_t)b->roof_shape, b->bldg_type, h_hash);
+    ds_vec4_t roof_col = {rc3.x, rc3.y, rc3.z, 1.0f};
+    const float overhang_m = st->eave_overhang_m;
 
     if ((b->roof_shape == DS_ROOF_GABLED || b->roof_shape == DS_ROOF_HIPPED || b->roof_shape == DS_ROOF_SHED) &&
         b->pt_count == 4U) {
@@ -1014,7 +1153,6 @@ static void emit_building(
         ds_vec3_t r_a = {0.5f * (p3.x + p0.x), ry, 0.5f * (p3.z + p0.z)};
         ds_vec3_t r_b = {0.5f * (p1.x + p2.x), ry, 0.5f * (p1.z + p2.z)};
 
-        /* Wall-flush corners for gable triangles + overhanging eave corners for pitched roof slabs */
         ds_vec3_t w0 = {p0.x, eave_y, p0.z};
         ds_vec3_t w1 = {p1.x, eave_y, p1.z};
         ds_vec3_t w2 = {p2.x, eave_y, p2.z};
@@ -1029,7 +1167,6 @@ static void emit_building(
         float v_tile = fmaxf(1.0f, hypotf(short_span * 0.5f + overhang_m, ridge_h) / 2.6f);
 
         if (b->roof_shape == DS_ROOF_SHED) {
-            /* Monopitch Pultdach: single sloped plane rising from edge (p0-p1) up to (p3-p2). */
             ds_vec3_t t2 = {p2.x, ry, p2.z};
             ds_vec3_t t3 = {p3.x, ry, p3.z};
             ds_vec3_t e2 = roof_eave_pt(p2, cx, cz, ry + 0.08f, overhang_m);
@@ -1037,12 +1174,10 @@ static void emit_building(
             float vs = fmaxf(1.0f, hypotf(short_span + overhang_m, ridge_h) / 2.6f);
             vb_quad(roofs, v1, v0, e3, e2,
                 (ds_vec2_t){0, vs}, (ds_vec2_t){u_tile, vs}, (ds_vec2_t){u_tile, 0}, (ds_vec2_t){0, 0}, roof_col);
-            /* High back wall + 2 side triangular gable walls (v = -10.0 sentinel -> clean plaster) */
             vb_quad(walls, w3, w2, t2, t3, (ds_vec2_t){0, -10.0f}, (ds_vec2_t){u_tile, -10.0f}, (ds_vec2_t){u_tile, -10.0f}, (ds_vec2_t){0, -10.0f}, wall_col);
             vb_tri(walls, w2, w1, t2, (ds_vec2_t){0, -10.0f}, (ds_vec2_t){1, -10.0f}, (ds_vec2_t){0, -10.0f}, wall_col);
             vb_tri(walls, w0, w3, t3, (ds_vec2_t){0, -10.0f}, (ds_vec2_t){1, -10.0f}, (ds_vec2_t){1, -10.0f}, wall_col);
         } else if (b->roof_shape == DS_ROOF_GABLED) {
-            /* Extend ridge ends slightly along long axis so Satteldach gable eaves overhang cleanly */
             ds_vec3_t rdir = ds_vec3_norm(ds_vec3_sub(r_b, r_a));
             ds_vec3_t ra_ov = ds_vec3_sub(r_a, ds_vec3_scale(rdir, overhang_m * 0.75f));
             ds_vec3_t rb_ov = ds_vec3_add(r_b, ds_vec3_scale(rdir, overhang_m * 0.75f));
@@ -1078,7 +1213,6 @@ static void emit_building(
             }
         }
         if (convex) {
-            /* Compute principal elongation axis so 5..12-vertex LoD2 footprints get natural ridged Walmdach roofs! */
             float ax = 1.0f, az = 0.0f, max_el = 0.0f;
             float avg_r = 0.0f;
             for (uint32_t i = 0; i < b->pt_count; ++i) {
@@ -1142,6 +1276,38 @@ static void emit_building(
         }
     }
 
+    /* Flat roof: architectural raised concrete/metal parapet coping rim (Attika) + recessed gravel deck */
+    float para_h = st->flat_parapet_height_m;
+    float deck_y = eave_y;
+    float para_top = eave_y + para_h;
+    ds_vec4_t para_col = {st->roof_flat_parapet.x, st->roof_flat_parapet.y, st->roof_flat_parapet.z, 1.0f};
+    ds_vec4_t para_in = {st->roof_flat_parapet.x * 0.82f, st->roof_flat_parapet.y * 0.82f, st->roof_flat_parapet.z * 0.82f, 1.0f};
+    for (uint32_t i = 0; i < b->pt_count; ++i) {
+        uint32_t j = (i + 1U) % b->pt_count;
+        float ex = pts[j].x - pts[i].x;
+        float ez = pts[j].z - pts[i].z;
+        float el = hypotf(ex, ez);
+        if (el < 0.25f) continue;
+        /* Outward & inward thin coping strip along roof perimeter (CCW polygon -> inward normal (-ez/el, ex/el)) */
+        float in_x = -ez / el * 0.22f;
+        float in_z =  ex / el * 0.22f;
+        ds_vec3_t oa0 = {pts[i].x, deck_y, pts[i].z};
+        ds_vec3_t ob0 = {pts[j].x, deck_y, pts[j].z};
+        ds_vec3_t oa1 = {pts[i].x, para_top, pts[i].z};
+        ds_vec3_t ob1 = {pts[j].x, para_top, pts[j].z};
+        ds_vec3_t ia1 = {pts[i].x + in_x, para_top, pts[i].z + in_z};
+        ds_vec3_t ib1 = {pts[j].x + in_x, para_top, pts[j].z + in_z};
+        ds_vec3_t ia0 = {pts[i].x + in_x, deck_y, pts[i].z + in_z};
+        ds_vec3_t ib0 = {pts[j].x + in_x, deck_y, pts[j].z + in_z};
+        ds_vec2_t z0 = {0, 0};
+        /* Outer parapet face (matches wall top silhouette cleanly with crisp Attika coping) */
+        vb_quad(roofs, ob0, oa0, oa1, ob1, z0, z0, z0, z0, para_col);
+        /* Top metal coping cap */
+        vb_quad(roofs, ob1, oa1, ia1, ib1, z0, z0, z0, z0, para_col);
+        /* Inner vertical parapet face down to recessed gravel roof deck */
+        vb_quad(roofs, ia0, ib0, ib1, ia1, z0, z0, z0, z0, para_in);
+    }
+
     uint32_t idx[128];
     uint32_t rem = b->pt_count;
     for (uint32_t i = 0; i < rem; ++i) idx[i] = i;
@@ -1168,9 +1334,9 @@ static void emit_building(
             }
             if (contains_other) continue;
 
-            ds_vtx_t va = {a.x, eave_y, a.z, 0.0f, 1.0f, 0.0f, a.x * 0.25f, a.z * 0.25f, roof_col.x, roof_col.y, roof_col.z, 1.0f};
-            ds_vtx_t vd = {d.x, eave_y, d.z, 0.0f, 1.0f, 0.0f, d.x * 0.25f, d.z * 0.25f, roof_col.x, roof_col.y, roof_col.z, 1.0f};
-            ds_vtx_t vc = {c.x, eave_y, c.z, 0.0f, 1.0f, 0.0f, c.x * 0.25f, c.z * 0.25f, roof_col.x, roof_col.y, roof_col.z, 1.0f};
+            ds_vtx_t va = {a.x, deck_y, a.z, 0.0f, 1.0f, 0.0f, a.x * 0.25f, a.z * 0.25f, roof_col.x, roof_col.y, roof_col.z, 1.0f};
+            ds_vtx_t vd = {d.x, deck_y, d.z, 0.0f, 1.0f, 0.0f, d.x * 0.25f, d.z * 0.25f, roof_col.x, roof_col.y, roof_col.z, 1.0f};
+            ds_vtx_t vc = {c.x, deck_y, c.z, 0.0f, 1.0f, 0.0f, c.x * 0.25f, c.z * 0.25f, roof_col.x, roof_col.y, roof_col.z, 1.0f};
             vb_push(roofs, va);
             vb_push(roofs, vd);
             vb_push(roofs, vc);
@@ -1258,7 +1424,9 @@ static void emit_tlight_pole(ds_vbuf_t *solid, const ds_tile_data_t *tile, const
     vb_box(solid, hc, box_yaw, 0.22f, 0.56f, 0.16f, housing_col);
 }
 
-/* Procedural German street furniture: Laternen, Leitpfosten (Z.620), and Leitplanken. */
+/* Procedural German street furniture: modern Laternen, Leitpfosten (Z.620), Leitplanken,
+ * urban white/red safety railings (Absperrgeländer) & plaza bollards (Poller).
+ */
 static void emit_prop(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsmt_prop_t *pr) {
     float gy = elev_or_dem(tile, pr->x, pr->y, pr->z);
     float box_yaw = -pr->yaw_rad;
@@ -1266,15 +1434,23 @@ static void emit_prop(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsm
     float fz = -cosf(pr->yaw_rad);
 
     if (pr->kind == DS_PROP_STREET_LAMP) {
-        ds_vec4_t steel = {0.42f, 0.45f, 0.49f, 1.0f};
-        ds_vec4_t head_col = {0.28f, 0.30f, 0.34f, 1.0f};
-        ds_vec4_t bulb_col = {0.98f, 0.94f, 0.78f, 1.0f};
-        vb_box(solid, (ds_vec3_t){pr->x, gy + 3.0f, pr->z}, 0.0f, 0.065f, 3.0f, 0.065f, steel);
-        vb_box(solid, (ds_vec3_t){pr->x + fx * 0.75f, gy + 5.95f, pr->z + fz * 0.75f}, box_yaw, 0.05f, 0.05f, 0.78f, steel);
-        vb_box(solid, (ds_vec3_t){pr->x + fx * 1.42f, gy + 5.92f, pr->z + fz * 1.42f}, box_yaw, 0.16f, 0.065f, 0.28f, head_col);
-        vb_box(solid, (ds_vec3_t){pr->x + fx * 1.42f, gy + 5.84f, pr->z + fz * 1.42f}, box_yaw, 0.13f, 0.02f, 0.23f, bulb_col);
+        /* Modern Baunatal slender galvanized steel streetlamp (6.5m) with curved outreach arm & flat LED head */
+        ds_vec4_t base_col = {0.26f, 0.28f, 0.31f, 1.0f};
+        ds_vec4_t steel    = {0.56f, 0.59f, 0.63f, 1.0f};
+        ds_vec4_t head_col = {0.36f, 0.39f, 0.43f, 1.0f};
+        ds_vec4_t bulb_col = {0.98f, 0.94f, 0.80f, 1.0f};
+        /* Base sleeve collar + lower & upper tapered tubular mast */
+        vb_box(solid, (ds_vec3_t){pr->x, gy + 0.55f, pr->z}, 0.0f, 0.085f, 0.55f, 0.085f, base_col);
+        vb_box(solid, (ds_vec3_t){pr->x, gy + 2.50f, pr->z}, 0.0f, 0.062f, 1.65f, 0.062f, steel);
+        vb_box(solid, (ds_vec3_t){pr->x, gy + 5.15f, pr->z}, 0.0f, 0.048f, 1.25f, 0.048f, steel);
+        /* Stepped curved outreach arm extending over road edge */
+        vb_box(solid, (ds_vec3_t){pr->x + fx * 0.42f, gy + 6.32f, pr->z + fz * 0.42f}, box_yaw, 0.040f, 0.042f, 0.46f, steel);
+        vb_box(solid, (ds_vec3_t){pr->x + fx * 1.02f, gy + 6.46f, pr->z + fz * 1.02f}, box_yaw, 0.036f, 0.036f, 0.44f, steel);
+        /* Sleek modern German flat LED luminaire housing & diffuser */
+        vb_box(solid, (ds_vec3_t){pr->x + fx * 1.48f, gy + 6.46f, pr->z + fz * 1.48f}, box_yaw, 0.14f, 0.042f, 0.28f, head_col);
+        vb_box(solid, (ds_vec3_t){pr->x + fx * 1.48f, gy + 6.40f, pr->z + fz * 1.48f}, box_yaw, 0.11f, 0.016f, 0.22f, bulb_col);
     } else if (pr->kind == DS_PROP_LEITPFOSTEN) {
-        ds_vec4_t white = {0.94f, 0.95f, 0.96f, 1.0f};
+        ds_vec4_t white = {0.93f, 0.94f, 0.95f, 1.0f};
         ds_vec4_t black = {0.10f, 0.11f, 0.12f, 1.0f};
         ds_vec4_t refl = {0.98f, 0.56f, 0.06f, 1.0f};
         vb_box(solid, (ds_vec3_t){pr->x, gy + 0.52f, pr->z}, box_yaw, 0.055f, 0.52f, 0.032f, white);
@@ -1286,13 +1462,41 @@ static void emit_prop(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsm
         vb_box(solid, (ds_vec3_t){pr->x, gy + 0.62f, pr->z}, box_yaw, 0.06f, 0.14f, 2.05f, galv);
         vb_box(solid, (ds_vec3_t){pr->x + fx * 1.4f, gy + 0.35f, pr->z + fz * 1.4f}, box_yaw, 0.04f, 0.35f, 0.04f, post);
         vb_box(solid, (ds_vec3_t){pr->x - fx * 1.4f, gy + 0.35f, pr->z - fz * 1.4f}, box_yaw, 0.04f, 0.35f, 0.04f, post);
+    } else if (pr->kind == DS_PROP_RAILING) {
+        /* Authentic German white-and-red urban pedestrian barrier (Absperrgeländer, seen at Baunatal Stadtmitte) */
+        ds_vec4_t wht = {0.90f, 0.91f, 0.92f, 1.0f};
+        ds_vec4_t red = {0.78f, 0.16f, 0.14f, 1.0f};
+        ds_vec4_t post = {0.60f, 0.63f, 0.66f, 1.0f};
+        /* Top handrail + mid-rail (alternating white & red safety segments) */
+        vb_box(solid, (ds_vec3_t){pr->x, gy + 0.96f, pr->z}, box_yaw, 0.032f, 0.032f, 1.25f, wht);
+        vb_box(solid, (ds_vec3_t){pr->x - fx * 0.62f, gy + 0.96f, pr->z - fz * 0.62f}, box_yaw, 0.036f, 0.036f, 0.28f, red);
+        vb_box(solid, (ds_vec3_t){pr->x + fx * 0.62f, gy + 0.96f, pr->z + fz * 0.62f}, box_yaw, 0.036f, 0.036f, 0.28f, red);
+        vb_box(solid, (ds_vec3_t){pr->x, gy + 0.50f, pr->z}, box_yaw, 0.026f, 0.026f, 1.22f, wht);
+        /* 3 galvanized vertical stanchion posts */
+        vb_box(solid, (ds_vec3_t){pr->x - fx * 1.15f, gy + 0.49f, pr->z - fz * 1.15f}, box_yaw, 0.032f, 0.49f, 0.032f, post);
+        vb_box(solid, (ds_vec3_t){pr->x,              gy + 0.49f, pr->z},              box_yaw, 0.030f, 0.49f, 0.030f, post);
+        vb_box(solid, (ds_vec3_t){pr->x + fx * 1.15f, gy + 0.49f, pr->z + fz * 1.15f}, box_yaw, 0.032f, 0.49f, 0.032f, post);
+    } else if (pr->kind == DS_PROP_BOLLARD) {
+        /* Sleek German anthracite urban bollard (Poller) with white/red reflective bands */
+        ds_vec4_t anth = {0.22f, 0.24f, 0.27f, 1.0f};
+        ds_vec4_t wht  = {0.92f, 0.93f, 0.94f, 1.0f};
+        ds_vec4_t red  = {0.82f, 0.16f, 0.14f, 1.0f};
+        vb_box(solid, (ds_vec3_t){pr->x, gy + 0.46f, pr->z}, box_yaw, 0.062f, 0.46f, 0.062f, anth);
+        vb_box(solid, (ds_vec3_t){pr->x, gy + 0.76f, pr->z}, box_yaw, 0.066f, 0.050f, 0.066f, wht);
+        vb_box(solid, (ds_vec3_t){pr->x, gy + 0.65f, pr->z}, box_yaw, 0.066f, 0.045f, 0.066f, red);
     }
 }
 
 static void emit_crossing(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsmt_xing_t *x, const ds_country_profile_t *prof) {
+    const ds_city_style_t *st = ds_city_style_active();
     ds_vec4_t white = prof
-        ? (ds_vec4_t){prof->crossing_color.x, prof->crossing_color.y, prof->crossing_color.z, 1.0f}
-        : (ds_vec4_t){0.95f, 0.95f, 0.95f, 1.0f};
+        ? (ds_vec4_t){
+            ds_lerpf(prof->crossing_color.x, st->marking_white.x, 0.5f),
+            ds_lerpf(prof->crossing_color.y, st->marking_white.y, 0.5f),
+            ds_lerpf(prof->crossing_color.z, st->marking_white.z, 0.5f),
+            1.0f
+          }
+        : (ds_vec4_t){st->marking_white.x, st->marking_white.y, st->marking_white.z, 1.0f};
     float fx = sinf(x->yaw_rad);
     float fz = -cosf(x->yaw_rad);
     float rx = cosf(x->yaw_rad);
@@ -1306,7 +1510,7 @@ static void emit_crossing(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds
 
     if (x->kind == DS_XING_STOP_LINE) {
         float hw = x->width_m * 0.46f;
-        float hl = 0.24f;
+        float hl = 0.25f;
         float x0 = x->x - rx * hw - fx * hl, z0 = x->z - rz * hw - fz * hl;
         float x1 = x->x + rx * hw - fx * hl, z1 = x->z + rz * hw - fz * hl;
         float x2 = x->x + rx * hw + fx * hl, z2 = x->z + rz * hw + fz * hl;
@@ -1335,7 +1539,7 @@ static void emit_crossing(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds
     }
 }
 
-/* Twin 1.435 m standard-gauge steel tram rails & sleepers from PTST railway=tram polylines. */
+/* Twin 1.435 m standard-gauge KVG steel tram rails, sleepers, basalt ballast & overhead catenary masts. */
 static void emit_tram_track(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsmt_pt_route_t *rt) {
     if (rt->pt_count < 2U) return;
     bool conformed = (tile->header.flags & (DSMT_FLAG_CONFORMED_DEM | DSMT_FLAG_HVBG_TERRAIN)) != 0U;
@@ -1343,14 +1547,17 @@ static void emit_tram_track(ds_vbuf_t *solid, const ds_tile_data_t *tile, const 
     float ballast_off = is_hvbg ? 0.025f : 0.145f;
     float sleeper_off = is_hvbg ? 0.055f : 0.175f;
     float rail_off = ds_tram_rail_offset_y(tile);
-    ds_vec4_t rail_steel = {0.62f, 0.65f, 0.70f, 1.0f};
-    ds_vec4_t ballast_col = {0.42f, 0.40f, 0.38f, 1.0f};
-    ds_vec4_t sleeper_col = {0.30f, 0.27f, 0.24f, 1.0f};
+    ds_vec4_t rail_steel = {0.66f, 0.69f, 0.74f, 1.0f};
+    ds_vec4_t ballast_col = {0.36f, 0.35f, 0.34f, 1.0f};
+    ds_vec4_t sleeper_col = {0.28f, 0.25f, 0.22f, 1.0f};
+    ds_vec4_t mast_col = {0.58f, 0.61f, 0.64f, 1.0f};
+    ds_vec4_t wire_col = {0.22f, 0.24f, 0.27f, 1.0f};
     ds_vec2_t z = {0.0f, 0.0f};
     const float half_gauge = 0.7175f; /* 1435 mm standard gauge */
     const float rail_hw = 0.048f;
 
     float dist_acc = 0.0f;
+    float next_mast = 14.0f;
     for (uint32_t pi = 0; pi + 1U < rt->pt_count; ++pi) {
         ds_dsmt_pt3_t a = tile->pt_pts[rt->first_pt + pi];
         ds_dsmt_pt3_t b = tile->pt_pts[rt->first_pt + pi + 1U];
@@ -1395,6 +1602,13 @@ static void emit_tram_track(ds_vbuf_t *solid, const ds_tile_data_t *tile, const 
                 ds_vec3_t r3 = {bx + rx * (off - rail_hw), yrb, bz + rz * (off - rail_hw)};
                 vb_quad(solid, r0, r1, r2, r3, z, z, z, z, rail_steel);
             }
+
+            /* Overhead contact wire at 5.45m above track */
+            ds_vec3_t w0 = {ax - rx * 0.018f, ya + 5.45f, az - rz * 0.018f};
+            ds_vec3_t w1 = {ax + rx * 0.018f, ya + 5.45f, az + rz * 0.018f};
+            ds_vec3_t w2 = {bx + rx * 0.018f, yb + 5.45f, bz + rz * 0.018f};
+            ds_vec3_t w3 = {bx - rx * 0.018f, yb + 5.45f, bz - rz * 0.018f};
+            vb_quad(solid, w0, w1, w2, w3, z, z, z, z, wire_col);
         }
 
         float pos = fmodf(dist_acc, 1.4f);
@@ -1407,11 +1621,25 @@ static void emit_tram_track(ds_vbuf_t *solid, const ds_tile_data_t *tile, const 
             vb_box(solid, (ds_vec3_t){sx, sy, sz}, yaw, 0.96f, 0.025f, 0.11f, sleeper_col);
             pos += 1.4f;
         }
+
+        /* Galvanized KVG overhead catenary tubular mast & cantilever bracket every ~32 m */
+        while (next_mast < dist_acc + len) {
+            float t = (next_mast - dist_acc) / len;
+            float mx = a.x + dx * t + rx * 2.15f;
+            float mz = a.z + dz * t + rz * 2.15f;
+            float my = elev_or_dem(tile, mx, a.y + (b.y - a.y) * t, mz);
+            vb_box(solid, (ds_vec3_t){mx, my + 3.25f, mz}, yaw, 0.085f, 3.25f, 0.085f, mast_col);
+            vb_box(solid, (ds_vec3_t){mx - rx * 1.15f, my + 5.75f, mz - rz * 1.15f}, yaw, 1.25f, 0.042f, 0.042f, mast_col);
+            vb_box(solid, (ds_vec3_t){mx - rx * 1.15f, my + 5.48f, mz - rz * 1.15f}, yaw, 1.20f, 0.025f, 0.025f, mast_col);
+            next_mast += 32.0f;
+        }
         dist_acc += len;
     }
 }
 
-/* Real German Haltestelle (green/yellow "H" bus/tram stop sign, waiting shelter & NVV/KVG DFI departure pillar). */
+/* Authentic Baunatal NVV/KVG Haltestelle (raised Kassel boarding curb, tactile strip, green/yellow "H" mast,
+ * cantilevered glazed aluminum passenger shelter with safety glass bands, bench, timetable vitrine & DFI pillar).
+ */
 static void emit_pt_stop(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_dsmt_pt_stop_t *st) {
     float gy = elev_or_dem(tile, st->x, st->y, st->z);
     float box_yaw = -st->yaw_rad;
@@ -1420,26 +1648,35 @@ static void emit_pt_stop(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_
     float rx = cosf(st->yaw_rad);
     float rz = sinf(st->yaw_rad);
 
-    ds_vec4_t pole_col = {0.26f, 0.29f, 0.34f, 1.0f};
-    ds_vec4_t silver_col = {0.62f, 0.65f, 0.70f, 1.0f};
-    ds_vec4_t h_green = {0.06f, 0.56f, 0.24f, 1.0f};
-    ds_vec4_t h_yel = {0.98f, 0.82f, 0.10f, 1.0f};
-    ds_vec4_t roof_col = {0.18f, 0.22f, 0.28f, 1.0f};
-    ds_vec4_t dfi_case = {0.11f, 0.13f, 0.17f, 1.0f};
-    ds_vec4_t dfi_accent = (st->kind == DS_PT_TRAM)
-        ? (ds_vec4_t){0.92f, 0.74f, 0.08f, 1.0f}   /* KVG tram yellow cap */
-        : (ds_vec4_t){0.06f, 0.48f, 0.80f, 1.0f};  /* NVV bus blue cap */
-    ds_vec4_t glass_col = {0.62f, 0.78f, 0.88f, 1.0f};
-    ds_vec4_t bench_col = {0.58f, 0.38f, 0.22f, 1.0f};
+    ds_vec4_t silver_col  = {0.72f, 0.75f, 0.78f, 1.0f};
+    ds_vec4_t h_green     = {0.06f, 0.54f, 0.24f, 1.0f};
+    ds_vec4_t h_yel       = {0.96f, 0.80f, 0.12f, 1.0f};
+    ds_vec4_t roof_alu    = {0.70f, 0.73f, 0.76f, 1.0f};
+    ds_vec4_t roof_trim   = {0.32f, 0.36f, 0.41f, 1.0f};
+    ds_vec4_t dfi_case    = {0.12f, 0.14f, 0.18f, 1.0f};
+    ds_vec4_t dfi_accent  = (st->kind == DS_PT_TRAM)
+        ? (ds_vec4_t){0.92f, 0.74f, 0.10f, 1.0f}   /* KVG tram yellow cap */
+        : (ds_vec4_t){0.12f, 0.36f, 0.68f, 1.0f};  /* NVV bus blue cap */
+    ds_vec4_t glass_col   = {0.64f, 0.76f, 0.83f, 1.0f};
+    ds_vec4_t stripe_wht  = {0.92f, 0.93f, 0.94f, 1.0f};
+    ds_vec4_t kassel_curb = {0.84f, 0.83f, 0.80f, 1.0f};
+    ds_vec4_t conc_base   = {0.66f, 0.65f, 0.62f, 1.0f};
+    ds_vec4_t bench_wood  = {0.52f, 0.35f, 0.21f, 1.0f};
 
-    /* 1. Classic German green/yellow "H" stop mast & paper timetable frame */
-    vb_box(solid, (ds_vec3_t){st->x, gy + 1.45f, st->z}, 0.0f, 0.045f, 1.45f, 0.045f, pole_col);
-    vb_box(solid, (ds_vec3_t){st->x, gy + 2.68f, st->z}, box_yaw, 0.27f, 0.27f, 0.04f, h_green);
-    vb_box(solid, (ds_vec3_t){st->x, gy + 2.68f, st->z}, box_yaw, 0.21f, 0.21f, 0.05f, h_yel);
-    vb_box(solid, (ds_vec3_t){st->x - rx * 0.07f, gy + 2.68f, st->z - rz * 0.07f}, box_yaw, 0.025f, 0.13f, 0.058f, h_green);
-    vb_box(solid, (ds_vec3_t){st->x + rx * 0.07f, gy + 2.68f, st->z + rz * 0.07f}, box_yaw, 0.025f, 0.13f, 0.058f, h_green);
-    vb_box(solid, (ds_vec3_t){st->x, gy + 2.68f, st->z}, box_yaw, 0.08f, 0.025f, 0.058f, h_green);
-    vb_box(solid, (ds_vec3_t){st->x, gy + 1.48f, st->z}, box_yaw, 0.18f, 0.28f, 0.06f, (ds_vec4_t){0.93f, 0.94f, 0.96f, 1.0f});
+    /* 0. Raised bright-white German Kassel/Kapbordstein boarding edge + tactile guidance strip */
+    float px_c = st->x + fx * 1.45f - rx * 0.18f;
+    float pz_c = st->z + fz * 1.45f - rz * 0.18f;
+    vb_box(solid, (ds_vec3_t){px_c, gy + 0.08f, pz_c}, box_yaw, 0.24f, 0.08f, 3.85f, kassel_curb);
+    vb_box(solid, (ds_vec3_t){px_c + rx * 0.36f, gy + 0.155f, pz_c + rz * 0.36f}, box_yaw, 0.14f, 0.015f, 3.65f, stripe_wht);
+
+    /* 1. Classic German green/yellow "H" stop mast & timetable frame */
+    vb_box(solid, (ds_vec3_t){st->x, gy + 1.48f, st->z}, 0.0f, 0.042f, 1.48f, 0.042f, silver_col);
+    vb_box(solid, (ds_vec3_t){st->x, gy + 2.70f, st->z}, box_yaw, 0.27f, 0.27f, 0.04f, h_green);
+    vb_box(solid, (ds_vec3_t){st->x, gy + 2.70f, st->z}, box_yaw, 0.21f, 0.21f, 0.05f, h_yel);
+    vb_box(solid, (ds_vec3_t){st->x - rx * 0.07f, gy + 2.70f, st->z - rz * 0.07f}, box_yaw, 0.025f, 0.13f, 0.058f, h_green);
+    vb_box(solid, (ds_vec3_t){st->x + rx * 0.07f, gy + 2.70f, st->z + rz * 0.07f}, box_yaw, 0.025f, 0.13f, 0.058f, h_green);
+    vb_box(solid, (ds_vec3_t){st->x, gy + 2.70f, st->z}, box_yaw, 0.08f, 0.025f, 0.058f, h_green);
+    vb_box(solid, (ds_vec3_t){st->x, gy + 1.48f, st->z}, box_yaw, 0.18f, 0.28f, 0.06f, stripe_wht);
 
     /* 2. Authentic NVV/KVG Electronic DFI Departure Pillar & Cabinet (emissive LED panels overlaid by renderer.c) */
     float dx = st->x - fx * 1.15f + rx * 0.85f;
@@ -1450,15 +1687,33 @@ static void emit_pt_stop(ds_vbuf_t *solid, const ds_tile_data_t *tile, const ds_
     vb_box(solid, (ds_vec3_t){dx, gy + 2.97f, dz}, box_yaw, 0.84f, 0.04f, 0.09f, dfi_accent);
     vb_box(solid, (ds_vec3_t){dx, gy + 2.35f, dz}, box_yaw, 0.84f, 0.03f, 0.085f, silver_col);
 
-    /* 3. Modern glazed passenger shelter (Wartehäuschen) */
+    /* 3. Authentic Baunatal cantilevered glazed aluminum passenger shelter (Wartehäuschen) */
     if ((st->flags & 1U) != 0U || st->kind == DS_PT_TRAM) {
-        float sx = st->x + fx * 2.2f + rx * 0.9f;
-        float sz = st->z + fz * 2.2f + rz * 0.9f;
-        vb_box(solid, (ds_vec3_t){sx, gy + 2.38f, sz}, box_yaw, 0.72f, 0.07f, 1.85f, roof_col);
-        vb_box(solid, (ds_vec3_t){sx + rx * 0.58f, gy + 1.18f, sz + rz * 0.58f}, box_yaw, 0.04f, 1.14f, 1.72f, glass_col);
-        vb_box(solid, (ds_vec3_t){sx + rx * 0.58f - fx * 1.70f, gy + 1.18f, sz + rz * 0.58f - fz * 1.70f}, box_yaw, 0.06f, 1.18f, 0.06f, pole_col);
-        vb_box(solid, (ds_vec3_t){sx + rx * 0.58f + fx * 1.70f, gy + 1.18f, sz + rz * 0.58f + fz * 1.70f}, box_yaw, 0.06f, 1.18f, 0.06f, pole_col);
-        vb_box(solid, (ds_vec3_t){sx + rx * 0.25f, gy + 0.50f, sz + rz * 0.25f}, box_yaw, 0.22f, 0.06f, 1.35f, bench_col);
+        float sx = st->x + fx * 2.35f + rx * 0.95f;
+        float sz = st->z + fz * 2.35f + rz * 0.95f;
+        /* Cantilevered aluminum roof deck + front fascia trim + structural cross-ribs */
+        vb_box(solid, (ds_vec3_t){sx, gy + 2.46f, sz}, box_yaw, 0.82f, 0.055f, 2.05f, roof_alu);
+        vb_box(solid, (ds_vec3_t){sx - rx * 0.80f, gy + 2.44f, sz - rz * 0.80f}, box_yaw, 0.04f, 0.07f, 2.07f, roof_trim);
+        /* 4 rear galvanized support columns */
+        for (int ci = -1; ci <= 2; ++ci) {
+            float off_f = ((float)ci - 0.5f) * 1.24f;
+            vb_box(solid, (ds_vec3_t){sx + rx * 0.64f + fx * off_f, gy + 1.24f, sz + rz * 0.64f + fz * off_f},
+                   box_yaw, 0.048f, 1.24f, 0.048f, silver_col);
+        }
+        /* Rear glazed tempered glass wall + horizontal white safety stripe + mid aluminum transom */
+        vb_box(solid, (ds_vec3_t){sx + rx * 0.64f, gy + 1.28f, sz + rz * 0.64f}, box_yaw, 0.025f, 1.06f, 1.88f, glass_col);
+        vb_box(solid, (ds_vec3_t){sx + rx * 0.61f, gy + 1.15f, sz + rz * 0.61f}, box_yaw, 0.035f, 0.042f, 1.90f, stripe_wht);
+        /* Wind-break glazed side wall + blue-framed NVV timetable vitrine */
+        vb_box(solid, (ds_vec3_t){sx + fx * 1.88f, gy + 1.28f, sz + fz * 1.88f}, box_yaw, 0.64f, 1.06f, 0.028f, glass_col);
+        vb_box(solid, (ds_vec3_t){sx + fx * 1.84f, gy + 1.38f, sz + fz * 1.84f}, box_yaw, 0.44f, 0.56f, 0.055f, dfi_accent);
+        vb_box(solid, (ds_vec3_t){sx + fx * 1.81f, gy + 1.38f, sz + fz * 1.81f}, box_yaw, 0.37f, 0.48f, 0.062f, stripe_wht);
+        /* Concrete/timber slat bench pedestals (as photographed at Baunatal Rathaus) */
+        for (int bi = -1; bi <= 1; ++bi) {
+            float bf = (float)bi * 0.85f;
+            vb_box(solid, (ds_vec3_t){sx + rx * 0.28f + fx * bf, gy + 0.24f, sz + rz * 0.28f + fz * bf},
+                   box_yaw, 0.22f, 0.24f, 0.24f, conc_base);
+        }
+        vb_box(solid, (ds_vec3_t){sx + rx * 0.28f, gy + 0.50f, sz + rz * 0.28f}, box_yaw, 0.24f, 0.045f, 1.55f, bench_wood);
     }
 }
 
@@ -1469,6 +1724,7 @@ void ds_tile_gpu_build(
 ) {
     if (tile == nullptr || out == nullptr) return;
     ds_tile_gpu_destroy(out);
+    const ds_city_style_t *cstyle = ds_city_style_active();
 
     ds_vbuf_t asphalt = {};
     ds_vbuf_t sidewalks = {};
@@ -1505,11 +1761,18 @@ void ds_tile_gpu_build(
     emit_terrain_gpu(tile, road_aabbs, &out->terrain);
 
     ds_vec4_t mark_col = profile
-        ? (ds_vec4_t){profile->center_line_color.x, profile->center_line_color.y, profile->center_line_color.z, 1.0f}
-        : (ds_vec4_t){0.95f, 0.95f, 0.95f, 1.0f};
+        ? (ds_vec4_t){
+            ds_lerpf(profile->center_line_color.x, cstyle->marking_white.x, 0.5f),
+            ds_lerpf(profile->center_line_color.y, cstyle->marking_white.y, 0.5f),
+            ds_lerpf(profile->center_line_color.z, cstyle->marking_white.z, 0.5f),
+            1.0f
+          }
+        : (ds_vec4_t){cstyle->marking_white.x, cstyle->marking_white.y, cstyle->marking_white.z, 1.0f};
     ds_vec4_t verge_col = {0.36f, 0.37f, 0.35f, 1.0f};
+    ds_vec4_t median_cobble = {cstyle->median_cobble.x, cstyle->median_cobble.y, cstyle->median_cobble.z, 0.95f};
+    ds_vec4_t median_border = {cstyle->median_border.x, cstyle->median_border.y, cstyle->median_border.z, 0.96f};
 
-    /* 1. Roads, elevated bridges, ramps, granite curbs, paver sidewalks, lane arrows & StVO markings. */
+    /* 1. Roads, bridges, paved Mittelstreifen medians, Radwege, curbs/gutters, sidewalks & StVO markings. */
     for (uint32_t ri = 0; ri < tile->road_count; ++ri) {
         const ds_dsmt_road_t *r = &tile->roads[ri];
         if (r->pt_count < 2U) continue;
@@ -1520,8 +1783,12 @@ void ds_tile_gpu_build(
         bool has_curb = !is_bridge_road && (r->flags & DS_ROAD_FLAG_CURBS) != 0U;
         bool sw_l = !is_bridge_road && (r->flags & DS_ROAD_FLAG_SIDEWALK_L) != 0U;
         bool sw_r = !is_bridge_road && (r->flags & DS_ROAD_FLAG_SIDEWALK_R) != 0U;
+        bool cy_l = !is_bridge_road && (r->flags & DS_ROAD_FLAG_CYCLEWAY_L) != 0U;
+        bool cy_r = !is_bridge_road && (r->flags & DS_ROAD_FLAG_CYCLEWAY_R) != 0U;
         bool oneway = (r->flags & DS_ROAD_FLAG_ONEWAY) != 0U;
-        bool draw_center = (r->road_class <= DS_ROAD_TERTIARY) && !oneway && (r->width_m >= 5.2f);
+        bool has_median = !is_bridge_road && !oneway &&
+            ((r->flags & DS_ROAD_FLAG_MEDIAN) != 0U) && (r->width_m >= cstyle->median_min_road_width_m);
+        bool draw_center = (r->road_class <= DS_ROAD_TERTIARY) && !oneway && !has_median && (r->width_m >= 5.2f);
         bool double_center = draw_center && (r->lanes_fwd >= 2U && r->lanes_bwd >= 2U);
         bool draw_edges = (r->road_class <= DS_ROAD_SECONDARY);
 
@@ -1594,6 +1861,24 @@ void ds_tile_gpu_build(
                     (dist_acc + seg_len * t0) * 0.1f, (dist_acc + seg_len * t1) * 0.1f, surf_col
                 );
 
+                /* Baunatal-style flush warm cobblestone central median (Mittelstreifen) + twin concrete edging rows */
+                if (has_median && !emit_bridge && !emit_ramp) {
+                    float m_hw = fminf(0.95f, hw * 0.22f);
+                    float m_in = m_hw - 0.16f;
+                    emit_road_ribbon(
+                        &asphalt, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, -m_in, m_in, 0.015f,
+                        (dist_acc + seg_len * t0), (dist_acc + seg_len * t1), median_cobble
+                    );
+                    emit_road_ribbon(
+                        &sidewalks, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, -m_hw, -m_in, 0.016f,
+                        (dist_acc + seg_len * t0), (dist_acc + seg_len * t1), median_border
+                    );
+                    emit_road_ribbon(
+                        &sidewalks, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, m_in, m_hw, 0.016f,
+                        (dist_acc + seg_len * t0), (dist_acc + seg_len * t1), median_border
+                    );
+                }
+
                 if (emit_bridge) {
                     emit_bridge_structure(
                         &solid, tile, road_aabbs, ri, r, pa, pb, t0, t1, sa, sb, rx, rz, hw,
@@ -1608,7 +1893,7 @@ void ds_tile_gpu_build(
                 }
             }
 
-            /* Granite curbs & concrete paver sidewalks routed to dedicated sidewalks GPU mesh! */
+            /* Cobbled Bordrinne gutter, granite curbs, optional red Radwege & concrete Gehwegplatten sidewalks */
             if (!emit_bridge && !emit_ramp && (has_curb || sw_r || sw_l)) {
                 int chunks = (int)ceilf(seg_len / 2.8f);
                 if (chunks < 1) chunks = 1;
@@ -1616,6 +1901,7 @@ void ds_tile_gpu_build(
                 for (int side = 0; side < 2; ++side) {
                     float sgn = (side == 0) ? 1.0f : -1.0f;
                     bool has_sw = (side == 0) ? sw_r : sw_l;
+                    bool has_cy = (side == 0) ? cy_r : cy_l;
                     if (!has_curb && !has_sw) continue;
                     float edge_off = sgn * hw;
 
@@ -1652,8 +1938,8 @@ void ds_tile_gpu_build(
                                 ds_vec3_t ra = {pa.x + dx * rt0, 0.0f, pa.z + dz * rt0};
                                 ds_vec3_t rb = {pa.x + dx * rt1, 0.0f, pa.z + dz * rt1};
                                 emit_curb_and_sidewalk(
-                                    &sidewalks, tile, r, pa, pb, rt0, rt1, ra, rb, rx, rz,
-                                    edge_off, sgn, has_curb, has_sw,
+                                    &sidewalks, &asphalt, tile, r, pa, pb, rt0, rt1, ra, rb, rx, rz,
+                                    edge_off, sgn, has_curb, has_sw, has_cy,
                                     dist_acc + seg_len * rt0, dist_acc + seg_len * rt1
                                 );
                                 run_start = -1;
@@ -1665,8 +1951,8 @@ void ds_tile_gpu_build(
                                 ds_vec3_t ra = {pa.x + dx * rt0, 0.0f, pa.z + dz * rt0};
                                 ds_vec3_t rb = {pa.x + dx * rt1, 0.0f, pa.z + dz * rt1};
                                 emit_curb_and_sidewalk(
-                                    &sidewalks, tile, r, pa, pb, rt0, rt1, ra, rb, rx, rz,
-                                    edge_off, sgn, has_curb, has_sw,
+                                    &sidewalks, &asphalt, tile, r, pa, pb, rt0, rt1, ra, rb, rx, rz,
+                                    edge_off, sgn, has_curb, has_sw, has_cy,
                                     dist_acc + seg_len * rt0, dist_acc + seg_len * rt1
                                 );
                                 run_start = -1;
@@ -1687,13 +1973,14 @@ void ds_tile_gpu_build(
             /* Crisp German StVO edge lines (Zeichen 295) & single/double centerlines (Zeichen 340/295). */
             const float mark_extra = 0.022f;
             if (draw_edges) {
+                float edge_inset = has_curb ? (cstyle->gutter_width_m + 0.06f) : 0.12f;
                 for (int si = 0; si < road_steps; ++si) {
                     float t0 = (float)si / (float)road_steps;
                     float t1 = (float)(si + 1) / (float)road_steps;
                     ds_vec3_t sa = {pa.x + dx * t0, 0, pa.z + dz * t0};
                     ds_vec3_t sb = {pa.x + dx * t1, 0, pa.z + dz * t1};
-                    emit_road_ribbon(&solid, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, hw - 0.22f, hw - 0.10f, mark_extra, 0, 1, mark_col);
-                    emit_road_ribbon(&solid, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, -hw + 0.10f, -hw + 0.22f, mark_extra, 0, 1, mark_col);
+                    emit_road_ribbon(&solid, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, hw - edge_inset - 0.12f, hw - edge_inset, mark_extra, 0, 1, mark_col);
+                    emit_road_ribbon(&solid, tile, r, pa, pb, t0, t1, sa, sb, rx, rz, -hw + edge_inset, -hw + edge_inset + 0.12f, mark_extra, 0, 1, mark_col);
                 }
             }
 
@@ -1728,18 +2015,22 @@ void ds_tile_gpu_build(
                 }
             }
 
-            /* Painted lane direction arrows on arterials & multi-lane/one-way roads every ~55m. */
-            if (r->road_class <= DS_ROAD_TERTIARY && seg_len >= 14.0f) {
-                float mid = seg_len * 0.5f;
-                if (fmodf(dist_acc + mid, 55.0f) < seg_len) {
-                    float lane_off = oneway ? 0.0f : (hw * 0.5f);
+            /* Crisp German StVO lane direction arrows (Z. 297) every ~46m on tessellated urban arterials! */
+            if (r->road_class <= DS_ROAD_TERTIARY && seg_len >= 3.2f && !pa_on_border && !pb_on_border) {
+                const float arrow_step = 46.0f;
+                int b0 = (int)floorf((dist_acc + 10.0f) / arrow_step);
+                int b1 = (int)floorf((dist_acc + seg_len + 10.0f) / arrow_step);
+                if (b1 > b0) {
+                    float mid = seg_len * 0.5f;
+                    float lane_off = oneway ? 0.0f : (has_median ? (hw * 0.56f) : (hw * 0.48f));
+                    int akind = (r->road_class <= DS_ROAD_SECONDARY && (b1 % 3 == 0)) ? 1 : 0;
                     float ax = pa.x + ux * mid + rx * lane_off;
                     float az = pa.z + uz * mid + rz * lane_off;
-                    emit_lane_arrow(&solid, tile, r, pa, pb, 0.5f, ax, az, ux, uz, mark_extra, mark_col);
+                    emit_lane_arrow(&solid, tile, r, pa, pb, 0.5f, ax, az, ux, uz, mark_extra, akind, mark_col);
                     if (!oneway) {
                         float bx = pa.x + ux * mid - rx * lane_off;
                         float bz = pa.z + uz * mid - rz * lane_off;
-                        emit_lane_arrow(&solid, tile, r, pa, pb, 0.5f, bx, bz, -ux, -uz, mark_extra, mark_col);
+                        emit_lane_arrow(&solid, tile, r, pa, pb, 0.5f, bx, bz, -ux, -uz, mark_extra, akind, mark_col);
                     }
                 }
             }
@@ -1769,12 +2060,12 @@ void ds_tile_gpu_build(
         emit_tlight_pole(&solid, tile, &tile->tlights[i]);
     }
 
-    /* 6. German street furniture (Laternen, Leitpfosten, Leitplanken). */
+    /* 6. German street furniture (Laternen, Leitpfosten, Leitplanken, Absperrgeländer, Poller). */
     for (uint32_t i = 0; i < tile->prop_count; ++i) {
         emit_prop(&solid, tile, &tile->props[i]);
     }
 
-    /* 6b. Real OSM/GTFS Public Transit steel tram tracks & German Haltestellen + DFI pillars (PTST chunk). */
+    /* 6b. Real OSM/GTFS Public Transit steel tram tracks + catenary masts & German Haltestellen + DFI pillars. */
     for (uint32_t i = 0; i < tile->pt_route_count; ++i) {
         const ds_dsmt_pt_route_t *rt = &tile->pt_routes[i];
         if (rt->kind == DS_PT_TRAM || (rt->flags & DS_PT_FLAG_DEDICATED_TRACK) != 0U) {

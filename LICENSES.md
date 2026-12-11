@@ -46,6 +46,7 @@ All third-party libraries are permissively licensed and compatible with `AGPL-3.
 
 ---
 
-## 3D Vehicle Assets & Textures
+## 3D Vehicle Assets, City Style Presets & Textures
 
-See [`assets/vehicles/LICENSES.md`](assets/vehicles/LICENSES.md) for complete provenance and debadging documentation for all Category B, BE, and C1/C 3D vehicle models, StVO signs, and textures.
+- See [`assets/vehicles/LICENSES.md`](assets/vehicles/LICENSES.md) for complete provenance and debadging documentation for all Category B, BE, and C1/C 3D vehicle models, StVO signs, and textures.
+- **Reusable `German City Style` Preset (`assets/styles/german_city_style.json`):** calibrated exclusively from open Wikimedia Commons (`CC BY-SA 4.0` / Public Domain) street photography and public German traffic-safety (DVR) engineering documentation (zero proprietary Street View imagery). Full open-photo attributions are recorded in [`docs/baunatal_visual_style.md`](docs/baunatal_visual_style.md).

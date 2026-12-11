@@ -25,6 +25,7 @@ set(DRIVESIM_CORE_SOURCES
     src/map/snap_to_road.c
     src/map/traffic_lights.c
     src/render/camera.c
+    src/render/city_style.c
     src/render/led_font.c
     src/rules/license_cat.c
     src/rules/country_profile.c
@@ -121,6 +122,7 @@ else()
         tests/test_env.c
         tests/test_v050.c
         tests/test_v060.c
+        tests/test_v067.c
     )
     target_link_libraries(drivesim_tests PRIVATE drivesim_core m)
     target_compile_options(drivesim_tests PRIVATE -Wall -Wextra -Werror)

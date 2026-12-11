@@ -62,7 +62,10 @@ typedef enum : uint16_t {
     DS_ROAD_FLAG_CURBS = 1U << 6,
     DS_ROAD_FLAG_PRIORITY = 1U << 7,
     DS_ROAD_FLAG_LIT = 1U << 8,
-    DS_ROAD_FLAG_RAMP = 1U << 9, /* Elevated bridge/overpass approach ramp */
+    DS_ROAD_FLAG_RAMP = 1U << 9,       /* Elevated bridge/overpass approach ramp */
+    DS_ROAD_FLAG_MEDIAN = 1U << 10,    /* v0.6.7+ Flush German paved cobblestone Mittelstreifen median */
+    DS_ROAD_FLAG_CYCLEWAY_L = 1U << 11,/* v0.6.7+ Dedicated German red/paved side-space Radweg (left) */
+    DS_ROAD_FLAG_CYCLEWAY_R = 1U << 12,/* v0.6.7+ Dedicated German red/paved side-space Radweg (right) */
 } ds_road_flags_t;
 
 typedef enum : uint8_t {
@@ -114,6 +117,8 @@ typedef enum : uint8_t {
     DS_PROP_STREET_LAMP = 0,
     DS_PROP_LEITPFOSTEN = 1,
     DS_PROP_LEITPLANKE = 2,
+    DS_PROP_RAILING = 3, /* v0.6.7+ German urban white/red pedestrian guardrail (Absperrgeländer) */
+    DS_PROP_BOLLARD = 4, /* v0.6.7+ German urban plaza/corner bollard (Poller) */
 } ds_prop_kind_t;
 
 typedef enum : uint8_t {

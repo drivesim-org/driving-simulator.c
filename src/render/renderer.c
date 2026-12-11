@@ -6,6 +6,7 @@
 #ifdef __EMSCRIPTEN__
 
 #include "map/traffic_lights.h"
+#include "render/city_style.h"
 #include "render/led_font.h"
 #include <math.h>
 #include <stddef.h>
@@ -53,15 +54,16 @@ static void pb_push_i(ds_proto_builder_t *b, uint16_t i) {
     b->idx[b->icount++] = i;
 }
 
-/* Add a tapered cylinder / cone frustum centered on Y axis for trunks & evergreen tiers. */
-static void pb_add_frustum(
+/* Add a tapered cylinder / cone frustum between (cx0,y0,cz0) and (cx1,y1,cz1) for trunks, forked boughs & conifer tiers. */
+static void pb_add_frustum_off(
     ds_proto_builder_t *b,
-    float y0, float y1,
+    float cx0, float y0, float cz0,
+    float cx1, float y1, float cz1,
     float r0, float r1,
     int segs,
-    ds_vec4_t col
+    ds_vec4_t col_bot,
+    ds_vec4_t col_top
 ) {
-    uint16_t base = (uint16_t)b->vcount;
     float dy = y1 - y0;
     float dr = r0 - r1;
     for (int i = 0; i < segs; ++i) {
@@ -73,27 +75,26 @@ static void pb_add_frustum(
         ds_vec3_t n = ds_vec3_norm((ds_vec3_t){cm * dy, dr, sm * dy});
 
         uint16_t k = (uint16_t)b->vcount;
-        pb_push_v(b, (ds_inst_vtx_t){c0 * r0, y0, s0 * r0, n.x, n.y, n.z, col.x, col.y, col.z, col.w});
-        pb_push_v(b, (ds_inst_vtx_t){c1 * r0, y0, s1 * r0, n.x, n.y, n.z, col.x, col.y, col.z, col.w});
-        pb_push_v(b, (ds_inst_vtx_t){c1 * r1, y1, s1 * r1, n.x, n.y, n.z, col.x, col.y, col.z, col.w});
-        pb_push_v(b, (ds_inst_vtx_t){c0 * r1, y1, s0 * r1, n.x, n.y, n.z, col.x, col.y, col.z, col.w});
+        pb_push_v(b, (ds_inst_vtx_t){cx0 + c0 * r0, y0, cz0 + s0 * r0, n.x, n.y, n.z, col_bot.x, col_bot.y, col_bot.z, col_bot.w});
+        pb_push_v(b, (ds_inst_vtx_t){cx0 + c1 * r0, y0, cz0 + s1 * r0, n.x, n.y, n.z, col_bot.x, col_bot.y, col_bot.z, col_bot.w});
+        pb_push_v(b, (ds_inst_vtx_t){cx1 + c1 * r1, y1, cz1 + s1 * r1, n.x, n.y, n.z, col_top.x, col_top.y, col_top.z, col_top.w});
+        pb_push_v(b, (ds_inst_vtx_t){cx1 + c0 * r1, y1, cz1 + s0 * r1, n.x, n.y, n.z, col_top.x, col_top.y, col_top.z, col_top.w});
         pb_push_i(b, k); pb_push_i(b, (uint16_t)(k + 2)); pb_push_i(b, (uint16_t)(k + 1));
         pb_push_i(b, k); pb_push_i(b, (uint16_t)(k + 3)); pb_push_i(b, (uint16_t)(k + 2));
     }
-    (void)base;
 }
 
-/* Add a faceted organic crown ellipsoid (icosahedron-like 2-band dome) for broadleaf trees & bushes. */
+/* Add a faceted asymmetric organic foliage cluster with radial bumpiness & deep canopy AO. */
 static void pb_add_crown(
     ds_proto_builder_t *b,
     ds_vec3_t c,
     float rx, float ry, float rz,
     int segs,
+    float phase,
     ds_vec4_t col
 ) {
-    /* 3 latitude rings + top & bottom poles -> lightweight 32-triangle organic crown */
-    const float lat[5] = {-1.0f, -0.45f, 0.15f, 0.68f, 1.0f};
-    const float rad[5] = {0.0f, 0.88f, 1.0f, 0.72f, 0.0f};
+    const float lat[5] = {-1.0f, -0.42f, 0.14f, 0.68f, 1.0f};
+    const float rad[5] = {0.0f, 0.86f, 1.0f, 0.72f, 0.0f};
     for (int r = 0; r < 4; ++r) {
         float y0 = c.y + lat[r] * ry;
         float y1 = c.y + lat[r + 1] * ry;
@@ -102,19 +103,23 @@ static void pb_add_crown(
         for (int i = 0; i < segs; ++i) {
             float a0 = (2.0f * DS_PI_F * (float)i) / (float)segs;
             float a1 = (2.0f * DS_PI_F * (float)(i + 1)) / (float)segs;
-            ds_vec3_t p00 = {c.x + cosf(a0) * rx * rr0, y0, c.z + sinf(a0) * rz * rr0};
-            ds_vec3_t p10 = {c.x + cosf(a1) * rx * rr0, y0, c.z + sinf(a1) * rz * rr0};
-            ds_vec3_t p11 = {c.x + cosf(a1) * rx * rr1, y1, c.z + sinf(a1) * rz * rr1};
-            ds_vec3_t p01 = {c.x + cosf(a0) * rx * rr1, y1, c.z + sinf(a0) * rz * rr1};
+            /* Organic angular lobe irregularity so crowns never read as smooth spheres */
+            float w0 = 1.0f + 0.12f * sinf(a0 * 3.0f + phase) + 0.07f * cosf(a0 * 5.0f - phase * 1.3f);
+            float w1 = 1.0f + 0.12f * sinf(a1 * 3.0f + phase) + 0.07f * cosf(a1 * 5.0f - phase * 1.3f);
+
+            ds_vec3_t p00 = {c.x + cosf(a0) * rx * rr0 * w0, y0, c.z + sinf(a0) * rz * rr0 * w0};
+            ds_vec3_t p10 = {c.x + cosf(a1) * rx * rr0 * w1, y0, c.z + sinf(a1) * rz * rr0 * w1};
+            ds_vec3_t p11 = {c.x + cosf(a1) * rx * rr1 * w1, y1, c.z + sinf(a1) * rz * rr1 * w1};
+            ds_vec3_t p01 = {c.x + cosf(a0) * rx * rr1 * w0, y1, c.z + sinf(a0) * rz * rr1 * w0};
 
             ds_vec3_t n00 = ds_vec3_norm(ds_vec3_sub(p00, c));
             ds_vec3_t n10 = ds_vec3_norm(ds_vec3_sub(p10, c));
             ds_vec3_t n11 = ds_vec3_norm(ds_vec3_sub(p11, c));
             ds_vec3_t n01 = ds_vec3_norm(ds_vec3_sub(p01, c));
 
-            /* Subtle vertical canopy AO: brighter top leaves, deeper underside */
-            float shade0 = 0.80f + 0.24f * (lat[r] * 0.5f + 0.5f);
-            float shade1 = 0.80f + 0.24f * (lat[r + 1] * 0.5f + 0.5f);
+            /* Deep internal canopy AO: rich shaded undersides, sunlit upper crown tips */
+            float shade0 = 0.68f + 0.38f * (lat[r] * 0.5f + 0.5f);
+            float shade1 = 0.68f + 0.38f * (lat[r + 1] * 0.5f + 0.5f);
             ds_vec4_t c0 = {col.x * shade0, col.y * shade0, col.z * shade0, 1.0f};
             ds_vec4_t c1 = {col.x * shade1, col.y * shade1, col.z * shade1, 1.0f};
 
@@ -156,46 +161,70 @@ static void upload_vegt_proto(const ds_proto_builder_t *b, ds_vegt_proto_t *out)
 }
 
 static void init_vegetation_prototypes(ds_renderer_t *r) {
-    ds_vec4_t bark = {0.34f, 0.24f, 0.16f, 1.0f};
-    ds_vec4_t oak_leaf = {0.22f, 0.48f, 0.19f, 1.0f};
-    ds_vec4_t oak_hi = {0.29f, 0.56f, 0.22f, 1.0f};
-    ds_vec4_t spruce = {0.14f, 0.34f, 0.17f, 1.0f};
-    ds_vec4_t shrub_c = {0.25f, 0.49f, 0.20f, 1.0f};
-    ds_vec4_t linden = {0.28f, 0.54f, 0.22f, 1.0f};
+    ds_vec4_t bark_dark = {0.26f, 0.20f, 0.14f, 1.0f};
+    ds_vec4_t bark      = {0.34f, 0.26f, 0.18f, 1.0f};
+    ds_vec4_t oak_deep  = {0.18f, 0.38f, 0.16f, 1.0f};
+    ds_vec4_t oak_mid   = {0.24f, 0.45f, 0.19f, 1.0f};
+    ds_vec4_t oak_sun   = {0.31f, 0.52f, 0.22f, 1.0f};
+    ds_vec4_t spruce_lo = {0.13f, 0.28f, 0.15f, 1.0f};
+    ds_vec4_t spruce_hi = {0.19f, 0.38f, 0.19f, 1.0f};
+    ds_vec4_t shrub_lo  = {0.21f, 0.39f, 0.17f, 1.0f};
+    ds_vec4_t shrub_hi  = {0.29f, 0.48f, 0.21f, 1.0f};
+    ds_vec4_t linden_lo = {0.21f, 0.41f, 0.18f, 1.0f};
+    ds_vec4_t linden_md = {0.27f, 0.49f, 0.21f, 1.0f};
+    ds_vec4_t linden_hi = {0.34f, 0.56f, 0.24f, 1.0f};
 
-    /* 0: Broadleaf European Oak / Beech */
+    /* 0: Hessian Broadleaf Oak / Beech (flared trunk, forked boughs & 6 asymmetric multi-lobe clusters) */
     {
         ds_proto_builder_t b = {};
-        pb_add_frustum(&b, 0.0f, 3.2f, 0.24f, 0.14f, 6, bark);
-        pb_add_crown(&b, (ds_vec3_t){0.0f, 5.2f, 0.0f}, 2.4f, 2.3f, 2.3f, 7, oak_leaf);
-        pb_add_crown(&b, (ds_vec3_t){0.9f, 6.2f, 0.6f}, 1.5f, 1.4f, 1.5f, 6, oak_hi);
-        pb_add_crown(&b, (ds_vec3_t){-0.8f, 5.8f, -0.5f}, 1.4f, 1.4f, 1.4f, 6, oak_leaf);
+        pb_add_frustum_off(&b, 0.0f, 0.0f, 0.0f, 0.04f, 1.4f, -0.02f, 0.34f, 0.22f, 6, bark_dark, bark);
+        pb_add_frustum_off(&b, 0.04f, 1.4f, -0.02f, -0.05f, 3.6f, 0.06f, 0.22f, 0.13f, 6, bark, bark);
+        pb_add_frustum_off(&b, 0.0f, 2.8f, 0.0f, 0.85f, 4.4f, 0.45f, 0.11f, 0.05f, 5, bark, bark_dark);
+        pb_add_frustum_off(&b, 0.0f, 2.9f, 0.0f, -0.82f, 4.5f, -0.40f, 0.11f, 0.05f, 5, bark, bark_dark);
+        pb_add_crown(&b, (ds_vec3_t){ 0.00f, 5.10f,  0.00f}, 2.15f, 1.95f, 2.05f, 7, 0.4f, oak_deep);
+        pb_add_crown(&b, (ds_vec3_t){ 1.25f, 5.40f,  0.65f}, 1.55f, 1.45f, 1.48f, 6, 1.7f, oak_mid);
+        pb_add_crown(&b, (ds_vec3_t){-1.18f, 5.20f, -0.58f}, 1.52f, 1.38f, 1.50f, 6, 3.1f, oak_mid);
+        pb_add_crown(&b, (ds_vec3_t){-0.45f, 5.55f,  1.15f}, 1.35f, 1.25f, 1.30f, 6, 4.4f, oak_deep);
+        pb_add_crown(&b, (ds_vec3_t){ 0.55f, 6.45f, -0.45f}, 1.48f, 1.32f, 1.42f, 6, 2.5f, oak_sun);
+        pb_add_crown(&b, (ds_vec3_t){-0.25f, 6.85f,  0.22f}, 1.22f, 1.15f, 1.18f, 6, 5.2f, oak_sun);
         upload_vegt_proto(&b, &r->vegt_proto[DS_VEGT_BROADLEAF]);
         free(b.v); free(b.idx);
     }
-    /* 1: Conifer Spruce / Pine (Hessian hills / Habichtswald) */
+    /* 1: Habichtswald Conifer Spruce / Pine (5 slightly offset tiered evergreen whorls) */
     {
         ds_proto_builder_t b = {};
-        pb_add_frustum(&b, 0.0f, 2.0f, 0.22f, 0.15f, 6, bark);
-        pb_add_frustum(&b, 1.6f, 5.0f, 2.15f, 0.45f, 7, spruce);
-        pb_add_frustum(&b, 4.1f, 7.6f, 1.65f, 0.32f, 7, spruce);
-        pb_add_frustum(&b, 6.6f, 10.2f, 1.10f, 0.06f, 7, spruce);
+        pb_add_frustum_off(&b, 0.0f, 0.0f, 0.0f, 0.0f, 2.4f, 0.0f, 0.25f, 0.14f, 6, bark_dark, bark);
+        pb_add_frustum_off(&b,  0.00f, 1.7f,  0.00f,  0.04f, 4.3f, -0.02f, 2.15f, 0.65f, 7, spruce_lo, spruce_lo);
+        pb_add_frustum_off(&b,  0.04f, 3.4f, -0.02f, -0.04f, 6.0f,  0.05f, 1.82f, 0.52f, 7, spruce_lo, spruce_hi);
+        pb_add_frustum_off(&b, -0.04f, 5.1f,  0.05f,  0.03f, 7.7f, -0.03f, 1.42f, 0.36f, 7, spruce_lo, spruce_hi);
+        pb_add_frustum_off(&b,  0.03f, 6.8f, -0.03f,  0.00f, 9.3f,  0.02f, 1.02f, 0.20f, 7, spruce_hi, spruce_hi);
+        pb_add_frustum_off(&b,  0.00f, 8.4f,  0.02f,  0.00f, 10.7f, 0.00f, 0.58f, 0.04f, 6, spruce_hi, spruce_hi);
         upload_vegt_proto(&b, &r->vegt_proto[DS_VEGT_CONIFER]);
         free(b.v); free(b.idx);
     }
-    /* 2: Roadside Hedge / Shrub */
+    /* 2: Roadside Hedge / Ornamental Shrub (4 irregular overlapping clusters) */
     {
         ds_proto_builder_t b = {};
-        pb_add_crown(&b, (ds_vec3_t){0.0f, 0.72f, 0.0f}, 1.15f, 0.85f, 1.10f, 6, shrub_c);
-        pb_add_crown(&b, (ds_vec3_t){0.55f, 0.65f, 0.35f}, 0.75f, 0.68f, 0.75f, 6, oak_hi);
+        pb_add_crown(&b, (ds_vec3_t){ 0.00f, 0.68f,  0.00f}, 1.12f, 0.78f, 1.02f, 6, 0.7f, shrub_lo);
+        pb_add_crown(&b, (ds_vec3_t){ 0.64f, 0.62f,  0.34f}, 0.78f, 0.64f, 0.74f, 6, 2.1f, shrub_hi);
+        pb_add_crown(&b, (ds_vec3_t){-0.58f, 0.56f, -0.28f}, 0.72f, 0.58f, 0.76f, 6, 3.8f, shrub_lo);
+        pb_add_crown(&b, (ds_vec3_t){ 0.12f, 0.96f, -0.18f}, 0.65f, 0.52f, 0.62f, 6, 5.0f, shrub_hi);
         upload_vegt_proto(&b, &r->vegt_proto[DS_VEGT_SHRUB]);
         free(b.v); free(b.idx);
     }
-    /* 3: Urban Street Tree (pruned German Allee linden/maple clearing road vehicles) */
+    /* 3: Baunatal Urban Avenue Linden / Maple (tall 3.6m clear trunk + forked boughs + 6-lobe natural crown) */
     {
         ds_proto_builder_t b = {};
-        pb_add_frustum(&b, 0.0f, 3.6f, 0.18f, 0.12f, 6, bark);
-        pb_add_crown(&b, (ds_vec3_t){0.0f, 5.4f, 0.0f}, 1.85f, 2.05f, 1.85f, 7, linden);
+        pb_add_frustum_off(&b, 0.0f, 0.0f, 0.0f, 0.02f, 1.5f, 0.01f, 0.24f, 0.16f, 6, bark_dark, bark);
+        pb_add_frustum_off(&b, 0.02f, 1.5f, 0.01f, -0.02f, 3.7f, -0.02f, 0.16f, 0.11f, 6, bark, bark);
+        pb_add_frustum_off(&b, 0.0f, 3.1f, 0.0f, 0.62f, 4.5f, 0.30f, 0.085f, 0.045f, 5, bark, bark_dark);
+        pb_add_frustum_off(&b, 0.0f, 3.2f, 0.0f, -0.55f, 4.6f, -0.35f, 0.085f, 0.045f, 5, bark, bark_dark);
+        pb_add_crown(&b, (ds_vec3_t){ 0.00f, 5.25f,  0.00f}, 1.58f, 1.65f, 1.52f, 7, 1.1f, linden_lo);
+        pb_add_crown(&b, (ds_vec3_t){ 0.92f, 5.35f,  0.42f}, 1.18f, 1.15f, 1.12f, 6, 2.4f, linden_md);
+        pb_add_crown(&b, (ds_vec3_t){-0.88f, 5.45f, -0.45f}, 1.15f, 1.22f, 1.10f, 6, 3.9f, linden_md);
+        pb_add_crown(&b, (ds_vec3_t){-0.32f, 5.50f,  0.88f}, 1.05f, 1.08f, 1.04f, 6, 0.3f, linden_lo);
+        pb_add_crown(&b, (ds_vec3_t){ 0.42f, 6.40f, -0.32f}, 1.18f, 1.12f, 1.14f, 6, 4.8f, linden_hi);
+        pb_add_crown(&b, (ds_vec3_t){-0.18f, 6.75f,  0.18f}, 0.98f, 0.95f, 0.96f, 6, 5.7f, linden_hi);
         upload_vegt_proto(&b, &r->vegt_proto[DS_VEGT_STREET_TREE]);
         free(b.v); free(b.idx);
     }
@@ -2448,7 +2477,10 @@ static void render_scene_pass(
     glEnable(GL_CULL_FACE);
 
     ds_gfx_quality_t q = settings ? settings->gfx_quality : DS_GFX_MEDIUM;
-    float base_fog = (q == DS_GFX_LOW) ? 0.0028f : ((q == DS_GFX_HIGH) ? 0.00088f : 0.00145f);
+    const ds_city_style_t *cstyle = ds_city_style_active();
+    float base_fog = (q == DS_GFX_LOW)
+        ? cstyle->fog_density_low
+        : ((q == DS_GFX_HIGH) ? cstyle->fog_density_high : cstyle->fog_density_med);
     float fog_density = (weather != nullptr && weather->fog_density > base_fog) ? weather->fog_density : base_fog;
     float wetness = weather ? weather->wetness : 0.0f;
     float snow_cover = weather ? weather->snow_cover : 0.0f;

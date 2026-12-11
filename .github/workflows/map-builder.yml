@@ -12,10 +12,15 @@ on:
         description: "Bounding box: min_lat,min_lon,max_lat,max_lon"
         default: "51.235,9.380,51.335,9.530"
         required: true
+      style:
+        description: "Reusable city visual style preset"
+        default: "german-city"
+        required: true
   push:
     branches: [main]
     paths:
       - "tools/map-builder/**"
+      - "assets/styles/**"
       - "src/map/dsmt_format.*"
       - ".github/workflows/map-builder.yml"
 
@@ -70,10 +75,10 @@ jobs:
           BBOX="${{ github.event.inputs.bbox || '51.235,9.380,51.335,9.530' }}"
           IFS=',' read -r MIN_LAT MIN_LON MAX_LAT MAX_LON <<< "$BBOX"
           if [ ! -s map-work/hessen-latest.osm.pbf ]; then
-            (curl -fSL --retry 4 --retry-delay 8 --retry-all-errors -A "DriveSim2-MapBuilder/0.6.3" \
+            (curl -fSL --retry 4 --retry-delay 8 --retry-all-errors -A "DriveSim2-MapBuilder/0.6.7" \
               https://download.geofabrik.de/europe/germany/hessen-latest.osm.pbf \
               -o map-work/hessen.tmp \
-            || curl -fSL --retry 4 --retry-delay 8 --retry-all-errors -A "DriveSim2-MapBuilder/0.6.3" \
+            || curl -fSL --retry 4 --retry-delay 8 --retry-all-errors -A "DriveSim2-MapBuilder/0.6.7" \
               https://download.openstreetmap.fr/extracts/europe/germany/hessen-latest.osm.pbf \
               -o map-work/hessen.tmp)
             mv map-work/hessen.tmp map-work/hessen-latest.osm.pbf
@@ -85,11 +90,12 @@ jobs:
             -o map-work/region.osm
           ls -lh map-work/region.osm
 
-      - name: Compile .dsmt v1 tiles (HVBG DGM1 + LoD2 + DOP20 WebP + PTST/PTSH), routing graph & search index
+      - name: Compile .dsmt v1 tiles (HVBG DGM1 + LoD2 + DOP20 WebP + German City Style + PTST/PTSH)
         run: |
           mkdir -p map-pages map-work/hvbg-cache
           REGION="${{ github.event.inputs.region || 'de-he-baunatal-kassel' }}"
           BBOX="${{ github.event.inputs.bbox || '51.235,9.380,51.335,9.530' }}"
+          STYLE="${{ github.event.inputs.style || 'german-city' }}"
           python3 -u tools/map-builder/fetch_osm.py \
             --osm map-work/region.osm \
             --writer build-tools/dsmt_writer \
@@ -98,6 +104,7 @@ jobs:
             --country DE \
             --zoom 15 \
             --bbox "$BBOX" \
+            --style "$STYLE" \
             --hvbg-cache map-work/hvbg-cache
           ls -lh map-pages/
           du -sh map-pages/

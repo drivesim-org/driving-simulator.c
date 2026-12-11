@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-"""DriveSim 2 v0.6.3 — Official HVBG Open Data (DGM1 + LoD2 + DOP20) + OSM + NVV/GTFS -> .dsmt v1 & routing graph builder.
+"""DriveSim 2 v0.6.7 — Official HVBG Open Data (DGM1 + LoD2 + DOP20) + OSM + NVV/GTFS + German City Style -> .dsmt v1 & routing graph builder.
 
-Covers Baunatal <-> Kassel & Hesse using official HVBG Open Data (dl-de/zero-2-0):
+Covers Baunatal <-> Kassel & Hesse using official HVBG Open Data (dl-de/zero-2-0) and reusable
+city visual presets (default: 'german-city', defined in assets/styles/german_city_style.json):
 - Official HVBG DGM1 1 m bare-earth LiDAR terrain downsampled to ~4 m (193x193) DEMH grids
   with light pre-smoothing BEFORE road generation and 0.000 m tile seams
 - Strict road-to-ground binding & German RASt 06 road widths/surfaces: 5-8 m road tessellation,
   every regular road vertex strictly bound to rendered DEMH triangles + 0.08 m (bare OSM layer=*
-  without bridge=*/tunnel=* ignored)
+  without bridge=*/tunnel=* ignored), plus cobblestone Mittelstreifen & red Radweg flags
 - Real bridges (bridge=* only) with DGM1 embankment-aware decks & smooth 20-30 m approach ramps
-- Official HVBG LoD2 3D cadastral buildings (true eave/ridge heights & pitched roofs) merged with OSM
+- Official HVBG LoD2 3D cadastral buildings (true eave/ridge heights & pitched roofs) enriched with
+  OSM material/commercial/civic tags and German City Style plaster/Klinker/commercial palettes
 - Official HVBG DOP20 20 cm aerial orthophotos compressed to compact WebP terrain textures
+- Street environment props: slender modern streetlamps, non-uniform varied trees, pedestrian
+  railings near zebra crossings/stops, plaza bollards, and NVV/KVG transit shelters
 - Real NVV/KVG GTFS/OSM timetable chunk (PTSH) driving schedule-synced buses/trams & stop DFI displays
 - Emits .dsmt v1 tiles (DEMH, BLDG, ROAD, SIGN, TLGT, XING, VEGT, PROP, POIS, PTST, PTSH),
   routing_graph.dsrg, search_index.json & manifest.json
@@ -49,6 +53,7 @@ except ImportError:
 _SCRIPT_DIR = Path(__file__).resolve().parent
 if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
+import city_style  # noqa: E402
 import hvbg_data  # noqa: E402
 
 ELEV_REF_M = 200.0
@@ -127,6 +132,9 @@ FLAG_CURBS = 1 << 6
 FLAG_PRIORITY = 1 << 7
 FLAG_LIT = 1 << 8
 FLAG_RAMP = 1 << 9
+FLAG_MEDIAN = 1 << 10
+FLAG_CYCLEWAY_L = 1 << 11
+FLAG_CYCLEWAY_R = 1 << 12
 
 SIGN_STOP = 1
 SIGN_GIVE_WAY = 2
@@ -1767,9 +1775,12 @@ def build_tiles(
     hvbg_lod2_dir: Path | None = None,
     use_dop20: bool = True,
     dem_grid: int = DEM_GRID,
+    style_id: str = "german-city",
 ) -> None:
     min_lat, min_lon, max_lat, max_lon = bbox
     t_build_start = time.monotonic()
+    style = city_style.load_city_style(style_id)
+    print(f"[map-builder] Active visual preset: {style.name} ({style.id} v{style.version})", flush=True)
     gtfs_info = load_gtfs_enrichment(gtfs_path)
 
     tx_min, ty_max = geo_to_tile(min_lat, min_lon, zoom)
@@ -2106,6 +2117,48 @@ def build_tiles(
                 flags |= FLAG_SIDEWALK_L | FLAG_CURBS
             elif sw == "right":
                 flags |= FLAG_SIDEWALK_R | FLAG_CURBS
+
+        # German City Style: flush cobblestone Mittelstreifen median on wide urban boulevards
+        # (including Friedrich-Ebert-Allee, Kirchbaunaer Strasse & Heinrich-Nordhoff-Strasse per DVR spec)
+        name_low = tags.get("name", "").lower()
+        is_baunatal_blvd = any(
+            k in name_low for k in ("friedrich-ebert-allee", "kirchbaunaer", "heinrich-nordhoff")
+        )
+        if not is_elevated and not oneway and not roundabout and rclass in (3, 4, 5):
+            if (
+                width_m >= style.median_min_road_width_m
+                or tags.get("divider") in ("yes", "paved", "median")
+                or (is_baunatal_blvd and rclass in (3, 4))
+            ):
+                flags |= FLAG_MEDIAN
+                if is_baunatal_blvd and width_m < 8.8:
+                    width_m = 9.0  # DVR spec: 2x 3.25m lanes + 2.50m flush paved Mittelstreifen
+
+        # Dedicated red/paved German side-space cycleways (Radwege) from OSM tags or urban arterials
+        if not is_elevated and (flags & FLAG_CURBS) != 0:
+            cw_all = tags.get("cycleway", "").lower()
+            cw_both = tags.get("cycleway:both", "").lower()
+            cw_l = tags.get("cycleway:left", "").lower()
+            cw_r = tags.get("cycleway:right", "").lower()
+            cw_yes = ("track", "lane", "separate", "shared_lane", "yes")
+            if cw_all in cw_yes or cw_both in cw_yes:
+                flags |= FLAG_CYCLEWAY_L | FLAG_CYCLEWAY_R
+            else:
+                if cw_l in cw_yes:
+                    flags |= FLAG_CYCLEWAY_L
+                if cw_r in cw_yes:
+                    flags |= FLAG_CYCLEWAY_R
+                # Default German City Style: urban primary/secondary boulevards with sidewalks include side Radwege
+                if (
+                    (flags & (FLAG_CYCLEWAY_L | FLAG_CYCLEWAY_R)) == 0
+                    and rclass in (3, 4)
+                    and speed <= 55
+                    and (flags & FLAG_SIDEWALK_L) != 0
+                    and (flags & FLAG_SIDEWALK_R) != 0
+                    and cw_all != "no"
+                    and cw_both != "no"
+                ):
+                    flags |= FLAG_CYCLEWAY_L | FLAG_CYCLEWAY_R
 
         parsed_roads.append({
             "id": r["id"],
@@ -3219,11 +3272,16 @@ def build_tiles(
                     )
                     bucket.roads.append(line)
 
-                    # Procedural German roadside props (Laternen, Leitpfosten, Leitplanken) & avenue trees
+                    # Procedural German City Style roadside furniture (Laternen, Leitpfosten, Leitplanken, Poller) & varied trees
                     dist_acc = 0.0
-                    next_lamp = 18.0
+                    lamp_step = style.lamp_spacing_arterial_m if rclass in (3, 4, 5) else style.lamp_spacing_residential_m
+                    tree_step = style.avenue_tree_spacing_m
+                    next_lamp = 14.0
                     next_post = 25.0
-                    next_tree = 22.0
+                    next_tree = 18.0
+                    next_bollard = 6.0
+                    lamp_side_idx = 0
+                    tree_side_idx = 0
                     for i in range(len(local_pts) - 1):
                         x0, y0, z0 = local_pts[i]
                         x1, y1, z1 = local_pts[i + 1]
@@ -3236,15 +3294,20 @@ def build_tiles(
                         seg_yaw = heading_yaw_from_vec(ux, uz)
 
                         if (flags & FLAG_LIT) and rclass in (3, 4, 5, 6):
-                            lamp_off = (width_m * 0.5 + 0.35) if is_elevated else (width_m * 0.5 + 1.35)
+                            has_cy = (flags & (FLAG_CYCLEWAY_L | FLAG_CYCLEWAY_R)) != 0
+                            base_off = width_m * 0.5 + (0.35 if is_elevated else (2.75 if has_cy else 1.45))
                             while next_lamp < dist_acc + slen:
                                 t = (next_lamp - dist_acc) / slen
-                                px = x0 + dx * t + rx * lamp_off
+                                # Alternate sides on wide German boulevards with medians for balanced illumination
+                                sgn_l = (-1.0 if (lamp_side_idx % 2 == 1) else 1.0) if (flags & FLAG_MEDIAN) else 1.0
+                                lyaw = heading_yaw_from_vec(-rx * sgn_l, -rz * sgn_l)
+                                px = x0 + dx * t + rx * (sgn_l * base_off)
                                 py = y0 + dy * t
-                                pz = z0 + dz * t + rz * lamp_off
+                                pz = z0 + dz * t + rz * (sgn_l * base_off)
                                 if abs(px) < 385.0 and abs(pz) < 385.0:
-                                    bucket.props.append(f"PROP\t{px:.2f}\t{py:.2f}\t{pz:.2f}\t{seg_yaw:.3f}\t0")
-                                next_lamp += 34.0
+                                    bucket.props.append(f"PROP\t{px:.2f}\t{py:.2f}\t{pz:.2f}\t{lyaw:.3f}\t0")
+                                lamp_side_idx += 1
+                                next_lamp += lamp_step
 
                         if not is_elevated and rclass in (1, 2, 3, 4) and (flags & FLAG_CURBS) == 0:
                             while next_post < dist_acc + slen:
@@ -3268,16 +3331,44 @@ def build_tiles(
                                     if abs(px) < 385.0 and abs(pz) < 385.0:
                                         bucket.props.append(f"PROP\t{px:.2f}\t{py:.2f}\t{pz:.2f}\t{seg_yaw:.3f}\t2")
 
-                        if not is_elevated and (flags & FLAG_RAMP) == 0 and rclass in (3, 4, 5) and len(bucket.vegts) < 280:
+                        # Urban bollards (Poller) along pedestrian plazas / Marktplatz borders
+                        if style.bollards_on_plazas and not is_elevated and rclass == 10:
+                            while next_bollard < dist_acc + slen:
+                                t = (next_bollard - dist_acc) / slen
+                                for sgn in (-1.0, 1.0):
+                                    px = x0 + dx * t + rx * sgn * (width_m * 0.5 + 0.35)
+                                    py = y0 + dy * t
+                                    pz = z0 + dz * t + rz * sgn * (width_m * 0.5 + 0.35)
+                                    if abs(px) < 385.0 and abs(pz) < 385.0:
+                                        bucket.props.append(f"PROP\t{px:.2f}\t{py:.2f}\t{pz:.2f}\t{seg_yaw:.3f}\t4")
+                                next_bollard += 14.0
+
+                        # Diverse multi-species urban street trees & roadside shrubs along arterials & avenues
+                        if (
+                            not is_elevated
+                            and (flags & FLAG_RAMP) == 0
+                            and rclass in (3, 4, 5, 6)
+                            and len(bucket.vegts) < style.max_trees_per_tile
+                        ):
+                            has_cy = (flags & (FLAG_CYCLEWAY_L | FLAG_CYCLEWAY_R)) != 0
+                            tree_off = width_m * 0.5 + (4.2 if has_cy else 3.0)
+                            eff_step = tree_step if rclass in (3, 4, 5) else (tree_step * 1.65)
                             while next_tree < dist_acc + slen:
                                 t = (next_tree - dist_acc) / slen
-                                px = x0 + dx * t - rx * (width_m * 0.5 + 2.8)
+                                sgn_t = -1.0 if (tree_side_idx % 2 == 0) else 1.0
+                                px = x0 + dx * t + rx * (sgn_t * tree_off)
                                 py = y0 + dy * t
-                                pz = z0 + dz * t - rz * (width_m * 0.5 + 2.8)
+                                pz = z0 + dz * t + rz * (sgn_t * tree_off)
                                 if abs(px) < 380.0 and abs(pz) < 380.0:
-                                    sc = 0.85 + ((pr["id"] + int(next_tree)) % 35) * 0.01
-                                    bucket.vegts.append(f"VEGT\t{px:.2f}\t{py:.2f}\t{pz:.2f}\t{sc:.2f}\t{(next_tree * 0.7) % 6.28:.2f}\t3")
-                                next_tree += 38.0
+                                    tseed = pr["id"] * 13 + int(next_tree) * 7 + tree_side_idx * 19
+                                    sc = style.tree_scale(tseed)
+                                    # Natural urban species mix: linden/maple avenue (3), broadleaf oak (0), ornamental shrub (2)
+                                    mod10 = abs(tseed) % 10
+                                    tkind = 3 if mod10 < 6 else (0 if mod10 < 9 else 2)
+                                    tyaw = ((tseed * 37) % 628) * 0.01
+                                    bucket.vegts.append(f"VEGT\t{px:.2f}\t{py:.2f}\t{pz:.2f}\t{sc:.2f}\t{tyaw:.2f}\t{tkind}")
+                                tree_side_idx += 1
+                                next_tree += eff_step
 
                         dist_acc += slen
 
@@ -3308,7 +3399,25 @@ def build_tiles(
     print(f"[map-builder] Bridges/elevated ways: {elevated_bridge_count}, ramped approach ways: {ramped_road_count}")
 
     # 2. Buildings using final conformed global DEMH: Official HVBG LoD2 primary + OSM fallback
-    osm_meta_grid: dict[tuple[int, int], list[tuple[float, float, str, int | None]]] = defaultdict(list)
+    def classify_osm_bldg_type(btags: dict[str, str]) -> int:
+        bt = btags.get("building", "yes").lower()
+        mat = btags.get("building:material", "").lower()
+        has_shop = bool(btags.get("shop")) or btags.get("amenity", "").lower() in (
+            "bank", "pharmacy", "cafe", "restaurant", "fast_food", "bakery", "post_office", "cinema", "marketplace"
+        )
+        if bt in ("public", "civic", "school", "church", "kindergarten", "hospital", "university", "townhall"):
+            return city_style.BLDG_CIVIC
+        if btags.get("amenity", "").lower() in ("townhall", "school", "library", "public_building", "community_centre"):
+            return city_style.BLDG_CIVIC
+        if has_shop or bt in ("commercial", "retail", "office", "supermarket", "hotel", "kiosk"):
+            return city_style.BLDG_COMMERCIAL
+        if bt in ("industrial", "warehouse", "garage", "garages", "shed", "carport", "manufacture", "hangar"):
+            return city_style.BLDG_INDUSTRIAL
+        if mat in ("brick", "clinker", "klinker", "masonry"):
+            return city_style.BLDG_RESIDENTIAL_KLINKER
+        return city_style.BLDG_RESIDENTIAL_PLASTER
+
+    osm_meta_grid: dict[tuple[int, int], list[tuple[float, float, str, int | None, int | None, str]]] = defaultdict(list)
     for b in buildings:
         bcoords = [nodes[nid] for nid in b["nds"] if nid in nodes]
         if len(bcoords) < 4:
@@ -3322,14 +3431,28 @@ def build_tiles(
         btags = b["tags"]
         bname = sanitize_tab(btags.get("name"))
         bcol = parse_color_hex(btags.get("building:colour"), b["id"]) if btags.get("building:colour") else None
-        if bname or bcol is not None:
+        bmat = btags.get("building:material", "").lower()
+        otype = classify_osm_bldg_type(btags)
+        explicit_type = otype if (
+            btags.get("building", "yes").lower() != "yes" or btags.get("shop") or btags.get("amenity") or bmat
+        ) else None
+        if bname or bcol is not None or explicit_type is not None or bmat:
             gx_b = int(math.floor(clon * reg_m_lon / 10.0))
             gz_b = int(math.floor(clat * reg_m_lat / 10.0))
-            osm_meta_grid[(gx_b, gz_b)].append((clat, clon, bname, bcol))
+            osm_meta_grid[(gx_b, gz_b)].append((clat, clon, bname, bcol, explicit_type, bmat))
+
+    # Also mark HVBG LoD2 buildings hosting commercial OSM shop/food/bank POI nodes inside their footprint
+    poi_comm_grid: dict[tuple[int, int], list[tuple[float, float, int]]] = defaultdict(list)
+    for po in pois_raw:
+        if po["cat"] in (POI_SHOP, POI_FOOD, POI_GOV):
+            gx_p = int(math.floor(po["lon"] * reg_m_lon / 12.0))
+            gz_p = int(math.floor(po["lat"] * reg_m_lat / 12.0))
+            pt_type = city_style.BLDG_CIVIC if po["cat"] == POI_GOV else city_style.BLDG_COMMERCIAL
+            poi_comm_grid[(gx_p, gz_p)].append((po["lat"], po["lon"], pt_type))
 
     lod2_occupied: dict[tuple[int, int], list[tuple[float, float]]] = defaultdict(list)
     lod2_emitted = 0
-    for lb in lod2_prov.buildings:
+    for lb_idx, lb in enumerate(lod2_prov.buildings):
         coords = lb.coords
         if len(coords) < 3:
             continue
@@ -3347,27 +3470,61 @@ def build_tiles(
         eave_h = max(2.4, min(68.0, lb.eave_height_m))
         ridge_dm = max(0, min(255, int(round(lb.ridge_rise_m * 10.0))))
         name = sanitize_tab(lb.name)
-        color_rgb = lb.color_rgb
 
-        # Inherit rich OSM building name/color when matching centroid within 7m
+        # Normalize cached LoD2 bldg_type (handles both v0.6.2 1..3 cache and v0.6.7 1..5 cache cleanly!)
+        btype_cur = lb.bldg_type
+        if btype_cur == 2 and eave_h < 5.5 and lb.roof_shape == 0:
+            btype_cur = city_style.BLDG_INDUSTRIAL
+        mat_hint = ""
+        osm_col_override: int | None = None
+
+        # Inherit rich OSM building name, explicit colour, material & commercial/civic function within 7m
         gx_l = int(math.floor(clon * reg_m_lon / 10.0))
         gz_l = int(math.floor(clat * reg_m_lat / 10.0))
         best_md = 7.0
         for dx_g in (-1, 0, 1):
             for dz_g in (-1, 0, 1):
-                for (ola, olo, onm, ocol) in osm_meta_grid.get((gx_l + dx_g, gz_l + dz_g), ()):
+                for (ola, olo, onm, ocol, otype, omat) in osm_meta_grid.get((gx_l + dx_g, gz_l + dz_g), ()):
                     dm = math.hypot((olo - clon) * reg_m_lon, (ola - clat) * reg_m_lat)
                     if dm < best_md:
                         best_md = dm
                         if not name and onm:
                             name = onm
                         if ocol is not None:
-                            color_rgb = ocol
+                            osm_col_override = ocol
+                        if otype is not None:
+                            btype_cur = otype
+                        if omat:
+                            mat_hint = omat
+
+        # Promote buildings hosting shop/cafe/townhall POIs to commercial/civic (ground-floor Schaufenster!)
+        if btype_cur in (city_style.BLDG_RESIDENTIAL_PLASTER, city_style.BLDG_RESIDENTIAL_KLINKER):
+            gx_p = int(math.floor(clon * reg_m_lon / 12.0))
+            gz_p = int(math.floor(clat * reg_m_lat / 12.0))
+            for dx_g in (-1, 0, 1):
+                for dz_g in (-1, 0, 1):
+                    for (pla, plo, ptype) in poi_comm_grid.get((gx_p + dx_g, gz_p + dz_g), ()):
+                        if math.hypot((plo - clon) * reg_m_lon, (pla - clat) * reg_m_lat) < 9.5:
+                            btype_cur = ptype
+                            break
+                    else:
+                        continue
+                    break
+                else:
+                    continue
+                break
+
+        # Normalize residential subtype before applying the active style preset so klinker_brick_ratio is exact
+        if btype_cur == city_style.BLDG_RESIDENTIAL_KLINKER and not mat_hint:
+            btype_cur = city_style.BLDG_RESIDENTIAL_PLASTER
+        bseed = sum(ord(ch) for ch in (lb.bldg_id or "")) + lb_idx * 17 + int(abs(clat * 1e5 + clon * 1e5))
+        styled_col, btype_final = style.pick_facade(btype_cur, bseed, mat_hint)
+        color_rgb = osm_col_override if osm_col_override is not None else styled_col
 
         pts_str = ";".join(f"{x:.2f},{z:.2f}" for (x, z) in local_pts)
         get_bucket(tx, ty).bldgs.append(
             f"BLDG\t{base_y:.2f}\t{eave_h:.2f}\t{min(255, max(1, lb.levels))}\t{lb.roof_shape}\t"
-            f"{lb.bldg_type}\t{color_rgb:06x}\t{name}\t{len(local_pts)}\t{pts_str}\t{ridge_dm}"
+            f"{btype_final}\t{color_rgb:06x}\t{name}\t{len(local_pts)}\t{pts_str}\t{ridge_dm}"
         )
         lod2_emitted += 1
         occ_gx = int(math.floor(clon * reg_m_lon / 6.0))
@@ -3437,11 +3594,9 @@ def build_tiles(
                 height -= roof_h
         else:
             ridge_dm = 0
-        bldg_type_code = (
-            2 if btype_str in ("industrial", "warehouse", "commercial", "retail", "office", "supermarket", "garage", "garages")
-            else (3 if btype_str in ("public", "civic", "school", "church", "kindergarten", "hospital") else 1)
-        )
-        color_rgb = parse_color_hex(tags.get("building:colour"), b["id"])
+        raw_btype = classify_osm_bldg_type(tags)
+        styled_col, bldg_type_code = style.pick_facade(raw_btype, b["id"], tags.get("building:material", ""))
+        color_rgb = parse_color_hex(tags.get("building:colour"), b["id"]) if tags.get("building:colour") else styled_col
         name = sanitize_tab(tags.get("name"))
         pts_str = ";".join(f"{x:.2f},{z:.2f}" for (x, z) in local_pts)
         get_bucket(tx, ty).bldgs.append(
@@ -3466,8 +3621,8 @@ def build_tiles(
             lx, lz = to_local(lat, lon, olat, olon, m_lat, m_lon)
             ly = global_dem.sample_bilinear(lat, lon)
             leaf = tags.get("leaf_type", "")
-            kind = 1 if leaf == "needleleaved" else 0
-            scale = 0.85 + (nid % 45) * 0.012
+            kind = 1 if leaf == "needleleaved" else (3 if (nid % 3 == 0) else 0)
+            scale = style.tree_scale(nid)
             yaw = (nid % 628) * 0.01
             get_bucket(tx, ty).vegts.append(f"VEGT\t{lx:.2f}\t{ly:.2f}\t{lz:.2f}\t{scale:.2f}\t{yaw:.2f}\t{kind}")
 
@@ -3580,9 +3735,16 @@ def build_tiles(
             get_bucket(tx, ty).signs.append(f"SIGN\t{nx - ux * 3.0 + rx * (rw * 0.5 + 1.0):.2f}\t{ny:.2f}\t{nz - uz * 3.0 + rz * (rw * 0.5 + 1.0):.2f}\t{face_yaw:.4f}\t{SIGN_GIVE_WAY}\t0\t0\tDE:205")
         elif hw == "crossing":
             is_zebra = tags.get("crossing") in ("zebra", "uncontrolled", "marked") or tags.get("crossing:markings") == "zebra"
-            get_bucket(tx, ty).xings.append(f"XING\t{nx:.2f}\t{ny:.2f}\t{nz:.2f}\t{heading_yaw_from_vec(ux, uz):.4f}\t{rw:.2f}\t{0 if is_zebra else 1}")
+            road_yaw = heading_yaw_from_vec(ux, uz)
+            get_bucket(tx, ty).xings.append(f"XING\t{nx:.2f}\t{ny:.2f}\t{nz:.2f}\t{road_yaw:.4f}\t{rw:.2f}\t{0 if is_zebra else 1}")
             if is_zebra:
                 get_bucket(tx, ty).signs.append(f"SIGN\t{nx - ux * 3.5 + rx * (rw * 0.5 + 1.0):.2f}\t{ny:.2f}\t{nz - uz * 3.5 + rz * (rw * 0.5 + 1.0):.2f}\t{face_yaw:.4f}\t{SIGN_ZEBRA}\t0\t0\tDE:350")
+                if style.railings_near_crossings and len(get_bucket(tx, ty).props) < 380:
+                    # Place white-and-red German pedestrian safety railings along approach curbs ahead of crossing
+                    for r_side in (-1.0, 1.0):
+                        rx_p = nx - ux * (3.6 * r_side) + rx * (r_side * (rw * 0.5 + 0.58))
+                        rz_p = nz - uz * (3.6 * r_side) + rz * (r_side * (rw * 0.5 + 0.58))
+                        get_bucket(tx, ty).props.append(f"PROP\t{rx_p:.2f}\t{ny:.2f}\t{rz_p:.2f}\t{road_yaw:.3f}\t3")
         elif "274" in tsign:
             spd = parse_int(tsign.split("274")[-1], 50)
             if spd not in (10, 20, 30, 40, 50, 60, 70, 80, 100, 120):
@@ -3635,6 +3797,15 @@ def build_tiles(
         bkt.pt_stops.append(
             f"PTSTOP\t{lx:.2f}\t{ly:.2f}\t{lz:.2f}\t{yaw:.3f}\t{sn['kind']}\t{sn['shelter']}\t{sn['name']}"
         )
+        if style.railings_near_crossings and len(bkt.props) < 380:
+            # Protective urban Absperrgeländer framing the approach side of transit platforms
+            st_fx = math.sin(yaw)
+            st_fz = -math.cos(yaw)
+            st_rx = math.cos(yaw)
+            st_rz = math.sin(yaw)
+            rl_x = lx - st_fx * 3.25 + st_rx * 1.45
+            rl_z = lz - st_fz * 3.25 + st_rz * 1.45
+            bkt.props.append(f"PROP\t{rl_x:.2f}\t{ly:.2f}\t{rl_z:.2f}\t{yaw:.3f}\t3")
         sid = len(emitted_stops)
         emitted_stops.append({
             "sid": sid, "tx": tx, "ty": ty, "stop_idx": stop_idx,
@@ -3960,7 +4131,13 @@ def build_tiles(
     manifest = {
         "format": "dsmt",
         "format_version": 1,
-        "engine_version": "0.6.3",
+        "engine_version": "0.6.7",
+        "style_preset": style.id,
+        "style_name": style.name,
+        "pilot_area": {
+            "name": style.reference_city,
+            "bbox": list(style.pilot_bbox),
+        },
         "zoom": zoom,
         "dem_grid": global_dem.dem_grid,
         "elev_ref_m": ELEV_REF_M,
@@ -4052,7 +4229,7 @@ def build_tiles(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="DriveSim 2 v0.6.3 Map Builder (HVBG Open Data + OSM + NVV/GTFS -> .dsmt + .webp + DSRG)")
+    ap = argparse.ArgumentParser(description="DriveSim 2 v0.6.7 Map Builder (HVBG Open Data + OSM + NVV/GTFS + German City Style -> .dsmt + .webp + DSRG)")
     ap.add_argument("--osm", required=True, type=Path)
     ap.add_argument("--writer", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
@@ -4060,6 +4237,8 @@ def main() -> int:
     ap.add_argument("--country", default="DE")
     ap.add_argument("--zoom", type=int, default=15)
     ap.add_argument("--bbox", default="51.235,9.380,51.335,9.530", help="min_lat,min_lon,max_lat,max_lon")
+    ap.add_argument("--style", default="german-city", help="Reusable city visual style preset (default: german-city)")
+    ap.add_argument("--pilot-baunatal", action="store_true", help="Build the ~1.1x1.1 km central Baunatal reference pilot square (Marktplatz / Friedrich-Ebert-Allee / Altenbauna)")
     ap.add_argument("--gtfs", type=Path, default=None, help="Optional static GTFS zip for headsign/color enrichment")
     ap.add_argument("--no-dem", action="store_true")
     ap.add_argument("--no-hvbg", action="store_true", help="Disable HVBG DGM1/LoD2/DOP20 open data (use Terrarium/OSM fallback)")
@@ -4070,9 +4249,13 @@ def main() -> int:
     ap.add_argument("--dem-grid", type=int, default=DEM_GRID, help=f"DEMH grid vertices per tile side (default: {DEM_GRID})")
     args = ap.parse_args()
 
-    parts = [float(x) for x in args.bbox.split(",")]
-    if len(parts) != 4:
-        return 2
+    if args.pilot_baunatal:
+        bbox = city_style.BAUNATAL_PILOT_BBOX
+    else:
+        parts = [float(x) for x in args.bbox.split(",")]
+        if len(parts) != 4:
+            return 2
+        bbox = (parts[0], parts[1], parts[2], parts[3])
 
     build_tiles(
         osm_path=args.osm,
@@ -4081,7 +4264,7 @@ def main() -> int:
         region_id=args.region,
         country_iso=args.country,
         zoom=args.zoom,
-        bbox=(parts[0], parts[1], parts[2], parts[3]),
+        bbox=bbox,
         use_dem=not args.no_dem,
         gtfs_path=args.gtfs,
         use_hvbg=not args.no_hvbg,
@@ -4090,6 +4273,7 @@ def main() -> int:
         hvbg_lod2_dir=args.hvbg_lod2_dir,
         use_dop20=not args.no_dop20,
         dem_grid=args.dem_grid,
+        style_id=args.style,
     )
     return 0
 

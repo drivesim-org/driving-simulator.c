@@ -2,6 +2,7 @@
 /* DriveSim 2: Your Streets — Astronomical solar position and sky lighting */
 
 #include "core/sun.h"
+#include "render/city_style.h"
 #include <math.h>
 
 static double ds_julian_day(ds_utc_datetime_t utc) {
@@ -33,26 +34,27 @@ static ds_sun_state_t ds_sun_fill_lighting(float elev_deg, float azim_deg) {
 
     float day = ds_clampf((elev_deg + 4.0f) / 18.0f, 0.0f, 1.0f);
     float twilight = ds_clampf(1.0f - fabsf(elev_deg - 2.0f) / 12.0f, 0.0f, 1.0f);
+    const ds_city_style_t *style = ds_city_style_active();
 
-    /* Crisp summer daylight transitioning smoothly through warm golden twilight to moonlit night. */
+    /* Natural North European daylight from active city style preset (German City Style). */
     ds_vec3_t night_zenith = {0.03f, 0.05f, 0.12f};
-    ds_vec3_t day_zenith = {0.26f, 0.54f, 0.88f};
+    ds_vec3_t day_zenith = style->day_sky_zenith;
     ds_vec3_t sky_zenith = ds_vec3_lerp(night_zenith, day_zenith, day);
 
     ds_vec3_t night_horizon = {0.07f, 0.10f, 0.19f};
-    ds_vec3_t day_horizon = {0.72f, 0.86f, 0.98f};
-    ds_vec3_t dusk_horizon = {0.95f, 0.56f, 0.30f};
+    ds_vec3_t day_horizon = style->day_sky_horizon;
+    ds_vec3_t dusk_horizon = {0.94f, 0.57f, 0.32f};
     ds_vec3_t sky_horizon = ds_vec3_lerp(night_horizon, day_horizon, day);
     sky_horizon = ds_vec3_lerp(sky_horizon, dusk_horizon, twilight * 0.65f);
 
     ds_vec3_t night_sun = {0.14f, 0.18f, 0.28f};
-    ds_vec3_t day_sun = {1.00f, 0.97f, 0.90f};
-    ds_vec3_t dusk_sun = {1.00f, 0.64f, 0.34f};
+    ds_vec3_t day_sun = style->day_sun_color;
+    ds_vec3_t dusk_sun = {1.00f, 0.65f, 0.36f};
     ds_vec3_t sun_col = ds_vec3_lerp(night_sun, day_sun, day);
     sun_col = ds_vec3_lerp(sun_col, dusk_sun, twilight * 0.55f);
 
     ds_vec3_t night_amb = {0.11f, 0.14f, 0.22f};
-    ds_vec3_t day_amb = {0.60f, 0.61f, 0.63f};
+    ds_vec3_t day_amb = ds_vec3_lerp(style->day_ambient_ground, style->day_ambient_sky, 0.55f);
     ds_vec3_t amb_col = ds_vec3_lerp(night_amb, day_amb, day);
 
     return (ds_sun_state_t){

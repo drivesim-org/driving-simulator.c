@@ -141,7 +141,7 @@ static void request_satellite(ds_tile_manager_t *mgr, int slot_idx, int stage) {
         /* Primary: pre-baked official HVBG DOP20 WebP tile on CORS static store (PWA offline-cached). */
         snprintf(
             url, sizeof(url),
-            "%s/tiles/%u/%u/%u.webp?v=0.6.3",
+            "%s/tiles/%u/%u/%u.webp?v=0.6.7",
             mgr->base_url, (unsigned)slot->id.zoom, slot->id.x, slot->id.y
         );
     } else if (stage == 1 && in_hesse) {
@@ -324,7 +324,7 @@ static void request_tile(ds_tile_manager_t *mgr, ds_tile_id_t id) {
     ctx->expected_id = id;
 
     char url[320];
-    snprintf(url, sizeof(url), "%s/tiles/%u/%u/%u.dsmt?v=0.6.3", mgr->base_url, (unsigned)id.zoom, id.x, id.y);
+    snprintf(url, sizeof(url), "%s/tiles/%u/%u/%u.dsmt?v=0.6.7", mgr->base_url, (unsigned)id.zoom, id.x, id.y);
 
     emscripten_fetch_attr_t attr;
     emscripten_fetch_attr_init(&attr);

@@ -103,7 +103,10 @@ HVBG_LOD2_OAF_URL = "https://www.geoportal.hessen.de/spatial-objects/831/collect
 HVBG_DOP20_LIKA_WMS_URL = "https://www.gds-srv.hessen.de/cgi-bin/lika-services/ogc-free-images.ows"
 HVBG_DOP20_INSPIRE_WMS_URL = "https://inspire-hessen.de/raster/wms/dop20/ows"
 
-USER_AGENT = "DriveSim2-MapBuilder/0.6.3 (https://c.drivesim.org; AGPL-3.0)"
+import city_style  # noqa: E402
+
+_DEFAULT_STYLE = city_style.load_city_style("german-city")
+USER_AGENT = "DriveSim2-MapBuilder/0.6.7 (https://c.drivesim.org; AGPL-3.0)"
 
 # Hesse bounding box (WGS84)
 HESSE_MIN_LAT = 49.30
@@ -1391,23 +1394,25 @@ def _infer_roof_from_surfaces(
 
 
 def _lod2_color_and_type(func_str: str, eave_h: float, seed: int) -> tuple[int, int]:
-    """Pick authentic German Hessian plaster/commercial/civic facade tint from AdV building function."""
+    """Pick German City Style facade color & type (1=plaster, 2=commercial, 3=civic, 4=industrial, 5=Klinker)."""
     f = func_str.strip().lower()
-    # AdV ALKIS function codes: 1000-1999 residential, 2000-2999 commercial/industrial, 3000+ public/civic
+    # AdV ALKIS function codes:
+    # 31001_1xxx = residential (1000-1999)
+    # 31001_20xx = commercial/retail/office/hotel (2000-2099)
+    # 31001_21xx..27xx = industrial/warehouse/garage/agriculture
+    # 31001_3xxx = civic/public/school/church/Rathaus
     if f.startswith("31001_1") or "resid" in f or "wohn" in f:
-        btype = 1
-    elif f.startswith("31001_2") or any(k in f for k in ("indus", "comm", "gew", "lager", "hall", "garage")):
-        btype = 2
+        btype = city_style.BLDG_RESIDENTIAL_PLASTER
+    elif f.startswith("31001_20") or any(k in f for k in ("shop", "retail", "comm", "handel", "kauf", "office", "büro", "hotel", "gast")):
+        btype = city_style.BLDG_COMMERCIAL
+    elif f.startswith("31001_2") or any(k in f for k in ("indus", "gew", "lager", "hall", "garage", "werk", "scheune")):
+        btype = city_style.BLDG_INDUSTRIAL
     elif f.startswith("31001_3") or any(k in f for k in ("school", "schul", "church", "kirch", "rathaus", "public", "civic")):
-        btype = 3
+        btype = city_style.BLDG_CIVIC
     else:
-        btype = 2 if eave_h >= 12.0 else 1
+        btype = city_style.BLDG_COMMERCIAL if eave_h >= 11.5 else city_style.BLDG_RESIDENTIAL_PLASTER
 
-    res_pal = (0xEFE8DC, 0xE6DDD0, 0xF3EEE4, 0xE2D6C3, 0xEAD9C8, 0xEFE6CE, 0xDFD4C4)
-    com_pal = (0xD6DCE2, 0xCBD3DB, 0xE0E4E8, 0xC8CDD2)
-    civ_pal = (0xE8D8C4, 0xE3CEB4, 0xDCC7B0, 0xEFE4D0)
-    pal = res_pal if btype == 1 else (com_pal if btype == 2 else civ_pal)
-    return pal[seed % len(pal)], btype
+    return _DEFAULT_STYLE.pick_facade(btype, seed)
 
 
 def parse_lod2_gml_stream(

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.6.5)
+// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.6.7)
 // Strictly restricted to browser APIs unavailable directly from WASM:
 // Geolocation, localStorage (settings & favorites), history.pushState/popstate,
 // Fullscreen API, multi-touch, Web Audio API, Web Speech API, Web Gamepad API,
@@ -7,7 +7,7 @@
 // C23 simulation state onto the minimalist HTML shell & 2D interactive map.
 
 (() => {
-  const ASSET_VER = '0.6.6-1';
+  const ASSET_VER = '0.6.7-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const VEH_PARAMS_KEY = 'drivesim2_veh_params_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
@@ -4057,7 +4057,7 @@
       loadVehParams();
       applyCategoryTuning(selectedMainCat, false);
 
-      fetch(`${TILES_BASE}/search_index.json?v=0.6.3`)
+      fetch(`${TILES_BASE}/search_index.json?v=0.6.7`)
         .then((r) => (r.ok ? r.json() : null))
         .then((idx) => {
           if (idx) {
