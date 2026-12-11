@@ -1199,7 +1199,7 @@ const char *ds_app_build_theory_json(ds_app_t *app) {
     if (app == nullptr) return "{\"loaded\":false}";
     ds_theory_session_write_state_json(
         &app->theory_session,
-        app->settings.language,
+        app->settings.lang,
         app->theory_json,
         sizeof(app->theory_json)
     );
