@@ -1649,3 +1649,275 @@ input, select { -webkit-user-select: text; user-select: text; touch-action: auto
   }
 }
 
+/* ==================== v0.8.0 Demo Drive Autopilot, Street Tours & Favorite Routes ==================== */
+
+.hud-ap-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(17, 20, 25, 0.90);
+  color: #fff;
+  border: 1.5px solid #f5c828;
+  border-radius: 999px;
+  padding: 5px 8px 5px 12px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  pointer-events: auto;
+  font-size: 0.78rem;
+  backdrop-filter: blur(8px);
+  max-width: min(92vw, 480px);
+}
+
+.hud-ap-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f5c828;
+  box-shadow: 0 0 8px #f5c828;
+  flex-shrink: 0;
+}
+
+.hud-ap-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-ap-reason {
+  color: #f5c828;
+  font-weight: 700;
+}
+
+.hud-ap-spd {
+  color: rgba(255, 255, 255, 0.78);
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-ap-takeover {
+  background: #f5c828;
+  color: #111419;
+  border: none;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-ap-takeover:hover {
+  background: #ffe05a;
+}
+
+.hud-tour-card {
+  background: rgba(255, 255, 255, 0.94);
+  color: #111419;
+  border: 1px solid rgba(17, 20, 25, 0.14);
+  border-radius: 14px;
+  padding: 8px 12px;
+  box-shadow: 0 8px 24px rgba(17, 20, 25, 0.16);
+  pointer-events: auto;
+  width: min(92vw, 390px);
+  backdrop-filter: blur(8px);
+}
+
+.hud-tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.hud-tour-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: #111419;
+  color: #f5c828;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.hud-tour-title {
+  font-size: 0.80rem;
+  font-weight: 800;
+  color: #111419;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-tour-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hud-tour-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #1463ff;
+}
+
+.hud-tour-guide {
+  margin-top: 4px;
+  font-size: 0.75rem;
+  line-height: 1.32;
+  color: #3a4252;
+}
+
+.modal-tour-card {
+  width: min(95vw, 660px);
+  max-height: min(90vh, 760px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.tour-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.tour-item-card {
+  border: 1px solid #e2e6ef;
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: #fafbfd;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tour-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tour-item-title {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #111419;
+}
+
+.tour-item-meta {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #1463ff;
+  background: rgba(20, 99, 255, 0.09);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.tour-item-summary {
+  font-size: 0.82rem;
+  color: #465064;
+  line-height: 1.38;
+  margin: 0;
+}
+
+.tour-stops-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.tour-stop-chip {
+  font-size: 0.72rem;
+  background: #fff;
+  border: 1px solid #dde2ec;
+  border-radius: 999px;
+  padding: 2px 8px;
+  color: #2c3444;
+}
+
+.tour-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.favrt-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.favrt-builder {
+  border: 1px solid #dce2ee;
+  border-radius: 14px;
+  padding: 12px;
+  background: #f6f8fc;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.favrt-builder-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.favrt-builder-row .form-control {
+  flex: 1;
+  min-width: 160px;
+}
+
+.favrt-draft-stops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.favrt-draft-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #fff;
+  border: 1px solid #cfd6e6;
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #111419;
+}
+
+.favrt-draft-chip button {
+  background: none;
+  border: none;
+  color: #b42318;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.btn-tour-auto-on {
+  background: #f5c828 !important;
+  color: #111419 !important;
+  border-color: #d6aa0f !important;
+  font-weight: 800;
+}
+
+

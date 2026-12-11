@@ -5,6 +5,44 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.8.0",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.8.0 — Autonomous StVO Demo Drive, Guided Street Tours & Custom Favorite Routes (All 8/8 Game Modes Unlocked)",
+            [DS_LANG_DE] = "v0.8.0 — Autonome StVO-Demofahrt, Geführte Stadttouren & Eigene Favoritenrouten (Alle 8/8 Modi freigeschaltet)",
+            [DS_LANG_RU] = "v0.8.0 — Автономная демо-езда по StVO, Обзорные туры по улицам и Избранные маршруты (все 8/8 режимов открыты)",
+            [DS_LANG_ES] = "v0.8.0 — Conducción Demo autónoma StVO, Tours guiados por calles y Rutas favoritas (Todos los 8/8 modos activos)",
+            [DS_LANG_FR] = "v0.8.0 — Conduite Démo autonome StVO, Circuits guidés en ville et Itinéraires favoris (Tous les 8/8 modes actifs)",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Autonomous StVO Demo Drive (Mode #2 Unlocked): new pure-C23 autonomous driving engine (src/drive/autopilot.c) smoothly follows real Baunatal-Kassel A* routes in the right-hand lane while obeying posted speed limits, slowing for corners, stopping at red StVO traffic lights, yielding to AI cars, flashing buses (§ 20), and crossing pedestrians (§ 26), signaling turns automatically, and handing control straight back the instant you touch steering or pedals (or press P).\n"
+                "- Guided Street Tours (Mode #3 Unlocked): 4 curated 5-language multi-stop city tours across Baunatal & Kassel (Baunatal City & Marktplatz, Tram 5 & Volkswagen Werk Loop, Kassel UNESCO Wilhelmshöhe & Orangerie Grand Tour, and Fahrschule StVO Exam Prep Route) with live stop-by-stop guide cards, optional voice narration, and one-tap Auto-Drive Tour mode.\n"
+                "- Custom Favorite Routes (Mode #7 Unlocked): build, name, save, and drive custom multi-waypoint routes persisted in localStorage, save your currently active A* route in one click, add stops directly from any 2D Fullscreen Map pin, and launch any saved route manually or with the StVO Autopilot.\n"
+                "- All 8/8 Start Screen Game Modes Now Live: Free Drive, Demo Drive, Street Tour, Driving Lessons, Driving Exam, Theory Lessons, Favorite Routes, and Study are all unlocked and accessible from both the Start Screen and the compact HUD menu.",
+            [DS_LANG_DE] =
+                "- Autonome StVO-Demofahrt (Modus #2 freigeschaltet): neue C23-Autopilot-Engine (src/drive/autopilot.c) folgt realen A*-Routen durch Baunatal & Kassel auf der rechten Fahrspur, hält Tempolimits ein, bremst vor Kurven, stoppt an roten StVO-Ampeln, beachtet vorausfahrende Fahrzeuge, warnblinkende Busse (§ 20) und Zebrastreifen (§ 26), blinkt automatisch und übergibt bei Lenk-/Pedaleingabe (oder Taste P) sofort nahtlos an den Fahrer.\n"
+                "- Geführte Stadttouren (Modus #3 freigeschaltet): 4 kuratierte 5-sprachige Mehrstopp-Touren durch Baunatal & Kassel (Innenstadt & Marktplatz, Tram 5 & VW-Werk, Kassel UNESCO Wilhelmshöhe & Orangerie, Fahrschul-Prüfungsroute) mit Live-Infokarten, optionaler Sprachansage und Auto-Drive-Modus.\n"
+                "- Eigene Favoritenrouten (Modus #7 freigeschaltet): individuelle Mehrpunkt-Routen erstellen, benennen, in localStorage speichern, die aktive A*-Route per Klick sichern, Zwischenziele direkt auf der 2D-Vollbildkarte hinzufügen und jede Route selbst oder mit StVO-Autopilot fahren.\n"
+                "- Alle 8/8 Spielmodi vollständig aktiv: Freie Fahrt, Demofahrt, Straßentour, Fahrstunden, Fahrprüfung, Theorieunterricht, Favoritenrouten und Lernen sind jetzt ohne Einschränkung spielbar.",
+            [DS_LANG_RU] =
+                "- Автономная демо-езда по StVO (режим № 2 открыт): новый C23-автопилот (src/drive/autopilot.c) плавно ведёт автомобиль в правой полосе по реальным A*-маршрутам Баунаталя и Касселя, соблюдая лимиты скорости, притормаживая перед поворотами, останавливаясь на красный свет StVO, пропуская попутный транспорт, автобусы с аварийкой (§ 20) и пешеходов на «зебрах» (§ 26), автоматически включая поворотники и мгновенно передавая управление водителю при касании руля/педалей или нажатии клавиши P.\n"
+                "- Обзорные туры по улицам (режим № 3 открыт): 4 продуманных 5-язычных тура с несколькими остановками по Баунаталю и Касселю («Центр Баунаталя и Marktplatz», «Коридор трамвая № 5 и завод Volkswagen», «Большой тур в Кассель: Wilhelmshöhe и Orangerie» и «Экзаменационный маршрут автошколы StVO») с путевыми карточками, голосовой озвучкой и режимом авто-тура.\n"
+                "- Избранные маршруты (режим № 7 открыт): создавайте, называйте и сохраняйте собственные маршруты с несколькими точками в localStorage, сохраняйте активный A*-маршрут в один клик, добавляйте промежуточные точки прямо с 2D-карты и проезжайте любой сохранённый маршрут вручную или с StVO-автопилотом.\n"
+                "- Открыты все 8 из 8 режимов стартового экрана: Свободная езда, Демо-езда, Тур по улицам, Уроки вождения, Экзамен, Уроки теории, Избранные маршруты и Учёба полностью доступны.",
+            [DS_LANG_ES] =
+                "- Conducción Demo autónoma StVO (Modo #2 desbloqueado): nuevo piloto automático en C23 puro (src/drive/autopilot.c) que sigue rutas reales A* en el carril derecho respetando límites, curvas, semáforos en rojo, tráfico, autobuses (§ 20) y pasos de cebra (§ 26), con intermitentes automáticos y toma de control manual instantánea (o tecla P).\n"
+                "- Tours guiados por calles (Modo #3 desbloqueado): 4 recorridos temáticos en 5 idiomas por Baunatal y Kassel con paradas narradas, tarjetas informativas y modo Auto-Drive.\n"
+                "- Rutas favoritas personalizadas (Modo #7 desbloqueado): guarde rutas multipunto en localStorage, añada paradas desde el mapa 2D o guarde la ruta activa en un clic y condúzcala manualmente o con piloto automático.\n"
+                "- Los 8/8 modos de juego de la pantalla inicial ya están completamente activos.",
+            [DS_LANG_FR] =
+                "- Conduite Démo autonome StVO (Mode #2 débloqué) : nouveau pilote automatique en C23 pur (src/drive/autopilot.c) suivant des itinéraires A* réels sur la voie de droite en respectant les limites, virages, feux rouges StVO, trafic, bus (§ 20) et passages piétons (§ 26), avec clignotants automatiques et reprise de contrôle instantanée (ou touche P).\n"
+                "- Circuits guidés en ville (Mode #3 débloqué) : 4 circuits thématiques en 5 langues à Baunatal et Cassel avec étapes commentées, narration vocale et option Auto-Drive.\n"
+                "- Itinéraires favoris personnalisés (Mode #7 débloqué) : créez et enregistrez vos parcours multi-étapes dans localStorage, ajoutez des étapes depuis la carte 2D et lancez-les en conduite manuelle ou autonome.\n"
+                "- Les 8/8 modes de jeu de l'écran d'accueil sont désormais tous débloqués.",
+        },
+    },
+    {
         .version = "0.7.0",
         .date = "2026-12",
         .title = {

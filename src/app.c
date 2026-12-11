@@ -261,11 +261,11 @@ void ds_app_select_vehicle(ds_app_t *app, const char *vehicle_id) {
     }
 
     char cfg_url[160];
-    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.7.0-1", app->settings.selected_vehicle);
+    snprintf(cfg_url, sizeof(cfg_url), "assets/vehicles/%s/vehicle.json?v=0.8.0-1", app->settings.selected_vehicle);
     fetch_asset(cfg_url, on_vehicle_json_fetched, app);
 
     char glb_url[192];
-    snprintf(glb_url, sizeof(glb_url), "%s?v=0.7.0-1", app->vehicle_def.model_path);
+    snprintf(glb_url, sizeof(glb_url), "%s?v=0.8.0-1", app->vehicle_def.model_path);
     fetch_asset(glb_url, on_vehicle_glb_fetched, app);
 }
 
@@ -302,9 +302,123 @@ void ds_app_load_theory_pack(ds_app_t *app, const char *cat_code) {
     app->theory_requested_cat[n] = '\0';
 
     char url[192];
-    snprintf(url, sizeof(url), "assets/exams/%s/%s/pack.json?v=0.7.0-1",
+    snprintf(url, sizeof(url), "assets/exams/%s/%s/pack.json?v=0.8.0-1",
              app->country.iso[0] ? app->country.iso : "DE", norm);
     fetch_asset(url, on_theory_pack_fetched, app);
+}
+
+static void prepare_vehicle_for_autopilot(ds_app_t *app) {
+    if (app == nullptr) return;
+    app->vehicle.handbrake = false;
+    if (app->vehicle.stalled) ds_vehicle_restart_engine(&app->vehicle);
+    if (app->vehicle.transmission == DS_TRANS_MANUAL || app->vehicle.transmission == DS_TRANS_MANUAL_ASSIST) {
+        if (app->vehicle.manual_gear <= 0) app->vehicle.manual_gear = 1;
+    } else {
+        app->vehicle.gear = DS_GEAR_D;
+    }
+}
+
+void ds_app_autopilot_start_demo(ds_app_t *app) {
+    if (app == nullptr) return;
+    ds_tour_runner_stop(&app->tour);
+    ds_maneuvers_stop(&app->maneuvers);
+    prepare_vehicle_for_autopilot(app);
+    ds_autopilot_start(&app->autopilot, true);
+    app->autopilot_takeover_pulse = false;
+    app->autopilot_prev_blinker_l = false;
+    app->autopilot_prev_blinker_r = false;
+    const char *label = nullptr;
+    ds_latlon_t dst = ds_autopilot_next_demo_target(&app->autopilot, &label);
+    if (app->routing_graph.loaded && !app->pending_snap) {
+        ds_app_route_to(app, dst.lat, dst.lon, label);
+    } else {
+        app->autopilot.request_next_demo_leg = true;
+    }
+}
+
+void ds_app_autopilot_set_enabled(ds_app_t *app, bool enabled) {
+    if (app == nullptr) return;
+    if (enabled) {
+        prepare_vehicle_for_autopilot(app);
+        bool keep_demo = (app->tour.state != DS_TOUR_RUNNING && !app->route.active);
+        ds_autopilot_start(&app->autopilot, keep_demo);
+        app->autopilot_takeover_pulse = false;
+        if (keep_demo) {
+            app->autopilot.request_next_demo_leg = true;
+        }
+    } else {
+        ds_autopilot_stop(&app->autopilot);
+        if (app->autopilot_prev_blinker_l || app->autopilot_prev_blinker_r) {
+            app->vehicle.lights.blinker = DS_BLINK_OFF;
+            app->autopilot_prev_blinker_l = false;
+            app->autopilot_prev_blinker_r = false;
+        }
+    }
+}
+
+static void launch_tour_after_init(ds_app_t *app) {
+    if (app == nullptr || app->tour.state != DS_TOUR_RUNNING || app->tour.stop_count < 2U) return;
+    ds_maneuvers_stop(&app->maneuvers);
+    if (app->tour.need_teleport_start) {
+        ds_app_teleport_geo(app, app->tour.stops[0].lat, app->tour.stops[0].lon);
+        app->tour.need_teleport_start = false;
+    }
+    if (app->routing_graph.loaded && !app->pending_snap) {
+        const ds_tour_stop_t *nxt = &app->tour.stops[app->tour.current_stop];
+        ds_app_route_to(app, nxt->lat, nxt->lon, nxt->name);
+        app->tour.need_compute_leg = false;
+    } else {
+        app->tour.need_compute_leg = true;
+    }
+    if (app->tour.auto_drive_requested) {
+        prepare_vehicle_for_autopilot(app);
+        ds_autopilot_start(&app->autopilot, false);
+    } else {
+        ds_autopilot_stop(&app->autopilot);
+    }
+}
+
+bool ds_app_tour_start_builtin(ds_app_t *app, int tour_idx, bool auto_drive) {
+    if (app == nullptr || tour_idx < 0) return false;
+    if (ds_tour_runner_start_builtin(&app->tour, (size_t)tour_idx, app->settings.lang, auto_drive) != DS_OK) {
+        return false;
+    }
+    launch_tour_after_init(app);
+    return true;
+}
+
+bool ds_app_tour_start_custom_json(ds_app_t *app, const char *json, size_t len, bool teleport_start) {
+    if (app == nullptr) return false;
+    if (ds_tour_runner_start_custom_json(&app->tour, json, len, teleport_start) != DS_OK) {
+        return false;
+    }
+    launch_tour_after_init(app);
+    return true;
+}
+
+bool ds_app_tour_skip_stop(ds_app_t *app) {
+    if (app == nullptr) return false;
+    bool ok = ds_tour_runner_skip_stop(&app->tour);
+    if (ok && app->tour.state == DS_TOUR_RUNNING && app->tour.need_compute_leg && app->routing_graph.loaded) {
+        const ds_tour_stop_t *nxt = &app->tour.stops[app->tour.current_stop];
+        ds_app_route_to(app, nxt->lat, nxt->lon, nxt->name);
+        app->tour.need_compute_leg = false;
+    } else if (app->tour.state == DS_TOUR_COMPLETED) {
+        ds_route_clear(&app->route);
+        if (app->autopilot.active && !app->autopilot.continuous_demo) {
+            ds_autopilot_stop(&app->autopilot);
+        }
+    }
+    return ok;
+}
+
+void ds_app_tour_stop(ds_app_t *app) {
+    if (app == nullptr) return;
+    ds_tour_runner_stop(&app->tour);
+    ds_route_clear(&app->route);
+    if (app->autopilot.active && !app->autopilot.continuous_demo) {
+        ds_autopilot_stop(&app->autopilot);
+    }
 }
 
 void ds_app_teleport_geo(ds_app_t *app, double lat, double lon) {
@@ -463,16 +577,18 @@ ds_result_t ds_app_init(ds_app_t *app) {
     ds_transit_init(&app->transit, 0x40405161U);
     ds_maneuvers_init(&app->maneuvers);
     ds_theory_session_init(&app->theory_session);
+    ds_autopilot_init(&app->autopilot);
+    ds_tour_runner_init(&app->tour);
     ds_stvo_init(&app->stvo);
     ds_camera_reset(&app->camera, &app->vehicle);
     ds_app_apply_settings(app);
     app->pending_snap = true;
 
     /* Fetch modular external assets (country profile, signs, German facades & roofs, A* routing graph, vehicle .glb, theory pack). */
-    fetch_asset("assets/rules/DE/profile.json?v=0.7.0-1", on_profile_fetched, app);
-    fetch_asset("assets/signs/DE/atlas.png?v=0.7.0-1", on_signs_atlas_fetched, app);
-    fetch_asset("assets/textures/facade_de.png?v=0.7.0-1", on_facade_tex_fetched, app);
-    fetch_asset("assets/textures/roof_tiles_de.png?v=0.7.0-1", on_roof_tex_fetched, app);
+    fetch_asset("assets/rules/DE/profile.json?v=0.8.0-1", on_profile_fetched, app);
+    fetch_asset("assets/signs/DE/atlas.png?v=0.8.0-1", on_signs_atlas_fetched, app);
+    fetch_asset("assets/textures/facade_de.png?v=0.8.0-1", on_facade_tex_fetched, app);
+    fetch_asset("assets/textures/roof_tiles_de.png?v=0.8.0-1", on_roof_tex_fetched, app);
 
     char rg_url[256];
     snprintf(rg_url, sizeof(rg_url), "%s/routing_graph.dsrg?v=0.6.7", DS_TILES_BASE_URL);
@@ -635,13 +751,82 @@ void ds_app_frame(ds_app_t *app) {
             try_snap_to_road(app);
             ds_camera_update_v2(&app->camera, &app->settings, &app->vehicle, &app->vehicle_def, aspect, dt);
         } else {
+            /* v0.8.0 Multi-waypoint Street Tour / Favorite Route & endless Demo Drive leg scheduler */
+            ds_latlon_t pre_ll = ds_local_to_geo(&app->tiles.world_origin, app->vehicle.pos);
+            if (app->tour.state == DS_TOUR_RUNNING) {
+                ds_tour_runner_step(&app->tour, pre_ll, dt);
+                if (app->tour.state == DS_TOUR_RUNNING && app->tour.need_compute_leg && app->routing_graph.loaded) {
+                    const ds_tour_stop_t *nxt = &app->tour.stops[app->tour.current_stop];
+                    ds_app_route_to(app, nxt->lat, nxt->lon, nxt->name);
+                    app->tour.need_compute_leg = false;
+                } else if (app->tour.state == DS_TOUR_COMPLETED) {
+                    ds_route_clear(&app->route);
+                    if (app->autopilot.active && !app->autopilot.continuous_demo) {
+                        ds_autopilot_stop(&app->autopilot);
+                    }
+                }
+            }
+            if (app->autopilot.active && app->autopilot.continuous_demo && app->routing_graph.loaded) {
+                if (!app->route.active || app->autopilot.request_next_demo_leg) {
+                    const char *dlabel = nullptr;
+                    ds_latlon_t dst = ds_autopilot_next_demo_target(&app->autopilot, &dlabel);
+                    ds_app_route_to(app, dst.lat, dst.lon, dlabel);
+                }
+            }
+
             /* Unified 4-wheel contact query against exact road/bridge surface geometry (with DEM fallback). */
             ds_chassis_sample_t cs = sample_vehicle_chassis(
                 &app->tiles, app->vehicle.pos, app->vehicle.yaw_rad, &app->vehicle_def, true
             );
             app->vehicle.surface_grip = app->weather.surface_grip;
+
+            /* v0.8.0 Autonomous StVO Autopilot & instant manual takeover */
+            ds_vehicle_input_t step_in = app->input;
+            if (app->autopilot.active) {
+                if (ds_autopilot_detect_takeover(&app->autopilot, &app->input)) {
+                    ds_app_autopilot_set_enabled(app, false);
+                    app->autopilot_takeover_pulse = true;
+                } else {
+                    prepare_vehicle_for_autopilot(app);
+                    /* Auto-shift gears smoothly when autopilot drives a Manual Transmission vehicle */
+                    if (app->vehicle.transmission == DS_TRANS_MANUAL ||
+                        app->vehicle.transmission == DS_TRANS_MANUAL_ASSIST) {
+                        float kmh_now = fabsf(app->vehicle.speed_mps) * 3.6f;
+                        int8_t want_g = 1;
+                        if (kmh_now > 78.0f) want_g = 5;
+                        else if (kmh_now > 56.0f) want_g = 4;
+                        else if (kmh_now > 36.0f) want_g = 3;
+                        else if (kmh_now > 18.0f) want_g = 2;
+                        app->vehicle.manual_gear = want_g;
+                    }
+                    uint16_t ap_lim = (app->route.active && app->route.current_limit_kmh > 0U)
+                        ? app->route.current_limit_kmh
+                        : app->current_speed_limit_kmh;
+                    ap_lim = apply_category_speed_cap(&app->vehicle_def, app->vehicle.bus_type, ap_lim);
+                    if (app->roadworks.player_in_workzone && app->roadworks.active_workzone_limit_kmh > 0U) {
+                        ap_lim = app->roadworks.active_workzone_limit_kmh;
+                    }
+                    ds_autopilot_compute(
+                        &app->autopilot, &app->vehicle, &app->vehicle_def,
+                        &app->route, &app->tiles.world_origin, &wview, &app->country,
+                        &app->traffic, &app->pedestrians, &app->transit,
+                        ap_lim, app->sim_time_s, dt, &step_in
+                    );
+                    if (app->autopilot.auto_blinker_left && !app->autopilot_prev_blinker_l) {
+                        app->vehicle.lights.blinker = DS_BLINK_LEFT;
+                    } else if (app->autopilot.auto_blinker_right && !app->autopilot_prev_blinker_r) {
+                        app->vehicle.lights.blinker = DS_BLINK_RIGHT;
+                    } else if (!app->autopilot.auto_blinker_left && !app->autopilot.auto_blinker_right &&
+                               (app->autopilot_prev_blinker_l || app->autopilot_prev_blinker_r)) {
+                        app->vehicle.lights.blinker = DS_BLINK_OFF;
+                    }
+                    app->autopilot_prev_blinker_l = app->autopilot.auto_blinker_left;
+                    app->autopilot_prev_blinker_r = app->autopilot.auto_blinker_right;
+                }
+            }
+
             ds_vehicle_step_terrain(
-                &app->vehicle, &app->vehicle_def, &app->input,
+                &app->vehicle, &app->vehicle_def, &step_in,
                 cs.ground_y, cs.slope_fwd, cs.slope_right, dt
             );
             for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
@@ -675,7 +860,7 @@ void ds_app_frame(ds_app_t *app) {
                 ) + DS_TIRE_SURFACE_BIAS_M;
                 ds_vehicle_update_trailer_ground(&app->vehicle, &app->vehicle_def, ty);
             }
-            ds_maneuvers_step(&app->maneuvers, &app->vehicle, &app->vehicle_def, &app->input, dt);
+            ds_maneuvers_step(&app->maneuvers, &app->vehicle, &app->vehicle_def, &step_in, dt);
             if (app->vehicle.lights.click_pulse) {
                 app->pending_click_audio = true;
             }
@@ -728,7 +913,7 @@ void ds_app_frame(ds_app_t *app) {
             ds_latlon_t car_ll = ds_local_to_geo(&app->tiles.world_origin, app->vehicle.pos);
             ds_trail_record(&app->trail, car_ll);
 
-            if ((app->tiles.frame_counter % 15U) == 0U) {
+            if ((app->tiles.frame_counter % 15U) == 0U || app->autopilot.active) {
                 if (app->route.active) {
                     ds_route_update_progress(&app->routing_graph, &app->route, car_ll);
                 }
@@ -911,6 +1096,22 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
     const char *cat_code = (cur_cat != nullptr) ? cur_cat->code : "B";
     float exam_rem = fmaxf(0.0f, app->stvo.exam_time_limit_s - app->stvo.exam_elapsed_s);
 
+    bool ap_takeover = app->autopilot_takeover_pulse;
+    app->autopilot_takeover_pulse = false;
+    bool tour_pulse = app->tour.stop_arrived_pulse;
+    app->tour.stop_arrived_pulse = false;
+
+    char tour_title_esc[160], tour_next_esc[140], tour_guide_esc[320], tour_aname_esc[140], tour_aguide_esc[320];
+    const char *tnext = (app->tour.state == DS_TOUR_RUNNING && app->tour.current_stop < app->tour.stop_count)
+        ? app->tour.stops[app->tour.current_stop].name : "";
+    const char *tguide = (app->tour.state == DS_TOUR_RUNNING && app->tour.current_stop < app->tour.stop_count)
+        ? app->tour.stops[app->tour.current_stop].guide : "";
+    json_escape(app->tour.title, tour_title_esc, sizeof(tour_title_esc));
+    json_escape(tnext, tour_next_esc, sizeof(tour_next_esc));
+    json_escape(tguide, tour_guide_esc, sizeof(tour_guide_esc));
+    json_escape(app->tour.arrived_stop_name, tour_aname_esc, sizeof(tour_aname_esc));
+    json_escape(app->tour.arrived_stop_guide, tour_aguide_esc, sizeof(tour_aguide_esc));
+
     snprintf(
         app->hud_json, sizeof(app->hud_json),
         "{\"screen\":%u,\"speed_kmh\":%.1f,\"rpm\":%.0f,\"gear\":\"%s\",\"gear_num\":%u,"
@@ -933,7 +1134,11 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
         "\"in_wz\":%s,\"wz_cnt\":%u,\"tr_cnt\":%u,\"pt_real\":%s,\"hl_req\":%s,"
         "\"lic_cat\":\"%s\",\"has_trailer\":%s,\"hitch_deg\":%.1f,\"jackknife\":%s,"
         "\"man_kind\":%u,\"man_state\":%u,\"man_pct\":%u,\"man_dist\":%.1f,"
-        "\"man_target\":%.1f,\"man_spd\":%.0f,\"man_react\":%.2f,\"man_done\":%u}",
+        "\"man_target\":%.1f,\"man_spd\":%.0f,\"man_react\":%.2f,\"man_done\":%u,"
+        "\"ap_on\":%s,\"ap_demo\":%s,\"ap_reason\":\"%s\",\"ap_tgt_kmh\":%.0f,\"ap_takeover\":%s,"
+        "\"tour_on\":%s,\"tour_kind\":%u,\"tour_state\":%u,\"tour_stop\":%u,\"tour_stops\":%u,"
+        "\"tour_dist_m\":%.0f,\"tour_title\":\"%s\",\"tour_next\":\"%s\",\"tour_guide\":\"%s\","
+        "\"tour_pulse\":%s,\"tour_aname\":\"%s\",\"tour_aguide\":\"%s\"}",
         (unsigned)app->screen,
         (double)(fabsf(app->vehicle.speed_mps) * 3.6f),
         (double)app->vehicle.engine_rpm,
@@ -1016,7 +1221,24 @@ const char *ds_app_build_hud_json(ds_app_t *app) {
         (double)app->maneuvers.target_brake_dist_m,
         (double)app->maneuvers.target_speed_kmh,
         (double)app->maneuvers.measured_react_s,
-        (unsigned)app->maneuvers.completed_mask
+        (unsigned)app->maneuvers.completed_mask,
+        app->autopilot.active ? "true" : "false",
+        app->autopilot.continuous_demo ? "true" : "false",
+        ds_autopilot_reason_code(app->autopilot.reason),
+        (double)app->autopilot.target_speed_kmh,
+        ap_takeover ? "true" : "false",
+        app->tour.state == DS_TOUR_RUNNING ? "true" : "false",
+        (unsigned)app->tour.kind,
+        (unsigned)app->tour.state,
+        (unsigned)app->tour.current_stop,
+        (unsigned)app->tour.stop_count,
+        (double)app->tour.dist_to_stop_m,
+        tour_title_esc,
+        tour_next_esc,
+        tour_guide_esc,
+        tour_pulse ? "true" : "false",
+        tour_aname_esc,
+        tour_aguide_esc
     );
     return app->hud_json;
 }
@@ -1214,6 +1436,18 @@ const char *ds_app_build_mastery_json(ds_app_t *app) {
         sizeof(app->mastery_json)
     );
     return app->mastery_json;
+}
+
+const char *ds_app_build_tour_catalog_json(ds_app_t *app) {
+    if (app == nullptr) return "{\"tours\":[]}";
+    ds_tour_write_catalog_json(app->settings.lang, app->tour_json, sizeof(app->tour_json));
+    return app->tour_json;
+}
+
+const char *ds_app_build_tour_state_json(ds_app_t *app) {
+    if (app == nullptr) return "{\"active\":false,\"state\":0}";
+    ds_tour_write_state_json(&app->tour, app->tour_json, sizeof(app->tour_json));
+    return app->tour_json;
 }
 
 #endif /* __EMSCRIPTEN__ */

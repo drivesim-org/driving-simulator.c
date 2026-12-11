@@ -70,8 +70,8 @@ static void select_mask_on_current(ds_theory_session_t *s, uint8_t target_mask) 
 }
 
 void test_v070_run(void) {
-    /* 1. Version bump check */
-    DS_CHECK(strcmp(DS_VERSION_STR, "0.7.0") == 0);
+    /* 1. Version >= 0.7.0 check */
+    DS_CHECK(DS_VERSION_MAJOR > 0 || DS_VERSION_MINOR >= 7);
 
     /* 2. Load all 6 real external German StVO/FeV JSON theory packs from disk */
     const struct {

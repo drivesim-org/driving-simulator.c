@@ -8,6 +8,8 @@
 #include "core/settings.h"
 #include "core/sun.h"
 #include "core/types.h"
+#include "drive/autopilot.h"
+#include "drive/tours.h"
 #include "env/roadworks.h"
 #include "env/weather.h"
 #include "exam/exam_pack.h"
@@ -79,6 +81,13 @@ typedef struct {
     char theory_pending_topic[32];
     bool theory_pending_start;
 
+    /* v0.8.0 Autonomous StVO Demo Drive, Guided Street Tours & Custom Favorite Routes */
+    ds_autopilot_t autopilot;
+    ds_tour_runner_t tour;
+    bool autopilot_takeover_pulse;
+    bool autopilot_prev_blinker_l;
+    bool autopilot_prev_blinker_r;
+
     /* Photo Mode (F) input velocities */
     float photo_fwd;
     float photo_right;
@@ -106,7 +115,7 @@ typedef struct {
     bool pending_click_audio;
 
     /* Cached JSON output buffers for thin JS glue */
-    char hud_json[3200];
+    char hud_json[4096];
     char settings_json[1280];
     char categories_json[2048];
     char route_json[32768];
@@ -116,6 +125,7 @@ typedef struct {
     char env_json[8192];
     char theory_json[16384];
     char mastery_json[16384];
+    char tour_json[12288];
 } ds_app_t;
 
 ds_result_t ds_app_init(ds_app_t *app);
@@ -132,6 +142,12 @@ void ds_app_route_clear(ds_app_t *app);
 void ds_app_start_maneuver(ds_app_t *app, ds_maneuver_kind_t kind);
 void ds_app_stop_maneuver(ds_app_t *app);
 void ds_app_load_theory_pack(ds_app_t *app, const char *cat_code);
+void ds_app_autopilot_start_demo(ds_app_t *app);
+void ds_app_autopilot_set_enabled(ds_app_t *app, bool enabled);
+bool ds_app_tour_start_builtin(ds_app_t *app, int tour_idx, bool auto_drive);
+bool ds_app_tour_start_custom_json(ds_app_t *app, const char *json, size_t len, bool teleport_start);
+bool ds_app_tour_skip_stop(ds_app_t *app);
+void ds_app_tour_stop(ds_app_t *app);
 const char *ds_app_build_hud_json(ds_app_t *app);
 const char *ds_app_build_categories_json(ds_app_t *app);
 const char *ds_app_build_route_json(ds_app_t *app);
@@ -141,6 +157,8 @@ const char *ds_app_build_traffic_json(ds_app_t *app);
 const char *ds_app_build_env_json(ds_app_t *app);
 const char *ds_app_build_theory_json(ds_app_t *app);
 const char *ds_app_build_mastery_json(ds_app_t *app);
+const char *ds_app_build_tour_catalog_json(ds_app_t *app);
+const char *ds_app_build_tour_state_json(ds_app_t *app);
 
 #endif /* __EMSCRIPTEN__ */
 

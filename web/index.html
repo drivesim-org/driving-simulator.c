@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#1463ff">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111419'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23f5c828' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23f5c828'/%3E%3Cpath d='M13 32h13M38 32h13M32 38v15' stroke='%23f5c828' stroke-width='4.5' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=0.7.0-1">
+  <link rel="stylesheet" href="style.css?v=0.8.0-1">
 </head>
 <body>
   <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
@@ -181,6 +181,19 @@
               <span class="hm-ico" aria-hidden="true">🎓</span>
               <span id="lbl-hm-theory" class="hm-lbl">Theory &amp; Exam</span>
             </button>
+            <button id="btn-hud-autopilot" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">🤖</span>
+              <span id="lbl-hm-autopilot" class="hm-lbl">Demo Drive · Autopilot</span>
+              <span class="hm-kbd">P</span>
+            </button>
+            <button id="btn-hud-tours" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">🗺</span>
+              <span id="lbl-hm-tours" class="hm-lbl">Guided Street Tours</span>
+            </button>
+            <button id="btn-hud-fav-routes" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">★</span>
+              <span id="lbl-hm-fav-routes" class="hm-lbl">Favorite Routes</span>
+            </button>
             <button id="btn-hud-weather" class="hud-more-item" type="button" role="menuitem">
               <span id="hud-weather-icon" class="hm-ico" aria-hidden="true">☀</span>
               <span id="lbl-hm-weather" class="hm-lbl">Weather</span>
@@ -242,6 +255,36 @@
           </div>
         </div>
         <button id="btn-cancel-route" class="btn btn-ghost btn-sm" type="button" title="Cancel route">✕</button>
+      </div>
+
+      <!-- v0.8.0 Active Autonomous StVO Demo Drive / Autopilot Pill -->
+      <div id="hud-ap-banner" class="hud-ap-pill hidden" role="status" aria-live="polite">
+        <span class="hud-ap-dot" aria-hidden="true"></span>
+        <div class="hud-ap-text">
+          <strong id="hud-ap-label">Autopilot</strong>
+          <span>·</span>
+          <span id="hud-ap-reason" class="hud-ap-reason">Cruising on route</span>
+          <span id="hud-ap-spd" class="hud-ap-spd">47 km/h</span>
+        </div>
+        <button id="btn-hud-ap-stop" class="btn-ap-takeover" type="button">Take Over</button>
+      </div>
+
+      <!-- v0.8.0 Active Guided Street Tour / Favorite Route Card -->
+      <div id="hud-tour-card" class="hud-tour-card hidden" role="status" aria-live="polite">
+        <div class="hud-tour-head">
+          <span id="hud-tour-badge" class="hud-tour-badge">Stop 2 / 5</span>
+          <span id="hud-tour-title" class="hud-tour-title">Baunatal City Tour</span>
+          <div class="hud-tour-actions">
+            <button id="btn-tour-auto" class="btn btn-secondary btn-sm" type="button" title="Auto-Drive">🤖</button>
+            <button id="btn-tour-skip" class="btn btn-secondary btn-sm" type="button" title="Next stop">⏭</button>
+            <button id="btn-tour-stop" class="btn btn-ghost btn-sm" type="button" title="Stop tour">✕</button>
+          </div>
+        </div>
+        <div class="hud-tour-next">
+          <span id="hud-tour-next-name">AquaPark Baunatal</span>
+          <span id="hud-tour-next-dist">340 m</span>
+        </div>
+        <div id="hud-tour-guide" class="hud-tour-guide"></div>
       </div>
 
       <!-- Active Driving School Maneuver (Grundfahraufgabe) Card -->
@@ -494,6 +537,7 @@
           <div class="pin-actions">
             <button id="btn-pin-tp" class="btn btn-primary btn-sm" type="button">Teleport</button>
             <button id="btn-pin-route" class="btn btn-secondary btn-sm" type="button">Route A→B</button>
+            <button id="btn-pin-add-stop" class="btn btn-secondary btn-sm" type="button">+ Route</button>
             <button id="btn-pin-fav" class="btn btn-secondary btn-sm" type="button">★</button>
           </div>
         </div>
@@ -793,6 +837,49 @@
     </div>
   </div>
 
+  <!-- v0.8.0 Guided Street Tours Modal (#3 Street Tour) -->
+  <div id="modal-tours" class="modal-backdrop hidden">
+    <div class="modal-card modal-tour-card">
+      <div class="modal-header">
+        <div class="theory-title-group">
+          <h2 id="tours-modal-title">Guided Street Tours</h2>
+          <span class="theory-pack-pill">Baunatal · Kassel</span>
+        </div>
+        <button id="btn-close-tours" class="btn btn-ghost btn-sm" type="button">✕</button>
+      </div>
+      <div id="tours-list" class="tour-list"></div>
+    </div>
+  </div>
+
+  <!-- v0.8.0 Custom Multi-Stop Favorite Routes Modal (#7 Favorite Routes) -->
+  <div id="modal-fav-routes" class="modal-backdrop hidden">
+    <div class="modal-card modal-tour-card">
+      <div class="modal-header">
+        <div class="theory-title-group">
+          <h2 id="favrt-modal-title">Favorite Routes</h2>
+          <span class="theory-pack-pill">A → B → C</span>
+        </div>
+        <button id="btn-close-favrt" class="btn btn-ghost btn-sm" type="button">✕</button>
+      </div>
+      <div class="favrt-toolbar">
+        <button id="btn-favrt-save-active" class="btn btn-theory-accent btn-sm" type="button">★ Save active route</button>
+        <button id="btn-favrt-toggle-builder" class="btn btn-secondary btn-sm" type="button">+ New multi-stop route</button>
+      </div>
+      <div id="favrt-builder" class="favrt-builder hidden">
+        <input id="inp-favrt-name" type="text" class="form-control" maxlength="56" placeholder="Route name (e.g. Home → Marktplatz)">
+        <div class="favrt-builder-row">
+          <select id="sel-favrt-stop" class="form-control"></select>
+          <button id="btn-favrt-add-stop" class="btn btn-secondary btn-sm" type="button">+ Add stop</button>
+        </div>
+        <div id="favrt-draft-stops" class="favrt-draft-stops"></div>
+        <div class="favrt-builder-row">
+          <button id="btn-favrt-create" class="btn btn-primary btn-sm" type="button">Save Route</button>
+        </div>
+      </div>
+      <div id="favrt-list" class="tour-list"></div>
+    </div>
+  </div>
+
   <!-- What's New Modal (5 languages) -->
   <div id="modal-changelog" class="modal-backdrop hidden">
     <div class="modal-card modal-wide">
@@ -819,7 +906,7 @@
     </div>
   </div>
 
-  <script src="glue.js?v=0.7.0-1"></script>
-  <script async src="drivesim.js?v=0.7.0-1"></script>
+  <script src="glue.js?v=0.8.0-1"></script>
+  <script async src="drivesim.js?v=0.8.0-1"></script>
 </body>
 </html>

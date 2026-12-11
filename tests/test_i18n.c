@@ -26,8 +26,11 @@ void test_i18n_run(void) {
     }
 
     /* "What's new" changelog MUST be translated into all 5 languages, including Russian. */
-    DS_CHECK(ds_changelog_count() >= 15);
-    DS_CHECK(strcmp(ds_changelog_get(0)->version, "0.7.0") == 0);
+    DS_CHECK(ds_changelog_count() >= 16);
+    DS_CHECK(strcmp(ds_changelog_get(0)->version, "0.8.0") == 0);
+    DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_TOUR_TITLE), "Обзорные туры по улицам") == 0);
+    DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_FAVRT_TITLE), "Избранные маршруты") == 0);
+    DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_AP_TAKE_OVER), "Перехватить") == 0);
     DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_THEORY_TITLE), "Теория и экзамен") == 0);
     DS_CHECK(strcmp(ds_i18n_get(DS_LANG_RU, DS_STR_THEORY_PASSED), "ЭКЗАМЕН ПО ТЕОРИИ СДАН") == 0);
     DS_CHECK(strstr(ds_i18n_get(DS_LANG_RU, DS_STR_THEORY_FIVE_PT_FAIL), "5 баллов") != nullptr);

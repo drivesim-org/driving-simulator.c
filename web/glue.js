@@ -7,10 +7,11 @@
 // C23 simulation & TheoryExamPack state onto the minimalist HTML shell & 2D map.
 
 (() => {
-  const ASSET_VER = '0.7.0-1';
+  const ASSET_VER = '0.8.0-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const VEH_PARAMS_KEY = 'drivesim2_veh_params_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
+  const FAV_ROUTES_KEY = 'drivesim2_fav_routes_v1';
   const THEORY_MASTERY_KEY = 'drivesim2_theory_mastery_v1';
   const LANG_MANUAL_KEY = 'drivesim2_lang_manual_v1';
   const MINIMAP_POS_KEY = 'drivesim2_minimap_pos_v1';
@@ -87,6 +88,16 @@
     THEORY_ALL_TOPICS: 213, THEORY_MISTAKES: 214, THEORY_LOADING: 215,
     TOPIC_RIGHT_OF_WAY: 216, TOPIC_SIGNS: 217, TOPIC_SPEED: 218, TOPIC_TRANSIT: 219,
     TOPIC_INTERSECTIONS: 220, TOPIC_WEATHER: 221, TOPIC_SAFETY: 222, TOPIC_CATEGORY: 223,
+    AP_DEMO_TITLE: 224, AP_AUTOPILOT: 225, AP_TAKE_OVER: 226, AP_ENGAGE: 227,
+    AP_DISENGAGED: 228, AP_CRUISING: 229, AP_CURVE: 230, AP_RED_LIGHT: 231,
+    AP_TRAFFIC: 232, AP_PEDESTRIAN: 233, AP_TRANSIT: 234, AP_TURN_LEFT: 235,
+    AP_TURN_RIGHT: 236, AP_ARRIVED: 237,
+    TOUR_TITLE: 238, TOUR_DRIVE: 239, TOUR_AUTODRIVE: 240, TOUR_STOP_N: 241,
+    TOUR_SKIP: 242, TOUR_COMPLETED: 243, TOUR_STOPS_WORD: 244,
+    FAVRT_TITLE: 245, FAVRT_SAVE_ACTIVE: 246, FAVRT_NEW: 247, FAVRT_DRIVE: 248,
+    FAVRT_AUTO: 249, FAVRT_NAME_PH: 250, FAVRT_ADD_STOP: 251, FAVRT_CREATE: 252,
+    FAVRT_NO_ACTIVE: 253, FAVRT_SAVED: 254, FAVRT_ADD_CUR: 255, FAVRT_EMPTY: 256,
+    MAP_ADD_TO_ROUTE: 257,
   };
 
   // Start Screen 5 Main Categories (strict order AM — B — C — D — L) & Subcategories
@@ -195,15 +206,15 @@
     },
   };
 
-  // Start Screen Game Modes (strict order 1..8; #1 Free Drive active by default)
+  // Start Screen Game Modes (strict order 1..8 — ALL 8/8 unlocked in v0.8.0!)
   const GAME_MODES = [
     { id: 'free_drive',      strId: STR.MODE_FREE_DRIVE,      available: true },
-    { id: 'demo_drive',      strId: STR.MODE_DEMO_DRIVE,      available: false },
-    { id: 'street_tour',     strId: STR.MODE_STREET_TOUR,     available: false },
+    { id: 'demo_drive',      strId: STR.MODE_DEMO_DRIVE,      available: true },
+    { id: 'street_tour',     strId: STR.MODE_STREET_TOUR,     available: true },
     { id: 'driving_lessons', strId: STR.MODE_DRIVING_LESSONS, available: true },
     { id: 'driving_exam',    strId: STR.MODE_DRIVING_EXAM,    available: true },
     { id: 'theory_lessons',  strId: STR.MODE_THEORY_LESSONS,  available: true },
-    { id: 'fav_routes',      strId: STR.MODE_FAV_ROUTES,      available: false },
+    { id: 'fav_routes',      strId: STR.MODE_FAV_ROUTES,      available: true },
     { id: 'study',           strId: STR.MODE_STUDY,           available: true },
   ];
 
@@ -236,10 +247,13 @@
   let latestHud = null;
   let searchIndex = null;
   let favorites = [];
+  let favRoutes = [];
+  let draftRouteStops = [];
   let trainCursor = {};
   let lastViolationId = 0;
   let lastExamState = 0;
   let lastManState = 0;
+  let lastTourState = 0;
   let lastLiveWeatherFetchMs = 0;
   let liveWeatherInFlight = false;
   let deSignsCatalog = null;
@@ -1131,6 +1145,355 @@
     syncRenderPaused();
   }
 
+  // ==================== v0.8.0 Demo Drive Autopilot, Guided Street Tours & Favorite Routes ====================
+
+  const FAVRT_LANDMARKS = [
+    { name: 'Marktplatz · Friedrich-Ebert-Allee', lat: 51.255815, lon: 9.413452 },
+    { name: 'AquaPark Baunatal', lat: 51.258751, lon: 9.406349 },
+    { name: 'Großenritte Roundabout', lat: 51.260815, lon: 9.399217 },
+    { name: 'Zone 30 · Kieler Straße', lat: 51.258021, lon: 9.391986 },
+    { name: 'Am Goldacker (8% Hill)', lat: 51.259390, lon: 9.411746 },
+    { name: 'Volkswagen Werk Baunatal', lat: 51.244234, lon: 9.439164 },
+    { name: 'Autobahn A49 · Baunatal Nord', lat: 51.279208, lon: 9.405293 },
+    { name: 'Schloss Wilhelmshöhe (Kassel)', lat: 51.314938, lon: 9.416319 },
+    { name: 'Stadthalle · Kongress Palais', lat: 51.316220, lon: 9.459700 },
+    { name: 'Orangerie & Karlsaue (Kassel)', lat: 51.309977, lon: 9.501560 },
+  ];
+
+  function apReasonLabel(code) {
+    switch (code) {
+      case 'curve':      return t(STR.AP_CURVE);
+      case 'red_light':  return t(STR.AP_RED_LIGHT);
+      case 'traffic':    return t(STR.AP_TRAFFIC);
+      case 'pedestrian': return t(STR.AP_PEDESTRIAN);
+      case 'transit':    return t(STR.AP_TRANSIT);
+      case 'turn_left':  return t(STR.AP_TURN_LEFT);
+      case 'turn_right': return t(STR.AP_TURN_RIGHT);
+      case 'arrived':    return t(STR.AP_ARRIVED);
+      default:           return t(STR.AP_CRUISING);
+    }
+  }
+
+  function loadFavRoutes() {
+    try {
+      const raw = localStorage.getItem(FAV_ROUTES_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          favRoutes = parsed.filter((r) => r && typeof r.name === 'string' && Array.isArray(r.stops) && r.stops.length >= 2);
+          return;
+        }
+      }
+    } catch (_) {}
+    // Seed 2 starter multi-waypoint Baunatal-Kassel routes on first launch
+    favRoutes = [
+      {
+        id: 'starter_baunatal_commute',
+        name: 'Marktplatz → AquaPark → Großenritte',
+        stops: [
+          { name: 'Marktplatz Baunatal', lat: 51.255815, lon: 9.413452 },
+          { name: 'AquaPark Baunatal', lat: 51.258751, lon: 9.406349 },
+          { name: 'Großenritte Roundabout', lat: 51.260815, lon: 9.399217 },
+        ],
+      },
+      {
+        id: 'starter_baunatal_kassel',
+        name: 'Baunatal → A49 → Orangerie Kassel',
+        stops: [
+          { name: 'Friedrich-Ebert-Allee', lat: 51.255815, lon: 9.413452 },
+          { name: 'A49 Baunatal Nord', lat: 51.279208, lon: 9.405293 },
+          { name: 'Orangerie Kassel', lat: 51.309977, lon: 9.501560 },
+        ],
+      },
+    ];
+    saveFavRoutes();
+  }
+
+  function saveFavRoutes() {
+    try { localStorage.setItem(FAV_ROUTES_KEY, JSON.stringify(favRoutes)); } catch (_) {}
+  }
+
+  function renderToursModal() {
+    if (!ready || !Module._ds_tour_get_catalog_json) return;
+    let cat = null;
+    try {
+      cat = JSON.parse(Module.UTF8ToString(Module._ds_tour_get_catalog_json()));
+    } catch (_) {
+      return;
+    }
+    const list = $('tours-list');
+    list.innerHTML = '';
+    const tours = (cat && Array.isArray(cat.tours)) ? cat.tours : [];
+    const stopsWord = t(STR.TOUR_STOPS_WORD);
+    const lblDrive = t(STR.TOUR_DRIVE);
+    const lblAuto = t(STR.TOUR_AUTODRIVE);
+
+    tours.forEach((tr) => {
+      const card = document.createElement('div');
+      card.className = 'tour-item-card';
+
+      const head = document.createElement('div');
+      head.className = 'tour-item-head';
+      const title = document.createElement('div');
+      title.className = 'tour-item-title';
+      title.textContent = tr.title;
+      const meta = document.createElement('span');
+      meta.className = 'tour-item-meta';
+      meta.textContent = `~${tr.km} km · ${tr.stops.length} ${stopsWord}`;
+      head.append(title, meta);
+
+      const summary = document.createElement('p');
+      summary.className = 'tour-item-summary';
+      summary.textContent = tr.summary;
+
+      const chips = document.createElement('div');
+      chips.className = 'tour-stops-chips';
+      tr.stops.forEach((st, idx) => {
+        const ch = document.createElement('span');
+        ch.className = 'tour-stop-chip';
+        ch.textContent = `${idx + 1}. ${st.name}`;
+        chips.appendChild(ch);
+      });
+
+      const actions = document.createElement('div');
+      actions.className = 'tour-item-actions';
+
+      const btnDrive = document.createElement('button');
+      btnDrive.type = 'button';
+      btnDrive.className = 'btn btn-primary btn-sm';
+      btnDrive.textContent = `▶ ${lblDrive}`;
+      btnDrive.addEventListener('click', () => {
+        audio.ensure();
+        closeToursModal();
+        showScreen(2);
+        lastTourState = 1;
+        Module._ds_tour_start_builtin(tr.index, 0);
+      });
+
+      const btnAuto = document.createElement('button');
+      btnAuto.type = 'button';
+      btnAuto.className = 'btn btn-theory-accent btn-sm';
+      btnAuto.textContent = `🤖 ${lblAuto}`;
+      btnAuto.addEventListener('click', () => {
+        audio.ensure();
+        closeToursModal();
+        showScreen(2);
+        lastTourState = 1;
+        Module._ds_tour_start_builtin(tr.index, 1);
+      });
+
+      actions.append(btnDrive, btnAuto);
+      card.append(head, summary, chips, actions);
+      list.appendChild(card);
+    });
+  }
+
+  function openToursModal() {
+    if (!ready) return;
+    renderToursModal();
+    $('modal-tours').classList.remove('hidden');
+    syncRenderPaused();
+  }
+
+  function closeToursModal() {
+    $('modal-tours').classList.add('hidden');
+    syncRenderPaused();
+  }
+
+  function populateFavRouteStopPicker() {
+    const sel = $('sel-favrt-stop');
+    if (!sel) return;
+    sel.innerHTML = '';
+
+    const curLat = latestHud && Number.isFinite(latestHud.lat) ? latestHud.lat : 51.255815;
+    const curLon = latestHud && Number.isFinite(latestHud.lon) ? latestHud.lon : 9.413452;
+    const curOpt = document.createElement('option');
+    curOpt.value = JSON.stringify({
+      name: (latestHud && latestHud.street) ? latestHud.street : t(STR.FAVRT_ADD_CUR),
+      lat: curLat,
+      lon: curLon,
+    });
+    curOpt.textContent = `📍 ${t(STR.FAVRT_ADD_CUR)}${latestHud && latestHud.street ? ` (${latestHud.street})` : ''}`;
+    sel.appendChild(curOpt);
+
+    favorites.forEach((f) => {
+      const opt = document.createElement('option');
+      opt.value = JSON.stringify({ name: f.name, lat: f.lat, lon: f.lon });
+      opt.textContent = `★ ${f.name}`;
+      sel.appendChild(opt);
+    });
+
+    FAVRT_LANDMARKS.forEach((lm) => {
+      const opt = document.createElement('option');
+      opt.value = JSON.stringify(lm);
+      opt.textContent = `🗺 ${lm.name}`;
+      sel.appendChild(opt);
+    });
+  }
+
+  function renderDraftRouteStops() {
+    const box = $('favrt-draft-stops');
+    if (!box) return;
+    box.innerHTML = '';
+    draftRouteStops.forEach((st, idx) => {
+      const ch = document.createElement('span');
+      ch.className = 'favrt-draft-chip';
+      const lbl = document.createElement('span');
+      lbl.textContent = `${idx + 1}. ${st.name}`;
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.textContent = '×';
+      rm.addEventListener('click', () => {
+        draftRouteStops.splice(idx, 1);
+        renderDraftRouteStops();
+      });
+      ch.append(lbl, rm);
+      box.appendChild(ch);
+    });
+  }
+
+  function launchFavoriteRoute(routeObj, autoDrive) {
+    if (!ready || !Module._ds_tour_start_custom_json || !routeObj || !Array.isArray(routeObj.stops) || routeObj.stops.length < 2) {
+      return;
+    }
+    const payload = JSON.stringify({
+      id: routeObj.id || 'fav',
+      name: routeObj.name || 'Favorite Route',
+      auto: !!autoDrive,
+      stops: routeObj.stops.map((s) => ({ lat: s.lat, lon: s.lon, name: s.name || 'Stop' })),
+    });
+    closeFavRoutesModal();
+    showScreen(2);
+    lastTourState = 1;
+    Module.ccall('ds_tour_start_custom_json', 'number', ['string', 'number'], [payload, 1]);
+  }
+
+  function renderFavRoutesModal() {
+    const list = $('favrt-list');
+    if (!list) return;
+    populateFavRouteStopPicker();
+    renderDraftRouteStops();
+    list.innerHTML = '';
+
+    if (!favRoutes.length) {
+      const empty = document.createElement('div');
+      empty.className = 'tour-item-summary';
+      empty.textContent = t(STR.FAVRT_EMPTY);
+      list.appendChild(empty);
+      return;
+    }
+
+    const stopsWord = t(STR.TOUR_STOPS_WORD);
+    const lblDrive = t(STR.FAVRT_DRIVE);
+    const lblAuto = t(STR.FAVRT_AUTO);
+
+    favRoutes.forEach((rt, idx) => {
+      const card = document.createElement('div');
+      card.className = 'tour-item-card';
+
+      const head = document.createElement('div');
+      head.className = 'tour-item-head';
+      const title = document.createElement('div');
+      title.className = 'tour-item-title';
+      title.textContent = `★ ${rt.name}`;
+      const meta = document.createElement('span');
+      meta.className = 'tour-item-meta';
+      meta.textContent = `${rt.stops.length} ${stopsWord}`;
+      head.append(title, meta);
+
+      const chips = document.createElement('div');
+      chips.className = 'tour-stops-chips';
+      rt.stops.forEach((st, sidx) => {
+        const ch = document.createElement('span');
+        ch.className = 'tour-stop-chip';
+        ch.textContent = `${sidx + 1}. ${st.name}`;
+        chips.appendChild(ch);
+      });
+
+      const actions = document.createElement('div');
+      actions.className = 'tour-item-actions';
+
+      const btnDrive = document.createElement('button');
+      btnDrive.type = 'button';
+      btnDrive.className = 'btn btn-primary btn-sm';
+      btnDrive.textContent = `▶ ${lblDrive}`;
+      btnDrive.addEventListener('click', () => {
+        audio.ensure();
+        launchFavoriteRoute(rt, false);
+      });
+
+      const btnAuto = document.createElement('button');
+      btnAuto.type = 'button';
+      btnAuto.className = 'btn btn-theory-accent btn-sm';
+      btnAuto.textContent = `🤖 ${lblAuto}`;
+      btnAuto.addEventListener('click', () => {
+        audio.ensure();
+        launchFavoriteRoute(rt, true);
+      });
+
+      const btnDel = document.createElement('button');
+      btnDel.type = 'button';
+      btnDel.className = 'btn btn-ghost btn-sm';
+      btnDel.textContent = '✕';
+      btnDel.title = t(STR.DELETE);
+      btnDel.addEventListener('click', () => {
+        favRoutes.splice(idx, 1);
+        saveFavRoutes();
+        renderFavRoutesModal();
+      });
+
+      actions.append(btnDrive, btnAuto, btnDel);
+      card.append(head, chips, actions);
+      list.appendChild(card);
+    });
+  }
+
+  function openFavRoutesModal(openBuilder = false) {
+    if (!ready) return;
+    if (openBuilder) {
+      $('favrt-builder').classList.remove('hidden');
+    }
+    renderFavRoutesModal();
+    $('modal-fav-routes').classList.remove('hidden');
+    syncRenderPaused();
+  }
+
+  function closeFavRoutesModal() {
+    $('modal-fav-routes').classList.add('hidden');
+    syncRenderPaused();
+  }
+
+  function addStopToFavoriteRouteDraft(lat, lon, name) {
+    if (draftRouteStops.length >= 10) return;
+    draftRouteStops.push({ name: name || 'Stop', lat, lon });
+    renderDraftRouteStops();
+  }
+
+  function saveActiveRouteAsFavorite() {
+    if (!ready || !Module._ds_get_route_json) return;
+    try {
+      const rj = JSON.parse(Module.UTF8ToString(Module._ds_get_route_json()));
+      if (!rj || !rj.active || !Array.isArray(rj.pts) || rj.pts.length < 2) {
+        showStartToast(t(STR.FAVRT_NO_ACTIVE), 2200);
+        return;
+      }
+      const p0 = rj.pts[0];
+      const p1 = rj.pts[rj.pts.length - 1];
+      const startLbl = (latestHud && latestHud.street) ? latestHud.street : 'Start';
+      const endLbl = rj.dest_label || 'Destination';
+      favRoutes.unshift({
+        id: `rt_${Date.now()}`,
+        name: `${startLbl} → ${endLbl}`,
+        stops: [
+          { name: startLbl, lat: p0[0], lon: p0[1] },
+          { name: endLbl, lat: p1[0], lon: p1[1] },
+        ],
+      });
+      saveFavRoutes();
+      renderFavRoutesModal();
+    } catch (_) {}
+  }
+
   function showStartToast(msg, ms = 2400) {
     const el = $('start-toast');
     if (!el) return;
@@ -1716,8 +2079,25 @@
     $('btn-fav-add-cur').textContent = `★ ${t(STR.ADD_FAVORITE)}`;
     $('btn-pin-tp').textContent = mapPickFromStart ? t(STR.LOCATION_SELECTED) : t(STR.TELEPORT_HERE);
     $('btn-pin-route').textContent = t(STR.ROUTE_HERE);
+    if ($('btn-pin-add-stop')) $('btn-pin-add-stop').textContent = t(STR.MAP_ADD_TO_ROUTE);
     $('fav-modal-title').textContent = t(STR.ADD_FAVORITE);
     $('lbl-fav-prompt').textContent = t(STR.FAVORITE_PROMPT);
+
+    // v0.8.0 Autopilot, Street Tours & Favorite Routes localization
+    if ($('lbl-hm-autopilot')) $('lbl-hm-autopilot').textContent = t(STR.AP_DEMO_TITLE);
+    if ($('lbl-hm-tours')) $('lbl-hm-tours').textContent = t(STR.TOUR_TITLE);
+    if ($('lbl-hm-fav-routes')) $('lbl-hm-fav-routes').textContent = t(STR.FAVRT_TITLE);
+    if ($('hud-ap-label')) $('hud-ap-label').textContent = t(STR.AP_AUTOPILOT);
+    if ($('btn-hud-ap-stop')) $('btn-hud-ap-stop').textContent = t(STR.AP_TAKE_OVER);
+    if ($('tours-modal-title')) $('tours-modal-title').textContent = t(STR.TOUR_TITLE);
+    if ($('favrt-modal-title')) $('favrt-modal-title').textContent = t(STR.FAVRT_TITLE);
+    if ($('btn-favrt-save-active')) $('btn-favrt-save-active').textContent = `★ ${t(STR.FAVRT_SAVE_ACTIVE)}`;
+    if ($('btn-favrt-toggle-builder')) $('btn-favrt-toggle-builder').textContent = `+ ${t(STR.FAVRT_NEW)}`;
+    if ($('inp-favrt-name')) $('inp-favrt-name').placeholder = t(STR.FAVRT_NAME_PH);
+    if ($('btn-favrt-add-stop')) $('btn-favrt-add-stop').textContent = t(STR.FAVRT_ADD_STOP);
+    if ($('btn-favrt-create')) $('btn-favrt-create').textContent = t(STR.FAVRT_CREATE);
+    if ($('btn-tour-skip')) $('btn-tour-skip').title = t(STR.TOUR_SKIP);
+    if ($('btn-tour-auto')) $('btn-tour-auto').title = t(STR.AP_ENGAGE);
 
     $('chg-title').textContent = histTitle;
     $('btn-done-changelog').textContent = t(STR.CLOSE);
@@ -1736,6 +2116,12 @@
     }
     if (!$('modal-theory').classList.contains('hidden')) {
       renderTheoryModal();
+    }
+    if (!$('modal-tours').classList.contains('hidden')) {
+      renderToursModal();
+    }
+    if (!$('modal-fav-routes').classList.contains('hidden')) {
+      renderFavRoutesModal();
     }
   }
 
@@ -2232,6 +2618,8 @@
       !$('modal-settings').classList.contains('hidden') ||
       !$('modal-stvo').classList.contains('hidden') ||
       !$('modal-theory').classList.contains('hidden') ||
+      !$('modal-tours').classList.contains('hidden') ||
+      !$('modal-fav-routes').classList.contains('hidden') ||
       !$('modal-changelog').classList.contains('hidden');
     Module._ds_set_render_paused(anyModal ? 1 : 0);
   }
@@ -2247,6 +2635,10 @@
           $('modal-fav-name').classList.add('hidden');
         } else if (!$('modal-map').classList.contains('hidden')) {
           map2d.close();
+        } else if (!$('modal-tours').classList.contains('hidden')) {
+          closeToursModal();
+        } else if (!$('modal-fav-routes').classList.contains('hidden')) {
+          closeFavRoutesModal();
         } else if (!$('modal-theory').classList.contains('hidden')) {
           closeTheoryModal();
         } else if (!$('modal-stvo').classList.contains('hidden')) {
@@ -3417,6 +3809,8 @@
       !$('modal-changelog').classList.contains('hidden') ||
       !$('modal-stvo').classList.contains('hidden') ||
       !$('modal-theory').classList.contains('hidden') ||
+      !$('modal-tours').classList.contains('hidden') ||
+      !$('modal-fav-routes').classList.contains('hidden') ||
       !$('modal-fav-name').classList.contains('hidden') ||
       !$('modal-exit').classList.contains('hidden')
     );
@@ -3461,6 +3855,8 @@
         if (!$('hud-more-menu').classList.contains('hidden')) { closeMoreMenu(); return; }
         if (!$('modal-fav-name').classList.contains('hidden')) { $('modal-fav-name').classList.add('hidden'); return; }
         if (map2d.openFlag) { map2d.close(); return; }
+        if (!$('modal-tours').classList.contains('hidden')) { closeToursModal(); return; }
+        if (!$('modal-fav-routes').classList.contains('hidden')) { closeFavRoutesModal(); return; }
         if (!$('modal-theory').classList.contains('hidden')) { closeTheoryModal(); return; }
         if (!$('modal-stvo').classList.contains('hidden')) { closeStvoModal(); return; }
         if (!$('modal-changelog').classList.contains('hidden')) { $('modal-changelog').classList.add('hidden'); syncRenderPaused(); return; }
@@ -3499,6 +3895,11 @@
         if (map2d.openFlag) return;
 
         if (e.code === 'KeyF') { Module._ds_action_toggle_photo(); return; }
+        if (e.code === 'KeyP' && Module._ds_autopilot_set_enabled) {
+          const nextAp = !(latestHud && latestHud.ap_on);
+          Module._ds_autopilot_set_enabled(nextAp ? 1 : 0);
+          return;
+        }
         if (e.code === 'F2') { e.preventDefault(); Module._ds_action_toggle_mirrors(); saveSettings(); return; }
         if (e.code === 'F4') { e.preventDefault(); toggleSeatPanel(); return; }
 
@@ -3755,16 +4156,29 @@
         openTheoryModal(1);
         return;
       }
+      if (selectedGameMode === 'street_tour') {
+        openToursModal();
+        return;
+      }
+      if (selectedGameMode === 'fav_routes') {
+        openFavRoutesModal(false);
+        return;
+      }
       showScreen(2);
-      if (selectedGameMode === 'driving_exam') {
-        Module._ds_action_start_exam();
-        lastViolationId = 0;
-        lastExamState = 1;
-      } else if (selectedGameMode === 'driving_lessons') {
-        openStvoModal();
-      } else if (latestHud && latestHud.exam_state === 1) {
-        Module._ds_action_stop_exam();
-        lastExamState = 0;
+      if (selectedGameMode === 'demo_drive') {
+        if (Module._ds_autopilot_start_demo) Module._ds_autopilot_start_demo();
+      } else {
+        if (Module._ds_autopilot_set_enabled) Module._ds_autopilot_set_enabled(0);
+        if (selectedGameMode === 'driving_exam') {
+          Module._ds_action_start_exam();
+          lastViolationId = 0;
+          lastExamState = 1;
+        } else if (selectedGameMode === 'driving_lessons') {
+          openStvoModal();
+        } else if (latestHud && latestHud.exam_state === 1) {
+          Module._ds_action_stop_exam();
+          lastExamState = 0;
+        }
       }
     });
 
@@ -3939,6 +4353,14 @@
       Module.ccall('ds_route_to', 'number', ['number', 'number', 'string'], [map2d.pin.lat, map2d.pin.lon, map2d.pin.title]);
       map2d.draw();
     });
+    if ($('btn-pin-add-stop')) {
+      $('btn-pin-add-stop').addEventListener('click', () => {
+        if (!map2d.pin) return;
+        addStopToFavoriteRouteDraft(map2d.pin.lat, map2d.pin.lon, map2d.pin.title);
+        map2d.close();
+        openFavRoutesModal(true);
+      });
+    }
     $('btn-pin-fav').addEventListener('click', () => {
       if (!map2d.pin) return;
       openFavPrompt(map2d.pin.lat, map2d.pin.lon, map2d.pin.sub, map2d.pin.title);
@@ -4181,6 +4603,96 @@
     $('modal-theory').addEventListener('click', (e) => {
       if (e.target === $('modal-theory')) closeTheoryModal();
     });
+
+    // v0.8.0 Autonomous StVO Demo Drive, Guided Street Tours & Custom Favorite Routes controls
+    if ($('btn-hud-autopilot')) {
+      $('btn-hud-autopilot').addEventListener('click', () => {
+        closeMoreMenu();
+        audio.ensure();
+        if (latestHud && latestHud.ap_on) {
+          Module._ds_autopilot_set_enabled(0);
+        } else {
+          Module._ds_autopilot_start_demo();
+        }
+      });
+    }
+    if ($('btn-hud-ap-stop')) {
+      $('btn-hud-ap-stop').addEventListener('click', () => {
+        if (Module._ds_autopilot_set_enabled) Module._ds_autopilot_set_enabled(0);
+      });
+    }
+    if ($('btn-hud-tours')) {
+      $('btn-hud-tours').addEventListener('click', () => { closeMoreMenu(); openToursModal(); });
+    }
+    if ($('btn-hud-fav-routes')) {
+      $('btn-hud-fav-routes').addEventListener('click', () => { closeMoreMenu(); openFavRoutesModal(false); });
+    }
+    if ($('btn-close-tours')) $('btn-close-tours').addEventListener('click', closeToursModal);
+    if ($('modal-tours')) {
+      $('modal-tours').addEventListener('click', (e) => {
+        if (e.target === $('modal-tours')) closeToursModal();
+      });
+    }
+    if ($('btn-close-favrt')) $('btn-close-favrt').addEventListener('click', closeFavRoutesModal);
+    if ($('modal-fav-routes')) {
+      $('modal-fav-routes').addEventListener('click', (e) => {
+        if (e.target === $('modal-fav-routes')) closeFavRoutesModal();
+      });
+    }
+    if ($('btn-tour-auto')) {
+      $('btn-tour-auto').addEventListener('click', () => {
+        if (!Module._ds_autopilot_set_enabled) return;
+        const nextAp = !(latestHud && latestHud.ap_on);
+        Module._ds_autopilot_set_enabled(nextAp ? 1 : 0);
+      });
+    }
+    if ($('btn-tour-skip')) {
+      $('btn-tour-skip').addEventListener('click', () => {
+        if (Module._ds_tour_skip_stop) Module._ds_tour_skip_stop();
+      });
+    }
+    if ($('btn-tour-stop')) {
+      $('btn-tour-stop').addEventListener('click', () => {
+        if (Module._ds_tour_stop) Module._ds_tour_stop();
+        lastTourState = 0;
+      });
+    }
+    if ($('btn-favrt-save-active')) {
+      $('btn-favrt-save-active').addEventListener('click', saveActiveRouteAsFavorite);
+    }
+    if ($('btn-favrt-toggle-builder')) {
+      $('btn-favrt-toggle-builder').addEventListener('click', () => {
+        $('favrt-builder').classList.toggle('hidden');
+        populateFavRouteStopPicker();
+      });
+    }
+    if ($('btn-favrt-add-stop')) {
+      $('btn-favrt-add-stop').addEventListener('click', () => {
+        const sel = $('sel-favrt-stop');
+        if (!sel || !sel.value) return;
+        try {
+          const pt = JSON.parse(sel.value);
+          addStopToFavoriteRouteDraft(pt.lat, pt.lon, pt.name);
+        } catch (_) {}
+      });
+    }
+    if ($('btn-favrt-create')) {
+      $('btn-favrt-create').addEventListener('click', () => {
+        if (draftRouteStops.length < 2) return;
+        const rawName = ($('inp-favrt-name').value || '').trim();
+        const name = rawName || `${draftRouteStops[0].name} → ${draftRouteStops[draftRouteStops.length - 1].name}`;
+        favRoutes.unshift({
+          id: `rt_${Date.now()}`,
+          name,
+          stops: draftRouteStops.slice(),
+        });
+        saveFavRoutes();
+        draftRouteStops = [];
+        $('inp-favrt-name').value = '';
+        $('favrt-builder').classList.add('hidden');
+        renderFavRoutesModal();
+      });
+    }
     $('modal-settings').addEventListener('click', (e) => {
       if (e.target === $('modal-settings')) {
         $('modal-settings').classList.add('hidden');
@@ -4540,6 +5052,68 @@
               requestAnimationFrame(() => minimapCtrl.sync());
             }
 
+            // v0.8.0 Live Autonomous StVO Demo Drive / Autopilot banner
+            const apEl = $('hud-ap-banner');
+            if (apEl) {
+              if (hud.ap_on) {
+                apEl.classList.remove('hidden');
+                $('hud-ap-label').textContent = hud.ap_demo ? t(STR.MODE_DEMO_DRIVE) : t(STR.AP_AUTOPILOT);
+                $('hud-ap-reason').textContent = apReasonLabel(hud.ap_reason);
+                $('hud-ap-spd').textContent = `${Math.round(hud.ap_tgt_kmh || 0)} ${t(STR.SPEED_UNIT_KMH)}`;
+              } else {
+                apEl.classList.add('hidden');
+              }
+            }
+            if (hud.ap_takeover) {
+              const nEl = $('hud-notice');
+              if (nEl) {
+                nEl.textContent = t(STR.AP_DISENGAGED);
+                nEl.classList.remove('hidden');
+                setTimeout(() => {
+                  if (nEl.textContent === t(STR.AP_DISENGAGED)) nEl.classList.add('hidden');
+                }, 1800);
+              }
+            }
+
+            // v0.8.0 Live Guided Street Tour / Favorite Route card
+            const tcEl = $('hud-tour-card');
+            if (tcEl) {
+              const tState = hud.tour_state || 0;
+              if (tState === 1) {
+                tcEl.classList.remove('hidden');
+                $('hud-tour-badge').textContent = `${t(STR.TOUR_STOP_N)} ${hud.tour_stop || 1} / ${hud.tour_stops || 1}`;
+                $('hud-tour-title').textContent = hud.tour_title || '';
+                $('hud-tour-next-name').textContent = hud.tour_next || '';
+                $('hud-tour-next-dist').textContent = formatDist(hud.tour_dist_m || 0);
+                $('hud-tour-guide').textContent = hud.tour_aguide || hud.tour_guide || '';
+                $('btn-tour-auto').classList.toggle('btn-tour-auto-on', !!hud.ap_on);
+              } else if (tState === 2) {
+                tcEl.classList.remove('hidden');
+                $('hud-tour-badge').textContent = `✓ ${t(STR.TOUR_COMPLETED)}`;
+                $('hud-tour-title').textContent = hud.tour_title || '';
+                $('hud-tour-next-name').textContent = hud.tour_aname || t(STR.TOUR_COMPLETED);
+                $('hud-tour-next-dist').textContent = '';
+                $('hud-tour-guide').textContent = hud.tour_aguide || '';
+                $('btn-tour-auto').classList.remove('btn-tour-auto-on');
+              } else {
+                tcEl.classList.add('hidden');
+              }
+              if (hud.tour_pulse && hud.tour_aname) {
+                if (voiceGuidance && 'speechSynthesis' in window) {
+                  try {
+                    const ut = new SpeechSynthesisUtterance(
+                      hud.tour_aguide ? `${hud.tour_aname}. ${hud.tour_aguide}` : hud.tour_aname
+                    );
+                    ut.lang = SPEECH_LANGS[Module._ds_get_lang()] || 'en-US';
+                    ut.rate = 1.04;
+                    window.speechSynthesis.cancel();
+                    window.speechSynthesis.speak(ut);
+                  } catch (_) {}
+                }
+              }
+              lastTourState = tState;
+            }
+
             if (hud.street && hud.street !== lastSyncedHudStreet) {
               lastSyncedHudStreet = hud.street;
               pickedAddressLabel = '';
@@ -4549,7 +5123,7 @@
             if (hud.notice) {
               noticeEl.textContent = hud.notice;
               noticeEl.classList.remove('hidden');
-            } else {
+            } else if (!hud.ap_takeover && noticeEl.textContent !== t(STR.AP_DISENGAGED)) {
               noticeEl.classList.add('hidden');
             }
           }
@@ -4591,6 +5165,7 @@
       syncUtcClock();
       setInterval(syncUtcClock, 30000);
       loadFavorites();
+      loadFavRoutes();
 
       // Load saved player settings from localStorage + browser language auto-detection (v0.6.4+)
       let savedParsed = null;

@@ -382,6 +382,33 @@ EMSCRIPTEN_KEEPALIVE const char *ds_theory_get_mastery_json(void) {
     return ds_app_build_mastery_json(&g_app);
 }
 
+/* v0.8.0 Autonomous StVO Demo Drive, Guided Street Tours & Custom Favorite Routes */
+EMSCRIPTEN_KEEPALIVE void ds_autopilot_start_demo(void) {
+    ds_app_autopilot_start_demo(&g_app);
+}
+EMSCRIPTEN_KEEPALIVE void ds_autopilot_set_enabled(int enabled) {
+    ds_app_autopilot_set_enabled(&g_app, enabled != 0);
+}
+EMSCRIPTEN_KEEPALIVE const char *ds_tour_get_catalog_json(void) {
+    return ds_app_build_tour_catalog_json(&g_app);
+}
+EMSCRIPTEN_KEEPALIVE int ds_tour_start_builtin(int tour_idx, int auto_drive) {
+    return ds_app_tour_start_builtin(&g_app, tour_idx, auto_drive != 0) ? 1 : 0;
+}
+EMSCRIPTEN_KEEPALIVE int ds_tour_start_custom_json(const char *json, int teleport_start) {
+    if (json == nullptr) return 0;
+    return ds_app_tour_start_custom_json(&g_app, json, strlen(json), teleport_start != 0) ? 1 : 0;
+}
+EMSCRIPTEN_KEEPALIVE int ds_tour_skip_stop(void) {
+    return ds_app_tour_skip_stop(&g_app) ? 1 : 0;
+}
+EMSCRIPTEN_KEEPALIVE void ds_tour_stop(void) {
+    ds_app_tour_stop(&g_app);
+}
+EMSCRIPTEN_KEEPALIVE const char *ds_tour_get_state_json(void) {
+    return ds_app_build_tour_state_json(&g_app);
+}
+
 int main(void) {
     if (ds_app_init(&g_app) != DS_OK) {
         fprintf(stderr, "[DriveSim] Initialization failed.\n");
