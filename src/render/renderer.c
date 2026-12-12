@@ -480,48 +480,81 @@ static void init_ai_and_ped_prototypes(ds_renderer_t *r) {
         free(b.data);
     }
 
-    /* 2. Reusable 12-sided profiled wheel + bright alloy hubcap (radius = 1.0, centered on origin, axle along X) */
+    /* 2. Reusable 16-sided profiled wheel + dark barrel + machined outer lip + 5 distinct 3D alloy spokes (radius = 1.0) */
     {
         ds_rvb_t wb = {};
-        const int segs = 12;
+        const int segs = 16;
         const float hw = 0.34f;
-        ds_vec4_t tire = {0.10f, 0.11f, 0.12f, 1.0f};
-        ds_vec4_t rim = {0.82f, 0.85f, 0.90f, 1.0f};
+        ds_vec4_t tire = {0.09f, 0.095f, 0.105f, 1.0f};
+        ds_vec4_t barrel = {0.14f, 0.15f, 0.18f, 1.0f};
+        ds_vec4_t rim = {0.86f, 0.89f, 0.94f, 1.0f};
         for (int i = 0; i < segs; ++i) {
             float a0 = (2.0f * DS_PI_F * (float)i) / (float)segs;
             float a1 = (2.0f * DS_PI_F * (float)(i + 1)) / (float)segs;
             float c0 = cosf(a0), s0 = sinf(a0);
             float c1 = cosf(a1), s1 = sinf(a1);
-            /* Tread cylinder */
+            /* Rounded tread cylinder */
             rvb_quad(&wb,
-                (ds_vec3_t){-hw, c0, s0}, (ds_vec3_t){hw, c0, s0},
-                (ds_vec3_t){hw, c1, s1}, (ds_vec3_t){-hw, c1, s1}, tire);
-            /* Outer & inner sidewall rings + alloy hub */
+                (ds_vec3_t){-hw * 0.88f, c0, s0}, (ds_vec3_t){hw * 0.88f, c0, s0},
+                (ds_vec3_t){hw * 0.88f, c1, s1}, (ds_vec3_t){-hw * 0.88f, c1, s1}, tire);
+            /* Outer & inner sidewall rings + machined rim lip + recessed dark disc */
             for (int side = -1; side <= 1; side += 2) {
                 float sx = (float)side * hw;
-                float rim_x = (float)side * (hw + 0.02f);
-                ds_vec3_t o0 = {sx, c0, s0}, o1 = {sx, c1, s1};
-                ds_vec3_t i0 = {sx, c0 * 0.62f, s0 * 0.62f}, i1 = {sx, c1 * 0.62f, s1 * 0.62f};
-                ds_vec3_t h0 = {rim_x, c0 * 0.60f, s0 * 0.60f}, h1 = {rim_x, c1 * 0.60f, s1 * 0.60f};
-                ds_vec3_t ctr = {rim_x, 0.0f, 0.0f};
+                float sh_x = (float)side * (hw * 0.88f);
+                float rim_x = (float)side * (hw + 0.015f);
+                float bar_x = (float)side * (hw - 0.03f);
+                ds_vec3_t t0 = {sh_x, c0, s0}, t1 = {sh_x, c1, s1};
+                ds_vec3_t o0 = {sx, c0 * 0.92f, s0 * 0.92f}, o1 = {sx, c1 * 0.92f, s1 * 0.92f};
+                ds_vec3_t i0 = {sx, c0 * 0.66f, s0 * 0.66f}, i1 = {sx, c1 * 0.66f, s1 * 0.66f};
+                ds_vec3_t r0 = {rim_x, c0 * 0.65f, s0 * 0.65f}, r1 = {rim_x, c1 * 0.65f, s1 * 0.65f};
+                ds_vec3_t m0 = {rim_x, c0 * 0.56f, s0 * 0.56f}, m1 = {rim_x, c1 * 0.56f, s1 * 0.56f};
+                ds_vec3_t b0 = {bar_x, c0 * 0.57f, s0 * 0.57f}, b1 = {bar_x, c1 * 0.57f, s1 * 0.57f};
+                ds_vec3_t h0 = {rim_x, c0 * 0.21f, s0 * 0.21f}, h1 = {rim_x, c1 * 0.21f, s1 * 0.21f};
+                ds_vec3_t ctr_b = {bar_x, 0.0f, 0.0f};
+                ds_vec3_t ctr_h = {rim_x + (float)side * 0.01f, 0.0f, 0.0f};
                 if (side > 0) {
+                    rvb_quad(&wb, o0, t0, t1, o1, tire);
                     rvb_quad(&wb, i0, o0, o1, i1, tire);
-                    rvb_push(&wb, (ds_rvtx_t){ctr.x, ctr.y, ctr.z, 1, 0, 0, 0, 0, rim.x, rim.y, rim.z, 1});
+                    rvb_quad(&wb, m0, r0, r1, m1, rim);
+                    rvb_push(&wb, (ds_rvtx_t){ctr_b.x, ctr_b.y, ctr_b.z, 1, 0, 0, 0, 0, barrel.x, barrel.y, barrel.z, 1});
+                    rvb_push(&wb, (ds_rvtx_t){b0.x, b0.y, b0.z, 1, 0, 0, 0, 0, barrel.x, barrel.y, barrel.z, 1});
+                    rvb_push(&wb, (ds_rvtx_t){b1.x, b1.y, b1.z, 1, 0, 0, 0, 0, barrel.x, barrel.y, barrel.z, 1});
+                    rvb_push(&wb, (ds_rvtx_t){ctr_h.x, ctr_h.y, ctr_h.z, 1, 0, 0, 0, 0, rim.x, rim.y, rim.z, 1});
                     rvb_push(&wb, (ds_rvtx_t){h0.x, h0.y, h0.z, 1, 0, 0, 0, 0, rim.x, rim.y, rim.z, 1});
                     rvb_push(&wb, (ds_rvtx_t){h1.x, h1.y, h1.z, 1, 0, 0, 0, 0, rim.x, rim.y, rim.z, 1});
                 } else {
+                    rvb_quad(&wb, t0, o0, o1, t1, tire);
                     rvb_quad(&wb, o0, i0, i1, o1, tire);
-                    rvb_push(&wb, (ds_rvtx_t){ctr.x, ctr.y, ctr.z, -1, 0, 0, 0, 0, rim.x, rim.y, rim.z, 1});
+                    rvb_quad(&wb, r0, m0, m1, r1, rim);
+                    rvb_push(&wb, (ds_rvtx_t){ctr_b.x, ctr_b.y, ctr_b.z, -1, 0, 0, 0, 0, barrel.x, barrel.y, barrel.z, 1});
+                    rvb_push(&wb, (ds_rvtx_t){b1.x, b1.y, b1.z, -1, 0, 0, 0, 0, barrel.x, barrel.y, barrel.z, 1});
+                    rvb_push(&wb, (ds_rvtx_t){b0.x, b0.y, b0.z, -1, 0, 0, 0, 0, barrel.x, barrel.y, barrel.z, 1});
+                    rvb_push(&wb, (ds_rvtx_t){ctr_h.x, ctr_h.y, ctr_h.z, -1, 0, 0, 0, 0, rim.x, rim.y, rim.z, 1});
                     rvb_push(&wb, (ds_rvtx_t){h1.x, h1.y, h1.z, -1, 0, 0, 0, 0, rim.x, rim.y, rim.z, 1});
                     rvb_push(&wb, (ds_rvtx_t){h0.x, h0.y, h0.z, -1, 0, 0, 0, 0, rim.x, rim.y, rim.z, 1});
                 }
+            }
+        }
+        /* 5 distinct bright machined alloy spokes on both sides */
+        for (int sp = 0; sp < 5; ++sp) {
+            float a = (2.0f * DS_PI_F * (float)sp) / 5.0f;
+            float ca = cosf(a), sa = sinf(a);
+            float ty = -sa * 0.085f, tz = ca * 0.085f;
+            for (int side = -1; side <= 1; side += 2) {
+                float sx = (float)side * (hw + 0.012f);
+                ds_vec3_t q0 = {sx, ca * 0.18f - ty, sa * 0.18f - tz};
+                ds_vec3_t q1 = {sx, ca * 0.18f + ty, sa * 0.18f + tz};
+                ds_vec3_t q2 = {sx, ca * 0.59f + ty * 0.72f, sa * 0.59f + tz * 0.72f};
+                ds_vec3_t q3 = {sx, ca * 0.59f - ty * 0.72f, sa * 0.59f - tz * 0.72f};
+                if (side > 0) rvb_quad(&wb, q0, q1, q2, q3, rim);
+                else          rvb_quad(&wb, q1, q0, q3, q2, rim);
             }
         }
         upload_rvb(&wb, &r->ai_wheel_vao, &r->ai_wheel_vbo, &r->ai_wheel_verts);
         free(wb.data);
     }
 
-    /* 3. Four sculpted European AI vehicle archetypes */
+    /* 3. Four modern sculpted European AI vehicle archetypes (VW Golf, Mercedes C/E, Mercedes GLC, Aero Van) */
     typedef struct {
         float hl, hw, gy, belt, roof;
         float cf, cr, rf, rr;
@@ -529,66 +562,99 @@ static void init_ai_and_ped_prototypes(ds_renderer_t *r) {
     } ai_spec_t;
 
     const ai_spec_t specs[DS_AI_STYLE_COUNT] = {
-        /* HATCH (Golf-style) */ {2.12f, 0.89f, 0.24f, 0.90f, 1.46f, -0.82f, 1.68f, -0.18f, 1.44f, 0.32f, -1.30f, 1.30f},
-        /* SEDAN (BMW 3-style)*/ {2.34f, 0.91f, 0.22f, 0.88f, 1.43f, -0.78f, 1.38f, -0.10f, 0.88f, 0.33f, -1.42f, 1.42f},
-        /* SUV (GLC-style)    */ {2.31f, 0.94f, 0.30f, 1.02f, 1.64f, -0.82f, 1.76f, -0.18f, 1.48f, 0.36f, -1.40f, 1.40f},
-        /* VAN (Sprinter)     */ {2.62f, 0.99f, 0.30f, 1.16f, 2.28f, -1.45f, 2.52f, -0.92f, 2.48f, 0.37f, -1.62f, 1.62f},
+        /* HATCH (VW Golf Mk8.5)   */ {2.14f, 0.90f, 0.21f, 0.90f, 1.45f, -0.80f, 1.72f, -0.16f, 1.46f, 0.325f, -1.32f, 1.32f},
+        /* SEDAN (Mercedes C/E)    */ {2.38f, 0.92f, 0.20f, 0.88f, 1.42f, -0.68f, 1.42f,  0.02f, 0.96f, 0.335f, -1.43f, 1.43f},
+        /* SUV   (Mercedes GLC)    */ {2.34f, 0.95f, 0.27f, 1.03f, 1.63f, -0.74f, 1.78f, -0.12f, 1.50f, 0.365f, -1.42f, 1.42f},
+        /* VAN   (Aero Sprinter)   */ {2.64f, 0.99f, 0.28f, 1.15f, 2.26f, -1.48f, 2.54f, -0.86f, 2.46f, 0.370f, -1.62f, 1.62f},
     };
 
     ds_vec4_t w_body = {1.0f, 1.0f, 1.0f, 1.0f};
-    ds_vec4_t dark = {0.12f, 0.13f, 0.15f, 1.0f};
-    ds_vec4_t glass = {0.10f, 0.16f, 0.23f, 0.62f};
+    ds_vec4_t dark = {0.11f, 0.12f, 0.14f, 1.0f};
+    ds_vec4_t chrome = {0.86f, 0.89f, 0.93f, 1.0f};
+    ds_vec4_t glass = {0.09f, 0.15f, 0.22f, 0.60f};
 
     for (int st = 0; st < DS_AI_STYLE_COUNT; ++st) {
         const ai_spec_t *s = &specs[st];
         ds_ai_car_proto_t *p = &r->ai_car_proto[st];
-        ds_rvb_t body = {}, trim = {}, gls = {};
+        ds_rvb_t body = {}, trim = {}, chr = {}, gls = {};
 
-        /* Tapered sculpted lower body hull */
+        /* 3-tier sculpted aerodynamic lower fuselage -> flared shoulder -> crowned hood/deck */
+        float mid_y = s->gy + (s->belt - s->gy) * 0.42f;
+        float sh_y  = s->belt - 0.14f;
         rvb_prism(&body,
-            -s->hw * 0.96f, s->hw * 0.96f, -s->hl, s->hl, s->gy,
-            -s->hw, s->hw, -s->hl + 0.08f, s->hl - 0.06f, s->belt - 0.14f, w_body);
-        /* Sculpted upper hood, shoulders & rear deck */
+            -s->hw * 0.92f, s->hw * 0.92f, -s->hl + 0.04f, s->hl - 0.04f, s->gy,
+            -s->hw * 1.00f, s->hw * 1.00f, -s->hl, s->hl, mid_y, w_body);
         rvb_prism(&body,
-            -s->hw, s->hw, -s->hl + 0.08f, s->hl - 0.06f, s->belt - 0.14f,
-            -s->hw * 0.90f, s->hw * 0.90f, -s->hl + 0.22f, s->hl - 0.10f, s->belt, w_body);
+            -s->hw * 1.00f, s->hw * 1.00f, -s->hl, s->hl, mid_y,
+            -s->hw * 0.97f, s->hw * 0.97f, -s->hl + 0.09f, s->hl - 0.06f, sh_y, w_body);
+        rvb_prism(&body,
+            -s->hw * 0.97f, s->hw * 0.97f, -s->hl + 0.09f, s->hl - 0.06f, sh_y,
+            -s->hw * 0.89f, s->hw * 0.89f, -s->hl + 0.24f, s->hl - 0.10f, s->belt, w_body);
 
         if (st == DS_AI_STYLE_VAN) {
-            /* High-roof European delivery van body (white/yellow cargo panels) */
+            /* Sleek European aero high-roof delivery van body */
             rvb_prism(&body,
-                -s->hw * 0.91f, s->hw * 0.91f, s->cf + 0.65f, s->cr, s->belt - 0.02f,
-                -s->hw * 0.82f, s->hw * 0.82f, s->rf + 0.55f, s->rr, s->roof, w_body);
-            /* Cab roof over windshield */
+                -s->hw * 0.90f, s->hw * 0.90f, s->cf + 0.64f, s->cr, s->belt - 0.02f,
+                -s->hw * 0.80f, s->hw * 0.80f, s->rf + 0.54f, s->rr, s->roof, w_body);
             rvb_prism(&body,
-                -s->hw * 0.84f, s->hw * 0.84f, s->rf, s->rf + 0.60f, s->roof - 0.10f,
-                -s->hw * 0.82f, s->hw * 0.82f, s->rf, s->rf + 0.60f, s->roof, w_body);
-            /* Van front cab glazing */
+                -s->hw * 0.84f, s->hw * 0.84f, s->rf, s->rf + 0.60f, s->roof - 0.11f,
+                -s->hw * 0.80f, s->hw * 0.80f, s->rf + 0.04f, s->rf + 0.58f, s->roof, w_body);
             rvb_prism(&gls,
                 -s->hw * 0.88f, s->hw * 0.88f, s->cf, s->cf + 0.68f, s->belt,
-                -s->hw * 0.80f, s->hw * 0.80f, s->rf, s->rf + 0.56f, s->roof - 0.08f, glass);
+                -s->hw * 0.79f, s->hw * 0.79f, s->rf, s->rf + 0.56f, s->roof - 0.08f, glass);
         } else {
-            /* Crowned metallic roof panel */
+            /* Crowned metallic roof panel + sporty hatch spoiler / sedan lip + shark-fin antenna */
             rvb_prism(&body,
-                -s->hw * 0.74f, s->hw * 0.74f, s->rf, s->rr, s->roof - 0.06f,
-                -s->hw * 0.70f, s->hw * 0.70f, s->rf + 0.04f, s->rr - 0.04f, s->roof, w_body);
-            /* Sculpted greenhouse tinted glazing (windshield + side windows + rear glass) */
+                -s->hw * 0.73f, s->hw * 0.73f, s->rf, s->rr, s->roof - 0.055f,
+                -s->hw * 0.68f, s->hw * 0.68f, s->rf + 0.05f, s->rr - 0.05f, s->roof, w_body);
+            rvb_prism(&body,
+                -0.025f, 0.025f, s->rr - 0.26f, s->rr - 0.12f, s->roof,
+                -0.010f, 0.010f, s->rr - 0.18f, s->rr - 0.13f, s->roof + 0.065f, w_body);
+            if (st == DS_AI_STYLE_HATCH || st == DS_AI_STYLE_SUV) {
+                rvb_prism(&body,
+                    -s->hw * 0.72f, s->hw * 0.72f, s->rr - 0.04f, s->rr + 0.15f, s->roof - 0.055f,
+                    -s->hw * 0.68f, s->hw * 0.68f, s->rr - 0.03f, s->rr + 0.13f, s->roof - 0.005f, w_body);
+            }
+            /* Sculpted greenhouse tinted glazing (raked windshield + sweeping side glass + rear glass) */
             rvb_prism(&gls,
                 -s->hw * 0.86f, s->hw * 0.86f, s->cf, s->cr, s->belt - 0.01f,
-                -s->hw * 0.72f, s->hw * 0.72f, s->rf, s->rr, s->roof - 0.05f, glass);
+                -s->hw * 0.71f, s->hw * 0.71f, s->rf, s->rr, s->roof - 0.045f, glass);
         }
 
-        /* Dark bumpers, front grille, side mirrors, underbody sills */
-        rvb_box(&trim, -s->hw * 0.88f, s->gy - 0.04f, -s->hl - 0.04f, s->hw * 0.88f, s->gy + 0.24f, -s->hl + 0.08f, dark);
-        rvb_box(&trim, -s->hw * 0.88f, s->gy - 0.04f, s->hl - 0.08f, s->hw * 0.88f, s->gy + 0.24f, s->hl + 0.04f, dark);
-        rvb_box(&trim, -s->hw * 0.48f, s->belt - 0.34f, -s->hl - 0.03f, s->hw * 0.48f, s->belt - 0.14f, -s->hl + 0.06f, dark);
-        /* Side mirrors */
-        rvb_box(&trim, -s->hw - 0.14f, s->belt + 0.02f, s->cf + 0.08f, -s->hw + 0.02f, s->belt + 0.11f, s->cf + 0.20f, dark);
-        rvb_box(&trim, s->hw - 0.02f, s->belt + 0.02f, s->cf + 0.08f, s->hw + 0.14f, s->belt + 0.11f, s->cf + 0.20f, dark);
+        /* Sculpted lower aero splitters, modern front grille, rear diffuser, wheel-well recesses & wing mirrors */
+        rvb_box(&trim, -s->hw * 0.88f, s->gy - 0.03f, -s->hl - 0.035f, s->hw * 0.88f, s->gy + 0.20f, -s->hl + 0.08f, dark);
+        rvb_box(&trim, -s->hw * 0.88f, s->gy - 0.03f, s->hl - 0.08f, s->hw * 0.88f, s->gy + 0.21f, s->hl + 0.035f, dark);
+        rvb_box(&trim, -s->hw * 0.50f, s->belt - 0.34f, -s->hl - 0.03f, s->hw * 0.50f, s->belt - 0.13f, -s->hl + 0.06f, dark);
+        /* Sculpted painted/dark wing mirrors */
+        rvb_prism(&body,
+            -s->hw - 0.14f, -s->hw + 0.01f, s->cf + 0.08f, s->cf + 0.20f, s->belt + 0.03f,
+            -s->hw - 0.12f, -s->hw + 0.01f, s->cf + 0.10f, s->cf + 0.19f, s->belt + 0.11f, w_body);
+        rvb_prism(&body,
+            s->hw - 0.01f, s->hw + 0.14f, s->cf + 0.08f, s->cf + 0.20f, s->belt + 0.03f,
+            s->hw - 0.01f, s->hw + 0.12f, s->cf + 0.10f, s->cf + 0.19f, s->belt + 0.11f, w_body);
+
+        /* Metallic chrome grille frame, exhaust finishers, window belt trim & SUV roof rails */
+        rvb_box(&chr, -s->hw * 0.52f, s->belt - 0.25f, -s->hl - 0.038f, s->hw * 0.52f, s->belt - 0.21f, -s->hl + 0.03f, chrome);
+        rvb_box(&chr, -s->hw * 0.68f, s->gy + 0.05f, s->hl + 0.02f, -s->hw * 0.44f, s->gy + 0.14f, s->hl + 0.055f, chrome);
+        rvb_box(&chr,  s->hw * 0.44f, s->gy + 0.05f, s->hl + 0.02f,  s->hw * 0.68f, s->gy + 0.14f, s->hl + 0.055f, chrome);
+        if (st == DS_AI_STYLE_SEDAN || st == DS_AI_STYLE_SUV) {
+            rvb_box(&chr, -s->hw * 0.88f, s->belt - 0.005f, s->cf + 0.10f, -s->hw * 0.85f, s->belt + 0.022f, s->cr - 0.10f, chrome);
+            rvb_box(&chr,  s->hw * 0.85f, s->belt - 0.005f, s->cf + 0.10f,  s->hw * 0.88f, s->belt + 0.022f, s->cr - 0.10f, chrome);
+            rvb_box(&chr, -s->hw * 0.72f, s->belt - 0.08f, s->hl + 0.015f, s->hw * 0.72f, s->belt - 0.055f, s->hl + 0.042f, chrome);
+        }
+        if (st == DS_AI_STYLE_SUV) {
+            /* Satin aluminum roof rails & brushed front/rear skid plates */
+            rvb_box(&chr, -s->hw * 0.65f, s->roof + 0.01f, s->rf + 0.12f, -s->hw * 0.60f, s->roof + 0.05f, s->rr - 0.08f, chrome);
+            rvb_box(&chr,  s->hw * 0.60f, s->roof + 0.01f, s->rf + 0.12f,  s->hw * 0.65f, s->roof + 0.05f, s->rr - 0.08f, chrome);
+            rvb_box(&chr, -s->hw * 0.56f, s->gy - 0.02f, -s->hl - 0.04f, s->hw * 0.56f, s->gy + 0.08f, -s->hl + 0.04f, chrome);
+            rvb_box(&chr, -s->hw * 0.56f, s->gy - 0.02f,  s->hl - 0.04f, s->hw * 0.56f, s->gy + 0.08f,  s->hl + 0.04f, chrome);
+        }
 
         upload_rvb(&body, &p->body_vao, &p->body_vbo, &p->body_verts);
         upload_rvb(&trim, &p->trim_vao, &p->trim_vbo, &p->trim_verts);
-        upload_rvb(&gls, &p->glass_vao, &p->glass_vbo, &p->glass_verts);
-        free(body.data); free(trim.data); free(gls.data);
+        upload_rvb(&chr,  &p->chrome_vao, &p->chrome_vbo, &p->chrome_verts);
+        upload_rvb(&gls,  &p->glass_vao, &p->glass_vbo, &p->glass_verts);
+        free(body.data); free(trim.data); free(chr.data); free(gls.data);
 
         p->wheel_x = s->hw - 0.10f;
         p->wheel_y = s->wr;
@@ -596,14 +662,114 @@ static void init_ai_and_ped_prototypes(ds_renderer_t *r) {
         p->wheel_zr = s->zr;
         p->wheel_r = s->wr;
         p->hl_x = s->hw * 0.68f;
-        p->hl_y = s->belt - 0.20f;
-        p->hl_z = -s->hl - 0.02f;
+        p->hl_y = s->belt - 0.19f;
+        p->hl_z = -s->hl - 0.025f;
         p->tl_x = s->hw * 0.68f;
-        p->tl_y = s->belt - 0.16f;
-        p->tl_z = s->hl + 0.02f;
+        p->tl_y = s->belt - 0.15f;
+        p->tl_z = s->hl + 0.025f;
+        p->drl_half_w = (st == DS_AI_STYLE_HATCH) ? (s->hw * 0.80f) : (s->hw * 0.44f);
+        p->has_light_bar = (st == DS_AI_STYLE_HATCH || st == DS_AI_STYLE_SUV);
     }
 
-    /* 4. Dynamic 3D weather precipitation VAO/VBO (rain streaks & snow flakes) */
+    /* 4. Sculpted Modern NVV Low-Floor City Bus Prototype (Citaro C2 / MAN Lion's City style; normalized X,Z in [-0.5..0.5], Y in meters) */
+    {
+        ds_rvb_t paint = {}, trim = {}, gls = {};
+        ds_vec4_t bus_white = {0.94f, 0.96f, 0.98f, 1.0f};
+        ds_vec4_t nvv_blue  = {0.06f, 0.36f, 0.74f, 1.0f};
+        ds_vec4_t nvv_cyan  = {0.14f, 0.68f, 0.90f, 1.0f};
+        ds_vec4_t bus_glass = {0.08f, 0.14f, 0.22f, 0.62f};
+
+        /* Sculpted lower skirt with tapered aero front & rear bumpers */
+        rvb_prism(&paint,
+            -0.485f, 0.485f, -0.495f, 0.495f, 0.34f,
+            -0.500f, 0.500f, -0.500f, 0.500f, 1.14f, nvv_blue);
+        rvb_box(&paint, -0.504f, 1.13f, -0.492f, 0.504f, 1.25f, 0.492f, nvv_cyan);
+        /* Crowned upper body shell & chamfered aero roof edges */
+        rvb_prism(&paint,
+            -0.496f, 0.496f, -0.488f, 0.494f, 2.48f,
+            -0.445f, 0.445f, -0.466f, 0.482f, 2.92f, bus_white);
+        /* Rear engine bulkhead tower */
+        rvb_prism(&paint,
+            -0.498f, 0.498f, 0.465f, 0.500f, 1.22f,
+            -0.488f, 0.488f, 0.465f, 0.492f, 2.52f, bus_white);
+        /* Streamlined aero dual-tier roof HVAC & hybrid battery fairing pod */
+        rvb_prism(&paint,
+            -0.36f, 0.36f, -0.34f, 0.28f, 2.90f,
+            -0.30f, 0.30f, -0.28f, 0.22f, 3.16f, bus_white);
+
+        /* Dark front smile grille, window pillars, double-door seals, rear louver & rabbit-ear mirrors */
+        rvb_box(&trim, -0.32f, 0.54f, -0.505f, 0.32f, 0.96f, -0.485f, dark);
+        rvb_box(&trim, -0.40f, 1.28f, 0.490f, 0.40f, 1.84f, 0.504f, dark);
+        rvb_box(&trim, -0.32f, 2.92f, -0.26f, 0.32f, 3.10f, 0.20f, dark);
+        const float pzs[7] = {-0.475f, -0.32f, -0.15f, 0.02f, 0.18f, 0.34f, 0.46f};
+        for (int k = 0; k < 7; ++k) {
+            rvb_box(&trim, -0.504f, 1.22f, pzs[k] - 0.008f, -0.470f, 2.52f, pzs[k] + 0.008f, dark);
+            rvb_box(&trim,  0.470f, 1.22f, pzs[k] - 0.008f,  0.504f, 2.52f, pzs[k] + 0.008f, dark);
+        }
+        /* Extended rabbit-ear front transit mirrors */
+        rvb_box(&trim, -0.58f, 1.92f, -0.518f, -0.52f, 2.40f, -0.502f, dark);
+        rvb_box(&trim,  0.52f, 1.92f, -0.518f,  0.58f, 2.40f, -0.502f, dark);
+        rvb_box(&trim, -0.55f, 2.36f, -0.512f, -0.46f, 2.42f, -0.478f, dark);
+        rvb_box(&trim,  0.46f, 2.36f, -0.512f,  0.55f, 2.42f, -0.478f, dark);
+
+        /* Wrap-around tinted panoramic glazing (raked windshield + full-length side ribbon + rear upper window) */
+        rvb_prism(&gls,
+            -0.485f, 0.485f, -0.498f, 0.470f, 1.24f,
+            -0.476f, 0.476f, -0.482f, 0.468f, 2.50f, bus_glass);
+        rvb_box(&gls, -0.42f, 1.88f, 0.488f, 0.42f, 2.44f, 0.498f, bus_glass);
+
+        upload_rvb(&paint, &r->transit_bus_proto.paint_vao, &r->transit_bus_proto.paint_vbo, &r->transit_bus_proto.paint_verts);
+        upload_rvb(&trim,  &r->transit_bus_proto.trim_vao,  &r->transit_bus_proto.trim_vbo,  &r->transit_bus_proto.trim_verts);
+        upload_rvb(&gls,   &r->transit_bus_proto.glass_vao, &r->transit_bus_proto.glass_vbo, &r->transit_bus_proto.glass_verts);
+        free(paint.data); free(trim.data); free(gls.data);
+    }
+
+    /* 5. Sculpted Modern Kassel KVG / RegioTram Articulated Tram Prototype (sloped aero dual-end noses, normalized X,Z in [-0.5..0.5]) */
+    {
+        ds_rvb_t paint = {}, trim = {}, gls = {};
+        ds_vec4_t kvg_yel   = {0.98f, 0.78f, 0.08f, 1.0f};
+        ds_vec4_t kvg_slate = {0.16f, 0.19f, 0.24f, 1.0f};
+        ds_vec4_t roof_wht  = {0.93f, 0.95f, 0.98f, 1.0f};
+        ds_vec4_t tram_gls  = {0.07f, 0.13f, 0.21f, 0.64f};
+
+        /* Lower KVG yellow sculpted skirt with tapered dual-end aerodynamic noses */
+        rvb_prism(&paint,
+            -0.480f, 0.480f, -0.492f, 0.492f, 0.34f,
+            -0.500f, 0.500f, -0.500f, 0.500f, 1.32f, kvg_yel);
+        /* Metallic slate upper side framing & smooth sloped dual-end cab brows */
+        rvb_prism(&paint,
+            -0.496f, 0.496f, -0.496f, 0.496f, 2.50f,
+            -0.440f, 0.440f, -0.464f, 0.464f, 2.86f, kvg_slate);
+        /* Streamlined white aero roof equipment fairing (KVG Flexity / RegioTram crown) */
+        rvb_prism(&paint,
+            -0.435f, 0.435f, -0.455f, 0.455f, 2.84f,
+            -0.375f, 0.375f, -0.430f, 0.430f, 3.06f, roof_wht);
+
+        /* Ribbed dark articulated center bellows + twin bogie frames + steel roof rail & scissor pantograph */
+        rvb_box(&trim, -0.510f, 0.42f, -0.022f, 0.510f, 2.94f, 0.022f, dark);
+        rvb_box(&trim, -0.34f, 0.16f, -0.35f, 0.34f, 0.38f, -0.21f, dark);
+        rvb_box(&trim, -0.34f, 0.16f,  0.21f, 0.34f, 0.38f,  0.35f, dark);
+        rvb_box(&trim, -0.28f, 0.42f, -0.504f, 0.28f, 0.86f, -0.486f, dark);
+        rvb_box(&trim, -0.28f, 0.42f,  0.486f, 0.28f, 0.86f,  0.504f, dark);
+        /* Window structural mullions along both flanks */
+        const float tpz[6] = {-0.43f, -0.28f, -0.14f, 0.14f, 0.28f, 0.43f};
+        for (int k = 0; k < 6; ++k) {
+            rvb_box(&trim, -0.504f, 1.30f, tpz[k] - 0.006f, -0.468f, 2.52f, tpz[k] + 0.006f, dark);
+            rvb_box(&trim,  0.468f, 1.30f, tpz[k] - 0.006f,  0.504f, 2.52f, tpz[k] + 0.006f, dark);
+        }
+
+        /* Panoramic sloped dual-end cab windshields + continuous flush tinted side glass */
+        rvb_prism(&gls,
+            -0.488f, 0.488f, -0.496f, 0.496f, 1.30f,
+            -0.468f, 0.468f, -0.474f, 0.474f, 2.52f, tram_gls);
+
+        upload_rvb(&paint, &r->transit_tram_proto.paint_vao, &r->transit_tram_proto.paint_vbo, &r->transit_tram_proto.paint_verts);
+        upload_rvb(&trim,  &r->transit_tram_proto.trim_vao,  &r->transit_tram_proto.trim_vbo,  &r->transit_tram_proto.trim_verts);
+        upload_rvb(&gls,   &r->transit_tram_proto.glass_vao, &r->transit_tram_proto.glass_vbo, &r->transit_tram_proto.glass_verts);
+        free(paint.data); free(trim.data); free(gls.data);
+    }
+
+    /* 6. Dynamic 3D weather precipitation VAO/VBO (rain streaks & snow flakes) */
     glGenVertexArrays(1, &r->precip_vao);
     glGenBuffers(1, &r->precip_vbo);
     glBindVertexArray(r->precip_vao);
@@ -1399,7 +1565,7 @@ static void draw_ai_traffic(
             glDisable(GL_BLEND);
         }
 
-        /* 2. Glossy metallic clearcoat body + dark trim */
+        /* 2. Glossy metallic clearcoat body + satin chrome trim + dark aerodynamic trim */
         ds_vec3_t paint = ds_ai_palette_color(c->color_idx);
         ds_mat4_t mvp = ds_mat4_mul(cam->vp, car_w);
         glUniform1i(sh->u_asphalt_mode, 3);
@@ -1407,20 +1573,26 @@ static void draw_ai_traffic(
         glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, mvp.m);
         glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
 
-        glUniform2f(sh->u_pbr_params, 0.62f, 0.20f);
+        glUniform2f(sh->u_pbr_params, 0.76f, 0.16f);
         glUniform4f(sh->u_tint, paint.x, paint.y, paint.z, 1.0f);
         glBindVertexArray(p->body_vao);
         glDrawArrays(GL_TRIANGLES, 0, p->body_verts);
 
-        glUniform2f(sh->u_pbr_params, 0.12f, 0.62f);
+        glUniform2f(sh->u_pbr_params, 0.14f, 0.56f);
         glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
         glBindVertexArray(p->trim_vao);
         glDrawArrays(GL_TRIANGLES, 0, p->trim_verts);
 
-        /* 3. Spinning wheels + steering front wheels */
+        if (p->chrome_vao != 0 && p->chrome_verts > 0) {
+            glUniform2f(sh->u_pbr_params, 0.92f, 0.14f);
+            glBindVertexArray(p->chrome_vao);
+            glDrawArrays(GL_TRIANGLES, 0, p->chrome_verts);
+        }
+
+        /* 3. Spinning 5-spoke alloy wheels + steering front wheels */
         if (r->ai_wheel_vao != 0 && d2 < 165.0f * 165.0f) {
             glBindVertexArray(r->ai_wheel_vao);
-            glUniform2f(sh->u_pbr_params, 0.35f, 0.55f);
+            glUniform2f(sh->u_pbr_params, 0.52f, 0.36f);
             const float wx[4] = {-p->wheel_x, p->wheel_x, -p->wheel_x, p->wheel_x};
             const float wz[4] = {p->wheel_zf, p->wheel_zf, p->wheel_zr, p->wheel_zr};
             for (int w = 0; w < 4; ++w) {
@@ -1435,27 +1607,39 @@ static void draw_ai_traffic(
             }
         }
 
-        /* 4. Dynamic headlights, brake lights & amber turn blinkers */
+        /* 4. Dynamic modern LED headlights, bright DRL light bar, wrap-around LED tailbar & amber turn blinkers */
         if (r->box_vao != 0 && d2 < 185.0f * 185.0f) {
             glBindVertexArray(r->box_vao);
             glUniform1i(sh->u_asphalt_mode, 0);
-            ds_vec3_t hl_em = c->headlights_on ? (ds_vec3_t){1.25f, 1.22f, 1.05f} : (ds_vec3_t){0.28f, 0.30f, 0.34f};
-            ds_vec4_t hl_col = {0.95f, 0.97f, 1.0f, 1.0f};
-            draw_box_part(r, cam, car_w, (ds_vec3_t){-p->hl_x, p->hl_y, p->hl_z}, 0.0f, (ds_vec3_t){0.34f, 0.13f, 0.06f}, hl_col, hl_em);
-            draw_box_part(r, cam, car_w, (ds_vec3_t){ p->hl_x, p->hl_y, p->hl_z}, 0.0f, (ds_vec3_t){0.34f, 0.13f, 0.06f}, hl_col, hl_em);
+            ds_vec3_t hl_em = c->headlights_on ? (ds_vec3_t){1.35f, 1.32f, 1.15f} : (ds_vec3_t){0.42f, 0.44f, 0.50f};
+            ds_vec4_t hl_col = {0.96f, 0.98f, 1.0f, 1.0f};
+            draw_box_part(r, cam, car_w, (ds_vec3_t){-p->hl_x, p->hl_y, p->hl_z}, 0.0f, (ds_vec3_t){0.36f, 0.11f, 0.06f}, hl_col, hl_em);
+            draw_box_part(r, cam, car_w, (ds_vec3_t){ p->hl_x, p->hl_y, p->hl_z}, 0.0f, (ds_vec3_t){0.36f, 0.11f, 0.06f}, hl_col, hl_em);
+            /* Always-on modern German daytime running LED strip (VW full-width light bar / Mercedes brow) */
+            ds_vec3_t drl_em = {0.95f, 0.98f, 1.05f};
+            if (p->drl_half_w > 0.55f) {
+                draw_box_part(r, cam, car_w, (ds_vec3_t){0.0f, p->hl_y + 0.048f, p->hl_z - 0.012f}, 0.0f, (ds_vec3_t){p->drl_half_w * 2.0f, 0.028f, 0.04f}, hl_col, drl_em);
+            } else {
+                draw_box_part(r, cam, car_w, (ds_vec3_t){-p->hl_x, p->hl_y + 0.052f, p->hl_z - 0.012f}, 0.0f, (ds_vec3_t){0.34f, 0.026f, 0.04f}, hl_col, drl_em);
+                draw_box_part(r, cam, car_w, (ds_vec3_t){ p->hl_x, p->hl_y + 0.052f, p->hl_z - 0.012f}, 0.0f, (ds_vec3_t){0.34f, 0.026f, 0.04f}, hl_col, drl_em);
+            }
 
-            ds_vec3_t tl_em = c->braking ? (ds_vec3_t){1.35f, 0.08f, 0.05f}
-                                         : (c->headlights_on ? (ds_vec3_t){0.45f, 0.03f, 0.02f} : (ds_vec3_t){0.08f, 0.01f, 0.01f});
-            ds_vec4_t tl_col = {0.82f, 0.08f, 0.08f, 1.0f};
-            draw_box_part(r, cam, car_w, (ds_vec3_t){-p->tl_x, p->tl_y, p->tl_z}, 0.0f, (ds_vec3_t){0.36f, 0.13f, 0.06f}, tl_col, tl_em);
-            draw_box_part(r, cam, car_w, (ds_vec3_t){ p->tl_x, p->tl_y, p->tl_z}, 0.0f, (ds_vec3_t){0.36f, 0.13f, 0.06f}, tl_col, tl_em);
+            ds_vec3_t tl_em = c->braking ? (ds_vec3_t){1.45f, 0.08f, 0.05f}
+                                         : (c->headlights_on ? (ds_vec3_t){0.55f, 0.03f, 0.02f} : (ds_vec3_t){0.18f, 0.015f, 0.015f});
+            ds_vec4_t tl_col = {0.86f, 0.07f, 0.07f, 1.0f};
+            draw_box_part(r, cam, car_w, (ds_vec3_t){-p->tl_x, p->tl_y, p->tl_z}, 0.0f, (ds_vec3_t){0.38f, 0.11f, 0.06f}, tl_col, tl_em);
+            draw_box_part(r, cam, car_w, (ds_vec3_t){ p->tl_x, p->tl_y, p->tl_z}, 0.0f, (ds_vec3_t){0.38f, 0.11f, 0.06f}, tl_col, tl_em);
+            if (p->has_light_bar) {
+                /* Continuous modern horizontal red LED tailbar linking left & right clusters */
+                draw_box_part(r, cam, car_w, (ds_vec3_t){0.0f, p->tl_y, p->tl_z + 0.008f}, 0.0f, (ds_vec3_t){p->tl_x * 2.0f, 0.042f, 0.04f}, tl_col, tl_em);
+            }
 
             if (blink_phase && (c->blinker_left || c->blinker_right)) {
                 float sx = c->blinker_left ? -1.0f : 1.0f;
                 ds_vec4_t amb = {0.98f, 0.62f, 0.04f, 1.0f};
                 ds_vec3_t amb_em = {1.35f, 0.68f, 0.0f};
-                draw_box_part(r, cam, car_w, (ds_vec3_t){sx * (p->hl_x + 0.18f), p->hl_y, p->hl_z}, 0.0f, (ds_vec3_t){0.13f, 0.11f, 0.07f}, amb, amb_em);
-                draw_box_part(r, cam, car_w, (ds_vec3_t){sx * (p->tl_x + 0.18f), p->tl_y, p->tl_z}, 0.0f, (ds_vec3_t){0.13f, 0.11f, 0.07f}, amb, amb_em);
+                draw_box_part(r, cam, car_w, (ds_vec3_t){sx * (p->hl_x + 0.18f), p->hl_y, p->hl_z}, 0.0f, (ds_vec3_t){0.13f, 0.10f, 0.07f}, amb, amb_em);
+                draw_box_part(r, cam, car_w, (ds_vec3_t){sx * (p->tl_x + 0.18f), p->tl_y, p->tl_z}, 0.0f, (ds_vec3_t){0.13f, 0.10f, 0.07f}, amb, amb_em);
             }
         }
 
@@ -1748,13 +1932,9 @@ static void draw_transit(
     glUniform1i(sh->u_alpha_cutout, 0);
 
     ds_vec3_t zero_em = {0.0f, 0.0f, 0.0f};
-    ds_vec4_t dark = {0.13f, 0.15f, 0.19f, 1.0f};
-    ds_vec4_t glass = {0.14f, 0.21f, 0.30f, 1.0f};
-    ds_vec4_t white = {0.94f, 0.96f, 0.98f, 1.0f};
-    ds_vec4_t nvv_blue = {0.06f, 0.44f, 0.78f, 1.0f};
-    ds_vec4_t nvv_cyan = {0.06f, 0.68f, 0.80f, 1.0f};
-    ds_vec4_t kvg_yel = {0.96f, 0.76f, 0.08f, 1.0f};
-    ds_vec4_t kvg_slate = {0.22f, 0.25f, 0.30f, 1.0f};
+    ds_vec4_t dark = {0.12f, 0.14f, 0.18f, 1.0f};
+    ds_vec4_t white = {0.95f, 0.97f, 1.00f, 1.0f};
+    ds_vec4_t kvg_yel = {0.98f, 0.78f, 0.08f, 1.0f};
     ds_vec4_t led_amb = {1.0f, 0.72f, 0.12f, 1.0f};
     ds_vec4_t h_green = {0.08f, 0.56f, 0.24f, 1.0f};
 
@@ -1798,32 +1978,38 @@ static void draw_transit(
             glDisable(GL_BLEND);
         }
 
-        glBindVertexArray(r->box_vao);
-        glUniform1i(sh->u_asphalt_mode, 3);
-        glUniform2f(sh->u_pbr_params, 0.35f, 0.28f);
-
         float hl = v->length_m * 0.5f;
         float hw = v->width_m * 0.5f;
 
+        /* 2. Sculpted Modern Transit Prototype (Metallic Paint + Dark Trim) */
+        const ds_transit_proto_t *proto = (v->kind == DS_TRANSIT_TRAM) ? &r->transit_tram_proto : &r->transit_bus_proto;
+        ds_mat4_t sm = ds_mat4_mul(vm, ds_mat4_scale((ds_vec3_t){v->width_m, 1.0f, v->length_m}));
+        ds_mat4_t smvp = ds_mat4_mul(cam->vp, sm);
+
+        glUniform1i(sh->u_asphalt_mode, 3);
+        glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+        glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+        glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, sm.m);
+        glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, smvp.m);
+
+        if (proto->paint_vao != 0) {
+            glUniform2f(sh->u_pbr_params, 0.56f, 0.18f);
+            glBindVertexArray(proto->paint_vao);
+            glDrawArrays(GL_TRIANGLES, 0, proto->paint_verts);
+        }
+        if (proto->trim_vao != 0) {
+            glUniform2f(sh->u_pbr_params, 0.18f, 0.54f);
+            glBindVertexArray(proto->trim_vao);
+            glDrawArrays(GL_TRIANGLES, 0, proto->trim_verts);
+        }
+
         if (v->kind == DS_TRANSIT_TRAM) {
-            /* KVG Kassel Tram: bright yellow lower body, slate upper glass band, steel bogies, rooftop pantograph */
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 0.88f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m, 1.06f, v->length_m}, kvg_yel, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.06f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m * 0.98f, 1.38f, v->length_m * 0.97f}, kvg_slate, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.88f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m * 0.90f, 0.28f, v->length_m * 0.94f}, white, zero_em);
-            /* Articulated center bellows & panoramic window strip */
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.64f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.04f, 2.55f, 0.65f}, dark, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.02f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.02f, 1.05f, v->length_m * 0.88f}, glass, zero_em);
-            /* Front & rear cab panoramic glass */
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.76f, -hl + 0.02f}, 0.0f, (ds_vec3_t){v->width_m * 0.88f, 1.24f, 0.08f}, glass, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.76f,  hl - 0.02f}, 0.0f, (ds_vec3_t){v->width_m * 0.88f, 1.24f, 0.08f}, glass, zero_em);
-            /* Dark steel undercarriage bogie frames & 1.435 m gauge rail wheelsets resting cleanly on rails */
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 0.28f, -hl * 0.56f}, 0.0f, (ds_vec3_t){1.72f, 0.26f, 2.60f}, dark, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 0.28f,  hl * 0.56f}, 0.0f, (ds_vec3_t){1.72f, 0.26f, 2.60f}, dark, zero_em);
+            /* Spinning 1.435 m steel rail wheelsets resting cleanly on tram tracks */
             if (r->ai_wheel_vao != 0 && d2 < 170.0f * 170.0f) {
                 glBindVertexArray(r->ai_wheel_vao);
                 glUniform1i(sh->u_asphalt_mode, 3);
-                glUniform2f(sh->u_pbr_params, 0.45f, 0.45f);
-                glUniform4f(sh->u_tint, 0.55f, 0.58f, 0.62f, 1.0f);
+                glUniform2f(sh->u_pbr_params, 0.65f, 0.30f);
+                glUniform4f(sh->u_tint, 0.60f, 0.64f, 0.70f, 1.0f);
                 glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
                 const float twz[4] = {-hl * 0.66f, -hl * 0.46f, hl * 0.46f, hl * 0.66f};
                 for (int a = 0; a < 4; ++a) {
@@ -1837,43 +2023,27 @@ static void draw_transit(
                         glDrawArrays(GL_TRIANGLES, 0, r->ai_wheel_verts);
                     }
                 }
-                glBindVertexArray(r->box_vao);
             }
-            /* Rooftop pantograph diamond arm */
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.36f, -2.2f}, 0.45f, (ds_vec3_t){0.08f, 0.95f, 0.08f}, dark, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.36f, -1.6f}, -0.45f, (ds_vec3_t){0.08f, 0.95f, 0.08f}, dark, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.80f, -1.9f}, 0.0f, (ds_vec3_t){1.45f, 0.07f, 0.14f}, dark, zero_em);
+            /* Rooftop scissor pantograph diamond arm */
+            glBindVertexArray(r->box_vao);
+            glUniform1i(sh->u_asphalt_mode, 3);
+            glUniform2f(sh->u_pbr_params, 0.75f, 0.24f);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.44f, -2.2f}, 0.45f, (ds_vec3_t){0.07f, 0.92f, 0.07f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.44f, -1.6f}, -0.45f, (ds_vec3_t){0.07f, 0.92f, 0.07f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 3.86f, -1.9f}, 0.0f, (ds_vec3_t){1.45f, 0.06f, 0.14f}, dark, zero_em);
 
             /* Matte dark LED housings + Glowing Front Destination & Rear Route-Number LED Matrix Displays! */
             glUniform1i(sh->u_asphalt_mode, 0);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.58f, -hl + 0.01f}, 0.0f, (ds_vec3_t){1.96f, 0.34f, 0.09f}, dark, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.56f,  hl - 0.01f}, 0.0f, (ds_vec3_t){0.98f, 0.38f, 0.09f}, dark, zero_em);
-            draw_transit_led_board(r, cam, vm, i, false, 2.58f, -hl - 0.045f, 1.86f, 0.28f);
-            draw_transit_led_board(r, cam, vm, i, true,  2.56f,  hl + 0.045f, 0.88f, 0.32f);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.58f, -hl + 0.04f}, 0.0f, (ds_vec3_t){1.96f, 0.34f, 0.10f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.56f,  hl - 0.04f}, 0.0f, (ds_vec3_t){0.98f, 0.38f, 0.10f}, dark, zero_em);
+            draw_transit_led_board(r, cam, vm, i, false, 2.58f, -hl - 0.015f, 1.86f, 0.28f);
+            draw_transit_led_board(r, cam, vm, i, true,  2.56f,  hl + 0.015f, 0.88f, 0.32f);
         } else {
-            /* NVV Stadtbus (Baunatal-Kassel): crisp white upper body, blue/cyan livery skirt, roof HVAC, panoramic windows */
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 0.72f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m, 0.92f, v->length_m}, nvv_blue, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.24f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.02f, 0.18f, v->length_m * 0.99f}, nvv_cyan, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.08f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m * 0.98f, 1.54f, v->length_m * 0.98f}, white, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.98f, 0.0f}, 0.0f, (ds_vec3_t){v->width_m + 0.02f, 1.08f, v->length_m * 0.88f}, glass, zero_em);
-            /* Front panoramic windshield, rear upper glass & roof HVAC pods */
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 1.78f, -hl + 0.02f}, 0.0f, (ds_vec3_t){v->width_m * 0.92f, 1.42f, 0.08f}, glass, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.08f,  hl - 0.02f}, 0.0f, (ds_vec3_t){v->width_m * 0.86f, 0.98f, 0.08f}, glass, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.98f, -1.2f}, 0.0f, (ds_vec3_t){1.70f, 0.28f, 2.80f}, white, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.96f, 2.8f}, 0.0f, (ds_vec3_t){1.55f, 0.22f, 1.90f}, white, zero_em);
-
-            /* Matte dark LED housings + Glowing Front Destination & Rear Route-Number LED Matrix Displays! */
-            glUniform1i(sh->u_asphalt_mode, 0);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.66f, -hl + 0.01f}, 0.0f, (ds_vec3_t){2.04f, 0.34f, 0.09f}, dark, zero_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.58f,  hl - 0.01f}, 0.0f, (ds_vec3_t){0.98f, 0.38f, 0.09f}, dark, zero_em);
-            draw_transit_led_board(r, cam, vm, i, false, 2.66f, -hl - 0.045f, 1.94f, 0.28f);
-            draw_transit_led_board(r, cam, vm, i, true,  2.58f,  hl + 0.045f, 0.88f, 0.32f);
-
-            /* Spinning heavy bus wheels */
+            /* Spinning heavy 5-spoke commercial bus wheels */
             if (r->ai_wheel_vao != 0 && d2 < 170.0f * 170.0f) {
                 glBindVertexArray(r->ai_wheel_vao);
                 glUniform1i(sh->u_asphalt_mode, 3);
-                glUniform2f(sh->u_pbr_params, 0.30f, 0.55f);
+                glUniform2f(sh->u_pbr_params, 0.55f, 0.34f);
                 glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
                 glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
                 const float wx[4] = {-hw + 0.14f, hw - 0.14f, -hw + 0.14f, hw - 0.14f};
@@ -1887,11 +2057,19 @@ static void draw_transit(
                     glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, wmvp.m);
                     glDrawArrays(GL_TRIANGLES, 0, r->ai_wheel_verts);
                 }
-                glBindVertexArray(r->box_vao);
             }
+
+            /* Matte dark LED housings + Glowing Front Destination & Rear Route-Number LED Matrix Displays! */
+            glBindVertexArray(r->box_vao);
+            glUniform1i(sh->u_asphalt_mode, 0);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.64f, -hl + 0.06f}, 0.0f, (ds_vec3_t){2.04f, 0.34f, 0.10f}, dark, zero_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){0.0f, 2.58f,  hl - 0.02f}, 0.0f, (ds_vec3_t){0.98f, 0.38f, 0.10f}, dark, zero_em);
+            draw_transit_led_board(r, cam, vm, i, false, 2.64f, -hl + 0.005f, 1.94f, 0.28f);
+            draw_transit_led_board(r, cam, vm, i, true,  2.58f,  hl + 0.035f, 0.88f, 0.32f);
 
             /* Fallback German "H" sign next to stopped bus only if running on legacy tiles without PTST stops */
             if (v->at_stop && !v->using_pt_route && !is_mirror_pass) {
+                glBindVertexArray(r->box_vao);
                 glUniform1i(sh->u_asphalt_mode, 0);
                 draw_box_part(r, cam, vm, (ds_vec3_t){hw + 1.05f, 1.35f, -hl + 1.2f}, 0.0f, (ds_vec3_t){0.08f, 2.70f, 0.08f}, dark, zero_em);
                 draw_box_part(r, cam, vm, (ds_vec3_t){hw + 1.05f, 2.48f, -hl + 1.2f}, 0.0f, (ds_vec3_t){0.54f, 0.54f, 0.08f}, h_green, zero_em);
@@ -1899,26 +2077,48 @@ static void draw_transit(
             }
         }
 
-        /* Headlights, brake lights & StVO § 20 flashing Warnblinker (hazard lights!) */
+        /* 3. Modern LED DRL headlights, vertical rear LED brake clusters & StVO § 20 flashing Warnblinker */
+        glBindVertexArray(r->box_vao);
         glUniform1i(sh->u_asphalt_mode, 0);
-        ds_vec3_t hl_em = v->headlights ? (ds_vec3_t){1.30f, 1.26f, 1.08f} : (ds_vec3_t){0.35f, 0.36f, 0.40f};
-        draw_box_part(r, cam, vm, (ds_vec3_t){-hw + 0.35f, 0.72f, -hl - 0.02f}, 0.0f, (ds_vec3_t){0.36f, 0.18f, 0.06f}, white, hl_em);
-        draw_box_part(r, cam, vm, (ds_vec3_t){ hw - 0.35f, 0.72f, -hl - 0.02f}, 0.0f, (ds_vec3_t){0.36f, 0.18f, 0.06f}, white, hl_em);
+        ds_vec3_t hl_em = v->headlights ? (ds_vec3_t){1.38f, 1.34f, 1.15f} : (ds_vec3_t){0.45f, 0.48f, 0.54f};
+        ds_vec3_t drl_em = {0.95f, 0.98f, 1.06f};
+        draw_box_part(r, cam, vm, (ds_vec3_t){-hw + 0.36f, 0.72f, -hl - 0.015f}, 0.0f, (ds_vec3_t){0.38f, 0.16f, 0.06f}, white, hl_em);
+        draw_box_part(r, cam, vm, (ds_vec3_t){ hw - 0.36f, 0.72f, -hl - 0.015f}, 0.0f, (ds_vec3_t){0.38f, 0.16f, 0.06f}, white, hl_em);
+        draw_box_part(r, cam, vm, (ds_vec3_t){-hw + 0.36f, 0.83f, -hl - 0.022f}, 0.0f, (ds_vec3_t){0.40f, 0.036f, 0.05f}, white, drl_em);
+        draw_box_part(r, cam, vm, (ds_vec3_t){ hw - 0.36f, 0.83f, -hl - 0.022f}, 0.0f, (ds_vec3_t){0.40f, 0.036f, 0.05f}, white, drl_em);
 
-        ds_vec3_t tl_em = v->brake_lights ? (ds_vec3_t){1.40f, 0.08f, 0.05f} : (ds_vec3_t){0.32f, 0.02f, 0.02f};
-        ds_vec4_t red_lamp = {0.86f, 0.08f, 0.08f, 1.0f};
-        draw_box_part(r, cam, vm, (ds_vec3_t){-hw + 0.35f, 0.85f, hl + 0.02f}, 0.0f, (ds_vec3_t){0.36f, 0.22f, 0.06f}, red_lamp, tl_em);
-        draw_box_part(r, cam, vm, (ds_vec3_t){ hw - 0.35f, 0.85f, hl + 0.02f}, 0.0f, (ds_vec3_t){0.36f, 0.22f, 0.06f}, red_lamp, tl_em);
+        ds_vec3_t tl_em = v->brake_lights ? (ds_vec3_t){1.48f, 0.08f, 0.05f} : (ds_vec3_t){0.36f, 0.02f, 0.02f};
+        ds_vec4_t red_lamp = {0.88f, 0.07f, 0.07f, 1.0f};
+        /* Sleek vertical Citaro / RegioTram LED rear light columns */
+        draw_box_part(r, cam, vm, (ds_vec3_t){-hw + 0.22f, 1.05f, hl + 0.02f}, 0.0f, (ds_vec3_t){0.18f, 0.68f, 0.06f}, red_lamp, tl_em);
+        draw_box_part(r, cam, vm, (ds_vec3_t){ hw - 0.22f, 1.05f, hl + 0.02f}, 0.0f, (ds_vec3_t){0.18f, 0.68f, 0.06f}, red_lamp, tl_em);
 
         if (v->hazard_blink_lit) {
             ds_vec3_t hz_em = {1.65f, 0.85f, 0.02f};
             /* Front, rear & upper-rear warning blinkers so player clearly sees StVO § 20 Warnblinker! */
             draw_box_part(r, cam, vm, (ds_vec3_t){-hw + 0.20f, 0.92f, -hl - 0.03f}, 0.0f, (ds_vec3_t){0.22f, 0.16f, 0.08f}, led_amb, hz_em);
             draw_box_part(r, cam, vm, (ds_vec3_t){ hw - 0.20f, 0.92f, -hl - 0.03f}, 0.0f, (ds_vec3_t){0.22f, 0.16f, 0.08f}, led_amb, hz_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){-hw + 0.20f, 1.12f,  hl + 0.03f}, 0.0f, (ds_vec3_t){0.24f, 0.18f, 0.08f}, led_amb, hz_em);
-            draw_box_part(r, cam, vm, (ds_vec3_t){ hw - 0.20f, 1.12f,  hl + 0.03f}, 0.0f, (ds_vec3_t){0.24f, 0.18f, 0.08f}, led_amb, hz_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){-hw + 0.18f, 1.48f,  hl + 0.03f}, 0.0f, (ds_vec3_t){0.22f, 0.18f, 0.08f}, led_amb, hz_em);
+            draw_box_part(r, cam, vm, (ds_vec3_t){ hw - 0.18f, 1.48f,  hl + 0.03f}, 0.0f, (ds_vec3_t){0.22f, 0.18f, 0.08f}, led_amb, hz_em);
             draw_box_part(r, cam, vm, (ds_vec3_t){-hw + 0.22f, 2.72f,  hl + 0.03f}, 0.0f, (ds_vec3_t){0.26f, 0.16f, 0.08f}, led_amb, hz_em);
             draw_box_part(r, cam, vm, (ds_vec3_t){ hw - 0.22f, 2.72f,  hl + 0.03f}, 0.0f, (ds_vec3_t){0.26f, 0.16f, 0.08f}, led_amb, hz_em);
+        }
+
+        /* 4. Semi-transparent tinted panoramic wrap-around transit glazing with sky reflections */
+        if (proto->glass_vao != 0) {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
+            glUniform1i(sh->u_asphalt_mode, 3);
+            glUniform2f(sh->u_pbr_params, 0.22f, 0.05f);
+            glUniform3f(sh->u_emissive, 0.0f, 0.0f, 0.0f);
+            glUniform4f(sh->u_tint, 1.0f, 1.0f, 1.0f, 1.0f);
+            glUniformMatrix4fv(sh->u_model, 1, GL_FALSE, sm.m);
+            glUniformMatrix4fv(sh->u_mvp, 1, GL_FALSE, smvp.m);
+            glBindVertexArray(proto->glass_vao);
+            glDrawArrays(GL_TRIANGLES, 0, proto->glass_verts);
+            glDepthMask(GL_TRUE);
+            glDisable(GL_BLEND);
         }
     }
 
@@ -2311,41 +2511,99 @@ static void draw_trailer(
     draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, hitch_y, -lt + 0.08f}, 0.0f, (ds_vec3_t){0.22f, 0.12f, 0.28f}, trim_dark, zero_em);
     draw_box_part(r, cam, tm, (ds_vec3_t){0.14f, hitch_y + 0.06f, -lt + 0.58f}, 0.0f, (ds_vec3_t){0.06f, 0.36f, 0.06f}, steel, zero_em);
 
-    /* 3. Trailer body box + corner rails + livery stripe + tandem fenders */
+    /* 3. Modern aerodynamic trailer body + chamfered front fairing + brushed aluminum rails + EU underrun bars */
+    glUniform2f(sh->u_pbr_params, 0.30f, 0.22f);
     draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, box_yc, box_zc}, 0.0f, (ds_vec3_t){tw, box_h, box_len}, box_body, zero_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, th + 0.01f, box_zc}, 0.0f, (ds_vec3_t){tw + 0.04f, 0.06f, box_len + 0.04f}, steel, zero_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, box_y0 + 0.34f, box_zc}, 0.0f, (ds_vec3_t){tw + 0.02f, 0.18f, box_len - 0.12f}, accent_col, zero_em);
-    /* Rear twin doors vertical seam & stainless lock rods */
-    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, box_yc, box_z1 + 0.01f}, 0.0f, (ds_vec3_t){0.03f, box_h - 0.10f, 0.02f}, trim_dark, zero_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){-0.26f, box_yc, box_z1 + 0.025f}, 0.0f, (ds_vec3_t){0.04f, box_h - 0.28f, 0.03f}, steel, zero_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){ 0.26f, box_yc, box_z1 + 0.025f}, 0.0f, (ds_vec3_t){0.04f, box_h - 0.28f, 0.03f}, steel, zero_em);
-    /* Tandem wheel fenders on both sides */
-    float axle_half = tr_wr * 1.45f;
-    draw_box_part(r, cam, tm, (ds_vec3_t){-hw - 0.05f, tr_wr * 2.0f, 0.0f}, 0.0f, (ds_vec3_t){0.14f, 0.07f, axle_half * 3.6f}, trim_dark, zero_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){ hw + 0.05f, tr_wr * 2.0f, 0.0f}, 0.0f, (ds_vec3_t){0.14f, 0.07f, axle_half * 3.6f}, trim_dark, zero_em);
 
-    /* 4. Rear light bar, synchronized brake/tail/blinker lamps & German red trailer reflectors */
+    /* Chamfered aerodynamic front wind deflector & sculpted front nose fairing (non-agro enclosed trailers) */
+    if (!is_agro) {
+        draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, box_yc - 0.14f, box_z0 - 0.12f}, 0.0f, (ds_vec3_t){tw - 0.14f, box_h - 0.30f, 0.24f}, box_body, zero_em);
+        draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, th - 0.16f, box_z0 - 0.08f}, 0.0f, (ds_vec3_t){tw - 0.26f, 0.22f, 0.22f}, box_body, zero_em);
+        draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, th + 0.04f, box_z0 + 0.36f}, 0.0f, (ds_vec3_t){tw - 0.18f, 0.09f, 0.78f}, box_body, zero_em);
+    }
+
+    /* Brushed aluminum roof rail, lower rub rail & 4 vertical corner extrusions */
+    glUniform2f(sh->u_pbr_params, 0.78f, 0.20f);
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, th + 0.01f, box_zc}, 0.0f, (ds_vec3_t){tw + 0.04f, 0.055f, box_len + 0.04f}, steel, zero_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, box_y0 + 0.03f, box_zc}, 0.0f, (ds_vec3_t){tw + 0.04f, 0.06f, box_len + 0.04f}, steel, zero_em);
+    for (int cx = -1; cx <= 1; cx += 2) {
+        for (int cz = 0; cz < 2; ++cz) {
+            float px = (float)cx * (hw + 0.005f);
+            float pz = (cz == 0) ? (box_z0 + 0.02f) : (box_z1 - 0.02f);
+            draw_box_part(r, cam, tm, (ds_vec3_t){px, box_yc, pz}, 0.0f, (ds_vec3_t){0.055f, box_h + 0.02f, 0.06f}, steel, zero_em);
+        }
+    }
+
+    /* Modern dual-stripe livery accent */
+    glUniform2f(sh->u_pbr_params, 0.42f, 0.20f);
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, box_y0 + 0.34f, box_zc}, 0.0f, (ds_vec3_t){tw + 0.025f, 0.16f, box_len - 0.12f}, accent_col, zero_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, box_y0 + 0.49f, box_zc}, 0.0f, (ds_vec3_t){tw + 0.022f, 0.045f, box_len - 0.22f}, trim_dark, zero_em);
+
+    /* Rear twin doors vertical seam & stainless vertical cam-lock rods + hinges */
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, box_yc, box_z1 + 0.01f}, 0.0f, (ds_vec3_t){0.025f, box_h - 0.08f, 0.02f}, trim_dark, zero_em);
+    glUniform2f(sh->u_pbr_params, 0.84f, 0.18f);
+    draw_box_part(r, cam, tm, (ds_vec3_t){-0.24f, box_yc, box_z1 + 0.028f}, 0.0f, (ds_vec3_t){0.032f, box_h - 0.24f, 0.028f}, steel, zero_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){ 0.24f, box_yc, box_z1 + 0.028f}, 0.0f, (ds_vec3_t){0.032f, box_h - 0.24f, 0.028f}, steel, zero_em);
+
+    /* EU lateral underrun protection bars (Seitenanfahrschutz) ahead of tandem axles */
+    float axle_half = tr_wr * 1.45f;
+    float guard_z0 = box_z0 + 0.22f;
+    float guard_z1 = -axle_half - tr_wr - 0.16f;
+    if (guard_z1 - guard_z0 > 0.45f) {
+        float gz = 0.5f * (guard_z0 + guard_z1);
+        float gl = guard_z1 - guard_z0;
+        for (int sx = -1; sx <= 1; sx += 2) {
+            draw_box_part(r, cam, tm, (ds_vec3_t){(float)sx * (hw - 0.03f), box_y0 - 0.16f, gz}, 0.0f, (ds_vec3_t){0.045f, 0.075f, gl}, steel, zero_em);
+            draw_box_part(r, cam, tm, (ds_vec3_t){(float)sx * (hw - 0.03f), box_y0 - 0.29f, gz}, 0.0f, (ds_vec3_t){0.045f, 0.075f, gl}, steel, zero_em);
+        }
+    }
+
+    /* Sculpted tandem wheel fenders with angled end skirts & rear anti-spray mudflaps */
+    glUniform2f(sh->u_pbr_params, 0.18f, 0.65f);
+    float fend_len = axle_half * 3.55f;
+    for (int sx = -1; sx <= 1; sx += 2) {
+        float fx = (float)sx * (hw + 0.045f);
+        draw_box_part(r, cam, tm, (ds_vec3_t){fx, tr_wr * 2.02f, 0.0f}, 0.0f, (ds_vec3_t){0.13f, 0.065f, fend_len}, trim_dark, zero_em);
+        draw_box_part(r, cam, tm, (ds_vec3_t){fx, tr_wr * 1.72f, -fend_len * 0.5f}, 0.0f, (ds_vec3_t){0.12f, 0.34f, 0.06f}, trim_dark, zero_em);
+        draw_box_part(r, cam, tm, (ds_vec3_t){fx, tr_wr * 1.48f,  fend_len * 0.5f}, 0.0f, (ds_vec3_t){0.13f, 0.62f, 0.045f}, trim_dark, zero_em);
+    }
+
+    /* 4. Recessed modern European LED rear light bar, synchronized brake/tail/blinker lamps & StVZO side/contour markers */
     glUniform1i(sh->u_asphalt_mode, 0);
-    float light_y = fmaxf(0.42f, box_y0 - 0.08f);
-    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, light_y, box_z1 + 0.03f}, 0.0f, (ds_vec3_t){tw - 0.04f, 0.18f, 0.06f}, trim_dark, zero_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, light_y, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.56f, 0.13f, 0.02f}, white_col, zero_em);
+    float light_y = fmaxf(0.42f, box_y0 - 0.09f);
+    /* Aluminum rear underrun bumper bar + dark recessed LED lamp housing */
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, light_y - 0.08f, box_z1 + 0.02f}, 0.0f, (ds_vec3_t){tw - 0.06f, 0.085f, 0.07f}, steel, zero_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, light_y + 0.02f, box_z1 + 0.03f}, 0.0f, (ds_vec3_t){tw - 0.02f, 0.16f, 0.06f}, trim_dark, zero_em);
+    /* Crisp EU rear license plate */
+    draw_box_part(r, cam, tm, (ds_vec3_t){0.0f, light_y + 0.02f, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.54f, 0.12f, 0.02f}, white_col, zero_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){-0.23f, light_y + 0.02f, box_z1 + 0.068f}, 0.0f, (ds_vec3_t){0.07f, 0.12f, 0.02f}, (ds_vec4_t){0.06f, 0.24f, 0.72f, 1.0f}, zero_em);
 
     bool brake_on = veh->lights.brake_lights;
     bool tail_on = veh->lights.low_beam || veh->lights.high_beam;
     bool bl_l = ds_vehicle_lights_left_lit(&veh->lights);
     bool bl_r = ds_vehicle_lights_right_lit(&veh->lights);
-    ds_vec3_t tl_em = brake_on ? (ds_vec3_t){1.55f, 0.10f, 0.06f} : (tail_on ? (ds_vec3_t){0.62f, 0.04f, 0.04f} : (ds_vec3_t){0.18f, 0.02f, 0.02f});
-    ds_vec3_t bl_l_em = bl_l ? (ds_vec3_t){1.55f, 0.80f, 0.04f} : zero_em;
-    ds_vec3_t bl_r_em = bl_r ? (ds_vec3_t){1.55f, 0.80f, 0.04f} : zero_em;
+    ds_vec3_t tl_em = brake_on ? (ds_vec3_t){1.80f, 0.10f, 0.06f} : (tail_on ? (ds_vec3_t){0.78f, 0.05f, 0.04f} : (ds_vec3_t){0.22f, 0.02f, 0.02f});
+    ds_vec3_t bl_l_em = bl_l ? (ds_vec3_t){1.75f, 0.90f, 0.05f} : zero_em;
+    ds_vec3_t bl_r_em = bl_r ? (ds_vec3_t){1.75f, 0.90f, 0.05f} : zero_em;
 
-    draw_box_part(r, cam, tm, (ds_vec3_t){-hw + 0.28f, light_y, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.26f, 0.12f, 0.04f}, red_col, tl_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){ hw - 0.28f, light_y, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.26f, 0.12f, 0.04f}, red_col, tl_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){-hw + 0.10f, light_y, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.11f, 0.12f, 0.04f}, amb_col, bl_l_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){ hw - 0.10f, light_y, box_z1 + 0.065f}, 0.0f, (ds_vec3_t){0.11f, 0.12f, 0.04f}, amb_col, bl_r_em);
+    /* Modern slim dual-strip LED tail/brake clusters */
+    draw_box_part(r, cam, tm, (ds_vec3_t){-hw + 0.30f, light_y + 0.045f, box_z1 + 0.068f}, 0.0f, (ds_vec3_t){0.30f, 0.042f, 0.03f}, red_col, tl_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){-hw + 0.30f, light_y - 0.015f, box_z1 + 0.068f}, 0.0f, (ds_vec3_t){0.24f, 0.036f, 0.03f}, red_col, tl_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){ hw - 0.30f, light_y + 0.045f, box_z1 + 0.068f}, 0.0f, (ds_vec3_t){0.30f, 0.042f, 0.03f}, red_col, tl_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){ hw - 0.30f, light_y - 0.015f, box_z1 + 0.068f}, 0.0f, (ds_vec3_t){0.24f, 0.036f, 0.03f}, red_col, tl_em);
+    /* Outer amber dynamic LED turn indicators */
+    draw_box_part(r, cam, tm, (ds_vec3_t){-hw + 0.10f, light_y + 0.02f, box_z1 + 0.068f}, 0.0f, (ds_vec3_t){0.11f, 0.10f, 0.03f}, amb_col, bl_l_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){ hw - 0.10f, light_y + 0.02f, box_z1 + 0.068f}, 0.0f, (ds_vec3_t){0.11f, 0.10f, 0.03f}, amb_col, bl_r_em);
+    /* StVZO amber side marker LEDs along both flanks */
+    ds_vec3_t side_em = tail_on ? (ds_vec3_t){0.95f, 0.50f, 0.04f} : (ds_vec3_t){0.22f, 0.12f, 0.02f};
+    for (int sx = -1; sx <= 1; sx += 2) {
+        draw_box_part(r, cam, tm, (ds_vec3_t){(float)sx * (hw + 0.02f), box_y0 + 0.03f, box_z0 + 0.55f}, 0.0f, (ds_vec3_t){0.025f, 0.045f, 0.11f}, amb_col, side_em);
+        draw_box_part(r, cam, tm, (ds_vec3_t){(float)sx * (hw + 0.02f), box_y0 + 0.03f, box_z1 - 0.55f}, 0.0f, (ds_vec3_t){0.025f, 0.045f, 0.11f}, amb_col, side_em);
+    }
     /* Upper rear marker lamps (StVZO Umrissleuchten) */
-    ds_vec3_t mrk_em = tail_on ? (ds_vec3_t){0.85f, 0.08f, 0.06f} : (ds_vec3_t){0.16f, 0.02f, 0.02f};
-    draw_box_part(r, cam, tm, (ds_vec3_t){-hw + 0.10f, th - 0.08f, box_z1 + 0.03f}, 0.0f, (ds_vec3_t){0.12f, 0.08f, 0.05f}, red_col, mrk_em);
-    draw_box_part(r, cam, tm, (ds_vec3_t){ hw - 0.10f, th - 0.08f, box_z1 + 0.03f}, 0.0f, (ds_vec3_t){0.12f, 0.08f, 0.05f}, red_col, mrk_em);
+    ds_vec3_t mrk_em = tail_on ? (ds_vec3_t){0.95f, 0.08f, 0.06f} : (ds_vec3_t){0.18f, 0.02f, 0.02f};
+    draw_box_part(r, cam, tm, (ds_vec3_t){-hw + 0.10f, th - 0.07f, box_z1 + 0.03f}, 0.0f, (ds_vec3_t){0.12f, 0.065f, 0.05f}, red_col, mrk_em);
+    draw_box_part(r, cam, tm, (ds_vec3_t){ hw - 0.10f, th - 0.07f, box_z1 + 0.03f}, 0.0f, (ds_vec3_t){0.12f, 0.065f, 0.05f}, red_col, mrk_em);
 
     /* 5. Four spinning tandem wheels */
     if (r->ai_wheel_vao != 0) {
@@ -2851,8 +3109,19 @@ void ds_renderer_destroy(ds_renderer_t *r) {
         if (r->ai_car_proto[st].body_vbo) glDeleteBuffers(1, &r->ai_car_proto[st].body_vbo);
         if (r->ai_car_proto[st].trim_vao) glDeleteVertexArrays(1, &r->ai_car_proto[st].trim_vao);
         if (r->ai_car_proto[st].trim_vbo) glDeleteBuffers(1, &r->ai_car_proto[st].trim_vbo);
+        if (r->ai_car_proto[st].chrome_vao) glDeleteVertexArrays(1, &r->ai_car_proto[st].chrome_vao);
+        if (r->ai_car_proto[st].chrome_vbo) glDeleteBuffers(1, &r->ai_car_proto[st].chrome_vbo);
         if (r->ai_car_proto[st].glass_vao) glDeleteVertexArrays(1, &r->ai_car_proto[st].glass_vao);
         if (r->ai_car_proto[st].glass_vbo) glDeleteBuffers(1, &r->ai_car_proto[st].glass_vbo);
+    }
+    ds_transit_proto_t *tprotos[2] = { &r->transit_bus_proto, &r->transit_tram_proto };
+    for (int tp = 0; tp < 2; ++tp) {
+        if (tprotos[tp]->paint_vao) glDeleteVertexArrays(1, &tprotos[tp]->paint_vao);
+        if (tprotos[tp]->paint_vbo) glDeleteBuffers(1, &tprotos[tp]->paint_vbo);
+        if (tprotos[tp]->trim_vao) glDeleteVertexArrays(1, &tprotos[tp]->trim_vao);
+        if (tprotos[tp]->trim_vbo) glDeleteBuffers(1, &tprotos[tp]->trim_vbo);
+        if (tprotos[tp]->glass_vao) glDeleteVertexArrays(1, &tprotos[tp]->glass_vao);
+        if (tprotos[tp]->glass_vbo) glDeleteBuffers(1, &tprotos[tp]->glass_vbo);
     }
     for (int k = 0; k < DS_VEGT_KIND_COUNT; ++k) {
         if (r->vegt_proto[k].vao) glDeleteVertexArrays(1, &r->vegt_proto[k].vao);

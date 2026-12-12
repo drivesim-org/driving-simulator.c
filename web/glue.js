@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.7.0)
+// DriveSim 2: Your Streets — Thin browser API glue for C23/WASM (v0.8.1)
 // Strictly restricted to browser APIs unavailable directly from WASM:
 // Geolocation, localStorage (settings, favorites & theory mastery), history.pushState/popstate,
 // Fullscreen API, multi-touch, Web Audio API, Web Speech API, Web Gamepad API,
@@ -7,7 +7,7 @@
 // C23 simulation & TheoryExamPack state onto the minimalist HTML shell & 2D map.
 
 (() => {
-  const ASSET_VER = '0.8.0-2';
+  const ASSET_VER = '0.8.1-1';
   const STORAGE_KEY = 'drivesim2_settings_v1';
   const VEH_PARAMS_KEY = 'drivesim2_veh_params_v1';
   const FAVS_KEY = 'drivesim2_favorites_v1';
@@ -1158,6 +1158,10 @@
     { name: 'Schloss Wilhelmshöhe (Kassel)', lat: 51.314938, lon: 9.416319 },
     { name: 'Stadthalle · Kongress Palais', lat: 51.316220, lon: 9.459700 },
     { name: 'Orangerie & Karlsaue (Kassel)', lat: 51.309977, lon: 9.501560 },
+    { name: 'Herkules · Bergpark Wilhelmshöhe', lat: 51.316180, lon: 9.393500 },
+    { name: 'Kassel-Bettenhausen · Leipziger Platz', lat: 51.312800, lon: 9.535600 },
+    { name: 'Kassel-Harleshausen · Wolfhager Str.', lat: 51.335200, lon: 9.441800 },
+    { name: 'Baunatal-Guntershausen · Bahnhof', lat: 51.229200, lon: 9.461000 },
   ];
 
   function apReasonLabel(code) {
@@ -5229,7 +5233,7 @@
       loadVehParams();
       applyCategoryTuning(selectedMainCat, false);
 
-      fetch(`${TILES_BASE}/search_index.json?v=0.6.7`)
+      fetch(`${TILES_BASE}/search_index.json?v=0.8.1`)
         .then((r) => (r.ok ? r.json() : null))
         .then((idx) => {
           if (idx) {

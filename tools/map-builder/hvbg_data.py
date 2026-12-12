@@ -106,7 +106,7 @@ HVBG_DOP20_INSPIRE_WMS_URL = "https://inspire-hessen.de/raster/wms/dop20/ows"
 import city_style  # noqa: E402
 
 _DEFAULT_STYLE = city_style.load_city_style("german-city")
-USER_AGENT = "DriveSim2-MapBuilder/0.6.7 (https://c.drivesim.org; AGPL-3.0)"
+USER_AGENT = "DriveSim2-MapBuilder/0.8.1 (https://c.drivesim.org; AGPL-3.0)"
 
 # Hesse bounding box (WGS84)
 HESSE_MIN_LAT = 49.30
@@ -2358,7 +2358,7 @@ class HVBGDOP20Provider:
         zoom: int,
         tile_bounds_map: dict[tuple[int, int], tuple[float, float, float, float]],
         tiles_out_dir: Path,
-        max_workers: int = 4,
+        max_workers: int = 6,
     ) -> tuple[int, int]:
         """Fetch & encode WebP orthophoto textures for all compiled Slippy tiles. Returns (written, total_bytes)."""
         if Image is None or not tile_bounds_map:

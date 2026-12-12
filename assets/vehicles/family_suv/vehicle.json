@@ -2,39 +2,39 @@
   "id": "family_suv",
   "license_category": "B",
   "name": {
-    "en": "Stuttgart Luxury Crossover (GLC-Class)",
-    "de": "Stuttgart Premium-SUV (GLC-Klasse)",
-    "ru": "Штутгарт Премиум-Кроссовер (класс GLC)",
-    "es": "Stuttgart SUV Premium (clase GLC)",
-    "fr": "Stuttgart SUV Premium (classe GLC)"
+    "en": "Stuttgart Luxury Crossover (GLC / Tiguan-Class)",
+    "de": "Stuttgart Premium-SUV (GLC / Tiguan-Klasse)",
+    "ru": "Штутгарт Премиум-Кроссовер (класс GLC / Tiguan)",
+    "es": "Stuttgart SUV Premium (clase GLC / Tiguan)",
+    "fr": "Stuttgart SUV Premium (classe GLC / Tiguan)"
   },
   "description": {
-    "en": "Elevated German luxury crossover SUV with chrome twin-louvre grille, roof rails & commanding view.",
-    "de": "Gehobenes deutsches Premium-SUV mit Chrom-Kühlergrill, Dachreling und souveräner Übersicht.",
-    "ru": "Премиальный немецкий кроссовер в стиле Mercedes GLC с хромированной решёткой, рейлингами и высокой посадкой.",
-    "es": "SUV alemán premium con parrilla cromada, barras de techo y gran visibilidad.",
-    "fr": "SUV allemand premium à calandre chromée, barres de toit et position dominante."
+    "en": "Modern German luxury crossover SUV with sculpted haunches, chrome-framed grille, wrap-around LED tailbar & 5-twin-spoke alloys.",
+    "de": "Modernes deutsches Premium-SUV mit markanten Schultern, Chrom-Kühlergrill, LED-Heckband & Doppelspeichen-Alufelgen.",
+    "ru": "Современный немецкий кроссовер в стиле Mercedes GLC / VW Tiguan со сквозной задней LED-полосой, рейлингами и литыми дисками.",
+    "es": "SUV alemán moderno con parrilla cromada, barra trasera LED envolvente, barras de techo y llantas bitono.",
+    "fr": "SUV allemand moderne à calandre chromée, bandeau LED arrière, barres de toit et jantes alliage biton."
   },
   "model": "assets/vehicles/family_suv/model.glb",
   "branding": {
     "rear_bumper_text": "maureranton.com"
   },
   "dimensions": {
-    "length_m": 4.66,
+    "length_m": 4.68,
     "width_m": 1.89,
-    "height_m": 1.64,
-    "wheelbase_m": 2.87,
+    "height_m": 1.63,
+    "wheelbase_m": 2.88,
     "track_width_m": 1.62,
-    "ground_clearance_m": 0.21,
+    "ground_clearance_m": 0.205,
     "mass_kg": 1790
   },
   "wheels": [
     {
       "node": "wheel_fl",
       "pos": [
-        -0.809,
+        -0.808,
         0.365,
-        -1.435
+        -1.44
       ],
       "radius_m": 0.365,
       "steerable": true,
@@ -43,9 +43,9 @@
     {
       "node": "wheel_fr",
       "pos": [
-        0.809,
+        0.808,
         0.365,
-        -1.435
+        -1.44
       ],
       "radius_m": 0.365,
       "steerable": true,
@@ -54,9 +54,9 @@
     {
       "node": "wheel_rl",
       "pos": [
-        -0.809,
+        -0.808,
         0.365,
-        1.435
+        1.44
       ],
       "radius_m": 0.365,
       "steerable": false,
@@ -65,9 +65,9 @@
     {
       "node": "wheel_rr",
       "pos": [
-        0.809,
+        0.808,
         0.365,
-        1.435
+        1.44
       ],
       "radius_m": 0.365,
       "steerable": false,
@@ -79,45 +79,45 @@
     "pos": [
       0.0,
       0.39,
-      2.48
+      2.49
     ]
   },
   "cameras": {
     "chase": {
       "offset": [
         0.0,
-        2.03,
-        6.48
+        2.02,
+        6.49
       ],
       "look_at": [
         0.0,
-        1.16,
+        1.15,
         -2.2
       ]
     },
     "hood": {
       "pos": [
         0.0,
-        1.32,
+        1.31,
         -0.54
       ]
     },
     "cockpit": {
       "pos": [
         -0.36,
-        1.4,
+        1.39,
         0.16
       ],
       "fov_deg": 68.0
     }
   },
   "physics": {
-    "engine_power_kw": 150,
-    "max_speed_kmh": 221,
+    "engine_power_kw": 155,
+    "max_speed_kmh": 225,
     "max_steer_deg": 35.0,
-    "accel_mps2": 4.8,
-    "brake_mps2": 9.0,
-    "drag_coeff": 0.29,
+    "accel_mps2": 4.9,
+    "brake_mps2": 9.1,
+    "drag_coeff": 0.285,
     "default_transmission": "auto",
     "supports_manual": true
   }

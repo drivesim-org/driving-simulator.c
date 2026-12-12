@@ -3,17 +3,17 @@
   "license_category": "A",
   "name": {
     "en": "Bavaria Naked Sport (A1 / A2 / A)",
-    "de": "Bayern Naked-Bike (A1 / A2 / A)",
+    "de": "Bayern Naked-Sport (A1 / A2 / A)",
     "ru": "Бавария Нейкед-Спорт (A1 / A2 / A)",
-    "es": "Moto Naked Baviera (A1 / A2 / A)",
-    "fr": "Roadster Bavière (A1 / A2 / A)"
+    "es": "Moto Naked Sport Baviera (A1 / A2 / A)",
+    "fr": "Roadster Sport Bavière (A1 / A2 / A)"
   },
   "description": {
-    "en": "Agile German naked roadster motorcycle with USD forks and responsive acceleration.",
-    "de": "Dynamisches deutsches Naked-Bike mit USD-Gabel und direktem Handling.",
-    "ru": "Динамичный немецкий дорожный мотоцикл с перевёрнутой вилкой и резким разгоном.",
-    "es": "Motocicleta naked alemana ágil con horquilla invertida y gran respuesta.",
-    "fr": "Roadster allemand agile à fourche inversée et accélération vive."
+    "en": "Modern German naked sport roadster with sculpted tank, trellis frame, gold USD forks & twin LED DRL optics.",
+    "de": "Modernes deutsches Naked-Bike mit geformtem Tank, Gitterrohrrahmen, Gold-USD-Gabel & LED-Optik.",
+    "ru": "Современный немецкий дорожный спортбайк с трубчатой рамой, золотой USD-вилкой, LED-оптикой и Y-дисками.",
+    "es": "Motocicleta naked alemana moderna con depósito esculpido, chasis tubular, horquilla USD y faro LED.",
+    "fr": "Roadster sportif allemand moderne à réservoir sculpté, cadre treillis, fourche USD dorée et phare LED."
   },
   "model": "assets/vehicles/sport_moto_a/model.glb",
   "branding": {
@@ -87,7 +87,7 @@
     "max_steer_deg": 35.0,
     "accel_mps2": 6.8,
     "brake_mps2": 9.8,
-    "drag_coeff": 0.38,
+    "drag_coeff": 0.36,
     "default_transmission": "auto",
     "supports_manual": true
   }

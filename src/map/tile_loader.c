@@ -141,7 +141,7 @@ static void request_satellite(ds_tile_manager_t *mgr, int slot_idx, int stage) {
         /* Primary: pre-baked official HVBG DOP20 WebP tile on CORS static store (PWA offline-cached). */
         snprintf(
             url, sizeof(url),
-            "%s/tiles/%u/%u/%u.webp?v=0.6.7",
+            "%s/tiles/%u/%u/%u.webp?v=0.8.1",
             mgr->base_url, (unsigned)slot->id.zoom, slot->id.x, slot->id.y
         );
     } else if (stage == 1 && in_hesse) {
@@ -296,7 +296,15 @@ static int alloc_slot(ds_tile_manager_t *mgr) {
     return victim;
 }
 
-static void request_tile(ds_tile_manager_t *mgr, ds_tile_id_t id) {
+static int count_inflight_tiles(const ds_tile_manager_t *mgr) {
+    int n = 0;
+    for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
+        if (mgr->slots[i].state == DS_TILE_LOADING) n++;
+    }
+    return n;
+}
+
+static void request_tile(ds_tile_manager_t *mgr, ds_tile_id_t id, int *inflight_budget) {
     int idx = find_slot(mgr, id);
     if (idx >= 0) {
         mgr->slots[idx].last_used_frame = mgr->frame_counter;
@@ -306,6 +314,9 @@ static void request_tile(ds_tile_manager_t *mgr, ds_tile_id_t id) {
         return;
     }
 
+    /* Limit concurrent in-flight downloads so high-speed Autobahn driving across Kassel never stalls the network queue. */
+    if (inflight_budget != nullptr && *inflight_budget <= 0) return;
+
     idx = alloc_slot(mgr);
     if (idx < 0) return;
 
@@ -313,6 +324,7 @@ static void request_tile(ds_tile_manager_t *mgr, ds_tile_id_t id) {
     slot->id = id;
     slot->state = DS_TILE_LOADING;
     slot->last_used_frame = mgr->frame_counter;
+    if (inflight_budget != nullptr) (*inflight_budget)--;
 
     ds_tile_fetch_ctx_t *ctx = malloc(sizeof(ds_tile_fetch_ctx_t));
     if (ctx == nullptr) {
@@ -324,7 +336,7 @@ static void request_tile(ds_tile_manager_t *mgr, ds_tile_id_t id) {
     ctx->expected_id = id;
 
     char url[320];
-    snprintf(url, sizeof(url), "%s/tiles/%u/%u/%u.dsmt?v=0.6.7", mgr->base_url, (unsigned)id.zoom, id.x, id.y);
+    snprintf(url, sizeof(url), "%s/tiles/%u/%u/%u.dsmt?v=0.8.1", mgr->base_url, (unsigned)id.zoom, id.x, id.y);
 
     emscripten_fetch_attr_t attr;
     emscripten_fetch_attr_init(&attr);
@@ -347,15 +359,57 @@ void ds_tile_mgr_update(ds_tile_manager_t *mgr, ds_vec3_t player_local_pos) {
     if (rad < 1) rad = 1;
     if (rad > 2) rad = 2;
 
+    /* 1. Proactively release far-away tiles (> rad + 1 Chebyshev tiles from player) to keep mobile GPU VRAM bounded
+     *    when driving across the full 240 km^2 Kassel + Baunatal metro area (400+ tiles).
+     */
+    int keep_dist = rad + 1;
+    for (int i = 0; i < DS_TILE_CACHE_SLOTS; ++i) {
+        ds_tile_slot_t *slot = &mgr->slots[i];
+        if (slot->state == DS_TILE_READY || slot->state == DS_TILE_MISSING) {
+            int dx = (int)slot->id.x - (int)center.x;
+            int dy = (int)slot->id.y - (int)center.y;
+            int cheb = (abs(dx) > abs(dy)) ? abs(dx) : abs(dy);
+            if (cheb > keep_dist) {
+                destroy_slot_resources(slot);
+                slot->state = DS_TILE_EMPTY;
+            }
+        }
+    }
+
+    /* 2. Build active ring sorted center-outward (nearest tiles directly under the car stream first!). */
+    typedef struct {
+        int dx;
+        int dy;
+        int d2;
+    } ds_ring_off_t;
+    ds_ring_off_t offs[25];
+    int n_offs = 0;
     for (int dy = -rad; dy <= rad; ++dy) {
         for (int dx = -rad; dx <= rad; ++dx) {
-            ds_tile_id_t tid = {
-                .zoom = center.zoom,
-                .x = (uint32_t)((int)center.x + dx),
-                .y = (uint32_t)((int)center.y + dy),
-            };
-            request_tile(mgr, tid);
+            offs[n_offs++] = (ds_ring_off_t){dx, dy, dx * dx + dy * dy};
         }
+    }
+    for (int i = 1; i < n_offs; ++i) {
+        ds_ring_off_t key = offs[i];
+        int j = i - 1;
+        while (j >= 0 && offs[j].d2 > key.d2) {
+            offs[j + 1] = offs[j];
+            j--;
+        }
+        offs[j + 1] = key;
+    }
+
+    int max_inflight = (rad >= 2) ? 6 : 4;
+    int inflight_budget = max_inflight - count_inflight_tiles(mgr);
+    if (inflight_budget < 0) inflight_budget = 0;
+
+    for (int i = 0; i < n_offs; ++i) {
+        ds_tile_id_t tid = {
+            .zoom = center.zoom,
+            .x = (uint32_t)((int)center.x + offs[i].dx),
+            .y = (uint32_t)((int)center.y + offs[i].dy),
+        };
+        request_tile(mgr, tid, &inflight_budget);
     }
 }
 

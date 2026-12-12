@@ -2,18 +2,18 @@
   "id": "box_truck_c",
   "license_category": "C",
   "name": {
-    "en": "Munich Euro-6 Box Truck (12t LKW)",
-    "de": "München Euro-6 Koffer-LKW (12 t)",
-    "ru": "Мюнхен Фургон Euro-6 (12 т LKW)",
-    "es": "Camión Caja Euro-6 Múnich (12 t)",
-    "fr": "Camion Porteur Euro-6 Munich (12 t)"
+    "en": "Euro-6 Aero Box Truck (Actros / TGX · 12t C)",
+    "de": "Euro-6 Aero Koffer-LKW (Actros / TGX · 12 t C)",
+    "ru": "Евро-6 Аэро Фургон (Actros / TGX · 12 т C)",
+    "es": "Camión Aero Euro-6 (Actros / TGX · 12 t C)",
+    "fr": "Camion Porteur Aéro Euro-6 (Actros / TGX · 12 t C)"
   },
   "description": {
-    "en": "Heavy 7.6 m German commercial distribution truck (C1/C) with cab-over cockpit, air brakes & 60/80 km/h StVO caps.",
-    "de": "Schwerer 7,6 m Verteiler-LKW (Klasse C1/C) mit erhöhter Kabine, großem Wendekreis & 60/80-km/h-Tempolimit.",
-    "ru": "Тяжёлый немецкий грузовик 7,6 м (категория C1/C) с высокой кабиной, большим радиусом разворота и лимитом 60/80 км/ч.",
-    "es": "Camión alemán de 7,6 m (Clase C1/C) con cabina elevada, gran radio de giro y límites StVO de 60/80 km/h.",
-    "fr": "Camion porteur allemand de 7,6 m (Cat. C1/C) à cabine avancée, grand rayon de braquage et limites 60/80 km/h."
+    "en": "Modern 7.6 m aerodynamic European cab-over truck (C1/C) with C-shaped LED DRLs, aero fairing & 10-lug commercial wheels.",
+    "de": "Moderner aerodynamischer 7,6-m-Verteiler-LKW (Klasse C1/C) mit C-LED-Tagfahrlicht, Dachspoiler & 10-Loch-Felgen.",
+    "ru": "Современный европейский грузовик 7,6 м (C1/C) с аэродинамической кабиной, C-образной LED-оптикой и обтекателем.",
+    "es": "Camión europeo moderno de 7,6 m (Clase C1/C) con cabina aerodinámica, luces LED y deflector de techo.",
+    "fr": "Camion porteur européen moderne de 7,6 m (Cat. C1/C) à cabine aérodynamique, feux LED et déflecteur de toit."
   },
   "model": "assets/vehicles/box_truck_c/model.glb",
   "branding": {
@@ -22,7 +22,7 @@
   "dimensions": {
     "length_m": 7.6,
     "width_m": 2.48,
-    "height_m": 3.32,
+    "height_m": 3.34,
     "wheelbase_m": 4.3,
     "track_width_m": 2.13,
     "ground_clearance_m": 0.42,
@@ -117,7 +117,7 @@
     "max_steer_deg": 38.0,
     "accel_mps2": 2.45,
     "brake_mps2": 6.8,
-    "drag_coeff": 0.62,
+    "drag_coeff": 0.56,
     "default_transmission": "auto",
     "supports_manual": true
   }

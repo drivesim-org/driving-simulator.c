@@ -2,39 +2,39 @@
   "id": "city_sedan",
   "license_category": "B",
   "name": {
-    "en": "Munich Sport Sedan (3-Class)",
-    "de": "München Sport-Limousine (3er-Klasse)",
-    "ru": "Мюнхен Спорт-Седан (класс 3-Series)",
-    "es": "Múnich Berlina Sport (clase 3)",
-    "fr": "Munich Berline Sport (classe 3)"
+    "en": "Stuttgart Executive Sedan (C/E-Class)",
+    "de": "Stuttgart Business-Limousine (C/E-Klasse)",
+    "ru": "Штутгарт Бизнес-Седан (класс C/E-Class)",
+    "es": "Stuttgart Berlina Ejecutiva (clase C/E)",
+    "fr": "Stuttgart Berline Affaires (classe C/E)"
   },
   "description": {
-    "en": "Dynamic German 3-box sport sedan with long sculpted hood, twin kidney grilles & Autobahn poise.",
-    "de": "Dynamische Mittelklasse-Sportlimousine mit langer Haube, Doppelniere und Autobahn-Stabilität.",
-    "ru": "Динамичный немецкий спорт-седан в стиле BMW 3 с длинным капотом, двойными ноздрями и чётким ходом.",
-    "es": "Berlina deportiva alemana con capó esculpido, parrilla doble y gran estabilidad en autopista.",
-    "fr": "Berline sportive allemande au long capot sculpté, double calandre et tenue d'Autobahn."
+    "en": "Sleek modern German executive sedan with sculptural bodywork, diamond-pin chrome grille, brow LED DRLs & turbine alloys.",
+    "de": "Elegante moderne Limousine mit fließender Silhouette, Chrom-Diamantgrill, LED-Lichtsignatur & Turbinenfelgen.",
+    "ru": "Современный немецкий седан в стиле Mercedes C/E-Class с плавными линиями кузова, хромированной решёткой, LED-оптикой и турбинными дисками.",
+    "es": "Berlina ejecutiva alemana moderna con líneas fluidas, parrilla cromada tipo diamante, faros LED y llantas turbina.",
+    "fr": "Berline allemande moderne aux lignes sculpturales, calandre chromée diamant, signature LED et jantes turbine."
   },
   "model": "assets/vehicles/city_sedan/model.glb",
   "branding": {
     "rear_bumper_text": "maureranton.com"
   },
   "dimensions": {
-    "length_m": 4.71,
-    "width_m": 1.83,
-    "height_m": 1.44,
-    "wheelbase_m": 2.85,
-    "track_width_m": 1.57,
-    "ground_clearance_m": 0.15,
-    "mass_kg": 1545
+    "length_m": 4.75,
+    "width_m": 1.84,
+    "height_m": 1.43,
+    "wheelbase_m": 2.86,
+    "track_width_m": 1.58,
+    "ground_clearance_m": 0.145,
+    "mass_kg": 1560
   },
   "wheels": [
     {
       "node": "wheel_fl",
       "pos": [
-        -0.787,
+        -0.79,
         0.335,
-        -1.425
+        -1.43
       ],
       "radius_m": 0.335,
       "steerable": true,
@@ -43,9 +43,9 @@
     {
       "node": "wheel_fr",
       "pos": [
-        0.787,
+        0.79,
         0.335,
-        -1.425
+        -1.43
       ],
       "radius_m": 0.335,
       "steerable": true,
@@ -54,9 +54,9 @@
     {
       "node": "wheel_rl",
       "pos": [
-        -0.787,
+        -0.79,
         0.335,
-        1.425
+        1.43
       ],
       "radius_m": 0.335,
       "steerable": false,
@@ -65,9 +65,9 @@
     {
       "node": "wheel_rr",
       "pos": [
-        0.787,
+        0.79,
         0.335,
-        1.425
+        1.43
       ],
       "radius_m": 0.335,
       "steerable": false,
@@ -78,16 +78,16 @@
     "supported": true,
     "pos": [
       0.0,
-      0.33,
-      2.5
+      0.32,
+      2.52
     ]
   },
   "cameras": {
     "chase": {
       "offset": [
         0.0,
-        1.85,
-        6.51
+        1.84,
+        6.53
       ],
       "look_at": [
         0.0,
@@ -99,25 +99,25 @@
       "pos": [
         0.0,
         1.16,
-        -0.48
+        -0.46
       ]
     },
     "cockpit": {
       "pos": [
         -0.36,
-        1.2,
+        1.19,
         0.16
       ],
       "fov_deg": 68.0
     }
   },
   "physics": {
-    "engine_power_kw": 135,
-    "max_speed_kmh": 235,
+    "engine_power_kw": 150,
+    "max_speed_kmh": 240,
     "max_steer_deg": 35.0,
-    "accel_mps2": 5.1,
-    "brake_mps2": 9.6,
-    "drag_coeff": 0.23,
+    "accel_mps2": 5.2,
+    "brake_mps2": 9.7,
+    "drag_coeff": 0.225,
     "default_transmission": "auto",
     "supports_manual": true
   }

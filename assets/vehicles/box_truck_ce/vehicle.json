@@ -2,18 +2,18 @@
   "id": "box_truck_ce",
   "license_category": "CE",
   "name": {
-    "en": "Munich Euro-6 Truck + Freight Trailer (C1E / CE)",
-    "de": "München Euro-6 LKW + Anhänger (C1E / CE)",
-    "ru": "Мюнхен Фургон + Грузовой прицеп (C1E / CE)",
-    "es": "Camión Múnich + Remolque Pesado (C1E / CE)",
-    "fr": "Camion Porteur + Remorque Lourde (C1E / CE)"
+    "en": "Euro-6 Aero Truck + Freight Trailer (C1E / CE)",
+    "de": "Euro-6 Aero LKW + Anhänger (C1E / CE)",
+    "ru": "Евро-6 Аэро Фургон + Грузовой прицеп (C1E / CE)",
+    "es": "Camión Aero Euro-6 + Remolque Pesado (C1E / CE)",
+    "fr": "Camion Aéro Euro-6 + Remorque Lourde (C1E / CE)"
   },
   "description": {
-    "en": "Heavy commercial distribution truck coupled to a 6.2 m tandem box trailer (C1E / CE).",
-    "de": "Schwerer Verteiler-LKW mit 6,2-m-Tandem-Kofferanhänger (Klasse C1E / CE).",
-    "ru": "Тяжёлый автопоезд: фургон 12 т с двухосным грузовым прицепом 6,2 м (C1E / CE).",
-    "es": "Camión comercial con remolque tándem de 6,2 m para categorías C1E / CE.",
-    "fr": "Camion porteur attelé à une remorque tandem de 6,2 m (catégories C1E / CE)."
+    "en": "Modern European distribution truck coupled to a 6.2 m aero tandem box trailer (C1E / CE).",
+    "de": "Moderner Euro-6-LKW mit aerodynamischem 6,2-m-Tandem-Kofferanhänger (Klasse C1E / CE).",
+    "ru": "Современный европейский автопоезд: грузовик 12 т с аэродинамическим прицепом 6,2 м (C1E / CE).",
+    "es": "Camión comercial moderno con remolque tándem aerodinámico de 6,2 m (C1E / CE).",
+    "fr": "Camion porteur moderne attelé à une remorque tandem aérodynamique de 6,2 m (C1E / CE)."
   },
   "model": "assets/vehicles/box_truck_c/model.glb",
   "branding": {
@@ -22,7 +22,7 @@
   "dimensions": {
     "length_m": 7.6,
     "width_m": 2.48,
-    "height_m": 3.32,
+    "height_m": 3.34,
     "wheelbase_m": 4.3,
     "track_width_m": 2.13,
     "ground_clearance_m": 0.42,
@@ -78,7 +78,7 @@
     "max_steer_deg": 38.0,
     "accel_mps2": 2.05,
     "brake_mps2": 6.2,
-    "drag_coeff": 0.68,
+    "drag_coeff": 0.64,
     "default_transmission": "auto",
     "supports_manual": true
   }

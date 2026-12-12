@@ -10,7 +10,7 @@ on:
         required: true
       bbox:
         description: "Bounding box: min_lat,min_lon,max_lat,max_lon"
-        default: "51.235,9.380,51.335,9.530"
+        default: "51.222,9.362,51.356,9.562"
         required: true
       style:
         description: "Reusable city visual style preset"
@@ -34,9 +34,9 @@ concurrency:
 
 jobs:
   build-tiles:
-    name: Build Baunatal-Kassel .dsmt v1 Tiles + DEM + Routing Graph & Publish
+    name: Build Full Kassel & Baunatal .dsmt v1 Tiles + HVBG DEM/LoD2/DOP20 + Routing Graph & Publish
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -69,16 +69,16 @@ jobs:
           restore-keys: |
             hvbg-hessen-v062b-
 
-      - name: Download Hessen OSM extract (Geofabrik with OSM.fr fallback) and clip Baunatal-Kassel
+      - name: Download Hessen OSM extract (Geofabrik with OSM.fr fallback) and clip Full Kassel & Baunatal
         run: |
           mkdir -p map-work
-          BBOX="${{ github.event.inputs.bbox || '51.235,9.380,51.335,9.530' }}"
+          BBOX="${{ github.event.inputs.bbox || '51.222,9.362,51.356,9.562' }}"
           IFS=',' read -r MIN_LAT MIN_LON MAX_LAT MAX_LON <<< "$BBOX"
           if [ ! -s map-work/hessen-latest.osm.pbf ]; then
-            (curl -fSL --retry 4 --retry-delay 8 --retry-all-errors -A "DriveSim2-MapBuilder/0.6.7" \
+            (curl -fSL --retry 4 --retry-delay 8 --retry-all-errors -A "DriveSim2-MapBuilder/0.8.1" \
               https://download.geofabrik.de/europe/germany/hessen-latest.osm.pbf \
               -o map-work/hessen.tmp \
-            || curl -fSL --retry 4 --retry-delay 8 --retry-all-errors -A "DriveSim2-MapBuilder/0.6.7" \
+            || curl -fSL --retry 4 --retry-delay 8 --retry-all-errors -A "DriveSim2-MapBuilder/0.8.1" \
               https://download.openstreetmap.fr/extracts/europe/germany/hessen-latest.osm.pbf \
               -o map-work/hessen.tmp)
             mv map-work/hessen.tmp map-work/hessen-latest.osm.pbf
@@ -94,7 +94,7 @@ jobs:
         run: |
           mkdir -p map-pages map-work/hvbg-cache
           REGION="${{ github.event.inputs.region || 'de-he-baunatal-kassel' }}"
-          BBOX="${{ github.event.inputs.bbox || '51.235,9.380,51.335,9.530' }}"
+          BBOX="${{ github.event.inputs.bbox || '51.222,9.362,51.356,9.562' }}"
           STYLE="${{ github.event.inputs.style || 'german-city' }}"
           python3 -u tools/map-builder/fetch_osm.py \
             --osm map-work/region.osm \

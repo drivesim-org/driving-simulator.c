@@ -42,6 +42,9 @@ typedef struct {
     GLuint trim_vao;
     GLuint trim_vbo;
     GLsizei trim_verts;
+    GLuint chrome_vao;
+    GLuint chrome_vbo;
+    GLsizei chrome_verts;
     GLuint glass_vao;
     GLuint glass_vbo;
     GLsizei glass_verts;
@@ -52,7 +55,21 @@ typedef struct {
     float wheel_r;
     float hl_x, hl_y, hl_z;
     float tl_x, tl_y, tl_z;
+    float drl_half_w;
+    bool has_light_bar;
 } ds_ai_car_proto_t;
+
+typedef struct {
+    GLuint paint_vao;
+    GLuint paint_vbo;
+    GLsizei paint_verts;
+    GLuint trim_vao;
+    GLuint trim_vbo;
+    GLsizei trim_verts;
+    GLuint glass_vao;
+    GLuint glass_vbo;
+    GLsizei glass_verts;
+} ds_transit_proto_t;
 
 typedef struct {
     ds_shaders_t shaders;
@@ -74,8 +91,12 @@ typedef struct {
     GLuint poi_vbo;
     GLsizei poi_vert_count;
 
-    /* 4 sculpted European AI vehicle prototypes (Hatch, Sedan, SUV, Van) */
+    /* 4 modern sculpted European AI vehicle prototypes (VW Golf, Mercedes C/E, Mercedes GLC, Aero Van) */
     ds_ai_car_proto_t ai_car_proto[DS_AI_STYLE_COUNT];
+
+    /* Sculpted modern NVV Citaro/Lion's City Bus & Kassel KVG/RegioTram Tram prototypes (normalized 1x1x1 length-scaled) */
+    ds_transit_proto_t transit_bus_proto;
+    ds_transit_proto_t transit_tram_proto;
 
     /* Dynamic 3D route ribbon & weather precipitation VBOs */
     GLuint route_vao;

@@ -5,6 +5,44 @@
 
 static const ds_changelog_entry_t DS_CHANGELOG[] = {
     {
+        .version = "0.8.1",
+        .date = "2026-12",
+        .title = {
+            [DS_LANG_EN] = "v0.8.1 — Full Kassel & Baunatal High-Detail 3D Map + Complete Modern Vehicle Redesign",
+            [DS_LANG_DE] = "v0.8.1 — Komplette hochdetaillierte 3D-Karte Kassel & Baunatal + Modernes Redesign aller 3D-Fahrzeuge",
+            [DS_LANG_RU] = "v0.8.1 — Полная высокодетализированная 3D-карта всего Касселя и Баунаталя + Современный редизайн всех 3D-моделей",
+            [DS_LANG_ES] = "v0.8.1 — Mapa 3D completo de alta precisión de Kassel y Baunatal + Rediseño moderno de todos los vehículos",
+            [DS_LANG_FR] = "v0.8.1 — Carte 3D complète haute précision de Cassel & Baunatal + Refonte moderne de tous les véhicules 3D",
+        },
+        .body = {
+            [DS_LANG_EN] =
+                "- Complete Kassel & Baunatal High-Detail 3D Coverage: expanded the Open Data HVBG Map Builder seamlessly across all 23 Kassel districts (Mitte, Wilhelmshöhe/Herkules, Vorderer Westen, Wehlheiden, Südstadt, Bettenhausen, Waldau, Harleshausen, Kirchditmold, Jungfernkopf, Wolfsanger, Forstfeld, Nord-Holland & more) and all 7 Baunatal districts plus connecting Autobahns A49, A44 & A7 — built with 1 m DGM1 laser terrain, LoD2 3D roofs, DOP20 aerial textures, StVO signs, and KVG/NVV public transit.\n"
+                "- Prioritized Tile Streaming & VRAM Eviction: center-outward tile loading with in-flight throttling and automatic GPU/RAM eviction keeps frame rates smooth on smartphones and desktops while driving anywhere across the full ~240 km² metro region.\n"
+                "- Modern 3D Redesign of All Passenger Cars & AI Traffic (Class B): sculpted debadged silhouettes inspired by modern Volkswagen (Golf Mk8.5 / Tiguan) and Mercedes-Benz (C/E-Class Executive Sedan & GLC) featuring dual-lobe metallic clearcoat PBR, sky-reflecting tinted glass, continuous LED DRL & tail light bars, and multi-spoke alloy rims.\n"
+                "- Modern Commercial, Transit, Two-Wheeler & Agricultural Fleet (AM/A, BE, C/CE, D, L/T): redesigned European aero cab-over truck (Actros/TGX style) and aerodynamic trailers with EU side underrun bars, modern low-floor city bus (Citaro/Lion's City style) and Kassel KVG/RegioTram articulated tram with glowing LED route displays, modern sculpted scooter & naked sport motorcycle with trellis frame and USD forks, and modern Fendt/Claas-style tractor with panoramic cab, roof LED worklights, and 3D deep-lug chevron tires.",
+            [DS_LANG_DE] =
+                "- Komplette 3D-Abdeckung von ganz Kassel & Baunatal: die Open-Data-HVBG-Pipeline deckt nun nahtlos alle 23 Kasseler Stadtteile (Mitte, Wilhelmshöhe/Herkules, Vorderer Westen, Wehlheiden, Südstadt, Bettenhausen, Waldau, Harleshausen, Kirchditmold, Jungfernkopf, Wolfsanger, Forstfeld, Nord-Holland u. v. m.) sowie alle 7 Baunataler Stadtteile samt A49, A44 & A7 ab – mit 1-m-DGM1-Gelände, LoD2-Dächern, DOP20-Luftbildern, StVO-Beschilderung und KVG/NVV-ÖPNV.\n"
+                "- Priorisiertes Kachel-Streaming & VRAM-Freigabe: zentriertes Laden von .dsmt-Kacheln mit Request-Drosselung und automatischer GPU-/RAM-Entladung sorgt für stabile FPS auf Smartphones und Desktops im gesamten ~240-km²-Stadtgebiet.\n"
+                "- Modernes 3D-Redesign aller Pkw & KI-Fahrzeuge (Klasse B): detaillierte, markenfreie Silhouetten im Stil moderner Volkswagen (Golf Mk8.5 / Tiguan) und Mercedes-Benz (C-/E-Klasse Limousine & GLC) mit Klarlack-Metallic-PBR, getönten Spiegelfenstern, durchgehenden LED-Tagfahr- und Rücklichtbändern sowie Mehrspeichen-Alufelgen.\n"
+                "- Moderne Lkw, Anhänger, Busse, Trams, Zweiräder & Traktoren (AM/A, BE, C/CE, D, L/T): aerodynamischer Fernverkehrs-Lkw (Actros/TGX-Stil) mit modernen Anhängern inkl. Seitenanfahrschutz, moderner Niederflurbus (Citaro/Lion's-City-Stil) und Kasseler KVG-/RegioTram mit leuchtenden LED-Zielanzeigen, moderner Stadtroller & Sport-Motorrad mit Gitterrohrrahmen/USD-Gabel sowie moderner Traktor im Fendt-/Claas-Stil mit Panoramakabine und 3D-Stollenprofil.",
+            [DS_LANG_RU] =
+                "- Полная высокодетализированная 3D-карта всего Касселя и Баунаталя: пайплайн Open Data HVBG бесшовно охватывает все 23 района Касселя (Mitte, Wilhelmshöhe/Herkules, Vorderer Westen, Wehlheiden, Südstadt, Bettenhausen, Waldau, Harleshausen, Kirchditmold, Jungfernkopf, Wolfsanger, Forstfeld, Nord-Holland и др.) и все 7 районов Баунаталя вместе с автобанами A49, A44 и A7 — с лазерным рельефом DGM1, реальными 3D-крышами LoD2, аэроснимками DOP20, знаками StVO и маршрутами KVG/NVV.\n"
+                "- Приоритетная потоковая подгрузка тайлов и очистка VRAM: загрузка тайлов от центра к краям с ограничением параллельных запросов и автоматической выгрузкой дальних чанков сохраняет стабильный FPS на смартфонах и ПК по всей площади ~240 км².\n"
+                "- Современный 3D-редизайн всех легковых авто и AI-трафика (категория B): детальные модели без логотипов в стиле актуальных Volkswagen (Golf Mk8.5 / Tiguan) и Mercedes-Benz (седан C/E-Class и кроссовер GLC) с глянцевым металликом/лаком PBR, тонированными стёклами с отражением, светодиодными полосами ДХО/стоп-сигналов и многоспицевыми дисками.\n"
+                "- Обновлён весь спецтранспорт (AM/A, BE, C/CE, D, L/T): аэродинамический европейский грузовик (в стиле Actros/TGX) и современные прицепы с боковой защитой и LED-оптикой, низкопольный городской автобус (в стиле Citaro/Lion's City) и трамвай Касселя KVG/RegioTram со светящимися LED-табло, обтекаемый скутер и спортбайк с трубчатой рамой и перевёрнутой вилкой, а также современный трактор (в стиле Fendt/Claas) с панорамной кабиной, светодиодными прожекторами и 3D-протектором шин.",
+            [DS_LANG_ES] =
+                "- Mapa 3D completo de alta precisión de Kassel y Baunatal: cobertura continua con Open Data HVBG (terreno DGM1 de 1 m, edificios LoD2, fotos aéreas DOP20, señales StVO y líneas KVG/NVV) para los 23 distritos de Kassel, todo Baunatal y las autopistas A49, A44 y A7.\n"
+                "- Streaming priorizado de teselas y gestión de VRAM: carga desde el centro hacia fuera y liberación automática de memoria GPU/RAM para mantener FPS fluidos en móviles y PC en los ~240 km².\n"
+                "- Rediseño 3D moderno de turismos y tráfico IA (Clase B): siluetas modernas sin logotipos inspiradas en Volkswagen (Golf Mk8.5 / Tiguan) y Mercedes-Benz (Clase C/E y GLC) con pintura metalizada PBR, cristales tintados reflectantes, barras LED y llantas multirradio.\n"
+                "- Flota completa renovada (AM/A, BE, C/CE, D, L/T): camión europeo aerodinámico (estilo Actros/TGX) y remolques modernos, autobús urbano de piso bajo (Citaro/Lion's City) y tranvía KVG/RegioTram de Kassel con paneles LED, scooter/moto deportiva modernos y tractor agrícola estilo Fendt/Claas con cabina panorámica y neumáticos de tacos 3D.",
+            [DS_LANG_FR] =
+                "- Carte 3D complète haute précision de Cassel & Baunatal : couverture intégrale Open Data HVBG (relief DGM1 1 m, bâtiments LoD2, orthophotos DOP20, panneaux StVO et lignes KVG/NVV) sur les 23 quartiers de Cassel, tout Baunatal et les autoroutes A49, A44 et A7.\n"
+                "- Streaming priorisé des tuiles & libération VRAM : chargement centré sur le véhicule avec limitation des requêtes et purge automatique GPU/RAM pour un FPS fluide sur mobile et PC sur ~240 km².\n"
+                "- Refonte 3D moderne des voitures et du trafic IA (Catégorie B) : silhouettes modernes sans badges inspirées des Volkswagen (Golf Mk8.5 / Tiguan) et Mercedes-Benz (Classe C/E et GLC) avec peinture métallisée vernie PBR, vitres teintées, bandeaux LED et jantes multibranches.\n"
+                "- Flotte utilitaire, transports, deux-roues & tracteur modernisés (AM/A, BE, C/CE, D, L/T) : camion européen aérodynamique (style Actros/TGX) et remorques profilées, bus urbain à plancher bas (Citaro/Lion's City) et tramway KVG/RegioTram de Cassel avec girouettes LED, scooter/moto sportive et tracteur style Fendt/Claas à cabine panoramique et pneus crantés 3D.",
+        },
+    },
+    {
         .version = "0.8.0",
         .date = "2026-12",
         .title = {

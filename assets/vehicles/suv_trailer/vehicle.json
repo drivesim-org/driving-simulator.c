@@ -2,15 +2,15 @@
   "id": "suv_trailer",
   "license_category": "BE",
   "name": {
-    "en": "Stuttgart Crossover + Tandem Trailer (BE)",
-    "de": "Stuttgart SUV + Tandem-Kofferanhänger (BE)",
+    "en": "Stuttgart Crossover + Aero Tandem Trailer (BE)",
+    "de": "Stuttgart SUV + Aero-Tandemanhänger (BE)",
     "ru": "Штутгарт Кроссовер + Двухосный прицеп (BE)",
     "es": "SUV Stuttgart + Remolque Tándem (BE)",
     "fr": "SUV Stuttgart + Remorque Tandem (BE)"
   },
   "description": {
-    "en": "Real articulated tow-hitch physics with 4.2 m tandem box trailer, mirror visibility & StVO 80 km/h trailer limit.",
-    "de": "Realistische Anhänger-Knickphysik mit 4,2 m Tandem-Kofferanhänger, Spiegelblick & 80 km/h StVO-Tempolimit.",
+    "en": "Real articulated tow-hitch physics with 4.2 m aero tandem box trailer, mirror visibility & StVO 80 km/h trailer limit.",
+    "de": "Realistische Anhänger-Knickphysik mit 4,2 m Aero-Tandemanhänger, Spiegelblick & 80 km/h StVO-Tempolimit.",
     "ru": "Реалистичная физика сцепки с двухосным прицепом 4,2 м, обзор в зеркалах F2 и лимит 80 км/ч по StVO.",
     "es": "Física real de enganche articulado con remolque de 4,2 m, visibilidad en espejos y límite de 80 km/h.",
     "fr": "Physique articulée d'attelage avec remorque tandem de 4,2 m, visibilité rétroviseurs et limite à 80 km/h."
@@ -20,12 +20,12 @@
     "rear_bumper_text": "maureranton.com"
   },
   "dimensions": {
-    "length_m": 4.66,
+    "length_m": 4.68,
     "width_m": 1.89,
-    "height_m": 1.64,
-    "wheelbase_m": 2.87,
+    "height_m": 1.63,
+    "wheelbase_m": 2.88,
     "track_width_m": 1.62,
-    "ground_clearance_m": 0.21,
+    "ground_clearance_m": 0.205,
     "mass_kg": 3150
   },
   "hitch": {
@@ -33,7 +33,7 @@
     "pos": [
       0.0,
       0.39,
-      2.48
+      2.49
     ]
   },
   "trailer": {
@@ -73,12 +73,12 @@
     }
   },
   "physics": {
-    "engine_power_kw": 150,
+    "engine_power_kw": 155,
     "max_speed_kmh": 110,
     "max_steer_deg": 35.0,
-    "accel_mps2": 3.35,
+    "accel_mps2": 3.4,
     "brake_mps2": 7.6,
-    "drag_coeff": 0.44,
+    "drag_coeff": 0.42,
     "default_transmission": "auto",
     "supports_manual": true
   }

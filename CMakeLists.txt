@@ -128,6 +128,7 @@ else()
         tests/test_v067.c
         tests/test_v070.c
         tests/test_v080.c
+        tests/test_v081.c
     )
     target_link_libraries(drivesim_tests PRIVATE drivesim_core m)
     target_compile_options(drivesim_tests PRIVATE -Wall -Wextra -Werror)

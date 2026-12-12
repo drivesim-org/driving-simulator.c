@@ -1896,7 +1896,7 @@ def build_tiles(
 
     # Helper to guess city from lat/lon when addr:city tag missing on road
     def infer_city_plz(lat: float, lon: float) -> tuple[str, str]:
-        if lat < 51.280 and lon < 9.455:
+        if (lat < 51.274 and lon < 9.472) or (lat < 51.284 and lon < 9.442):
             return "Baunatal", "34225"
         return "Kassel", "34117"
 
@@ -4131,7 +4131,7 @@ def build_tiles(
     manifest = {
         "format": "dsmt",
         "format_version": 1,
-        "engine_version": "0.6.7",
+        "engine_version": "0.8.1",
         "style_preset": style.id,
         "style_name": style.name,
         "pilot_area": {
@@ -4168,7 +4168,7 @@ def build_tiles(
             {
                 "id": region_id,
                 "country_iso": country_iso,
-                "name": "Baunatal & Kassel (Hesse, Germany)",
+                "name": "Kassel & Baunatal (Full Metro · Hesse, Germany)",
                 "bounds": {
                     "min_lat": min_lat, "min_lon": min_lon,
                     "max_lat": max_lat, "max_lon": max_lon,
@@ -4195,9 +4195,10 @@ def build_tiles(
                 "lat": a["lat"],
                 "lon": a["lon"],
             })
-        if len(dedup_addr) >= 8000:
+        if len(dedup_addr) >= 18000:
             break
 
+    pois_out = pois_raw[:6500]
     search_index = {
         "schema_version": 2,
         "country_iso": country_iso,
@@ -4207,7 +4208,7 @@ def build_tiles(
             for (city, st), (lat, lon, pc) in sorted(street_index.items())
         ],
         "addresses": dedup_addr,
-        "pois": pois_raw[:2500],
+        "pois": pois_out,
         "smart_teleports": {
             "roundabout": smart_roundabouts,
             "autobahn_ramp": smart_ramps,
@@ -4223,20 +4224,20 @@ def build_tiles(
     print(
         f"[map-builder] Built {len(manifest_tiles)} .dsmt tiles ({total_bytes / 1024:.1f} KiB) + "
         f"{dop20_written} DOP20 .webp tiles ({dop20_bytes / 1024:.1f} KiB), "
-        f"{len(street_index)} streets, {len(dedup_addr)} addresses, {len(pois_raw[:2500])} POIs, "
+        f"{len(street_index)} streets, {len(dedup_addr)} addresses, {len(pois_out)} POIs, "
         f"{len(smart_bridges)} smart bridges -> {out_dir}"
     )
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="DriveSim 2 v0.6.7 Map Builder (HVBG Open Data + OSM + NVV/GTFS + German City Style -> .dsmt + .webp + DSRG)")
+    ap = argparse.ArgumentParser(description="DriveSim 2 v0.8.1 Map Builder (Full Kassel & Baunatal HVBG Open Data + OSM + NVV/GTFS + German City Style -> .dsmt + .webp + DSRG)")
     ap.add_argument("--osm", required=True, type=Path)
     ap.add_argument("--writer", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--region", default="de-he-baunatal-kassel")
     ap.add_argument("--country", default="DE")
     ap.add_argument("--zoom", type=int, default=15)
-    ap.add_argument("--bbox", default="51.235,9.380,51.335,9.530", help="min_lat,min_lon,max_lat,max_lon")
+    ap.add_argument("--bbox", default="51.222,9.362,51.356,9.562", help="min_lat,min_lon,max_lat,max_lon")
     ap.add_argument("--style", default="german-city", help="Reusable city visual style preset (default: german-city)")
     ap.add_argument("--pilot-baunatal", action="store_true", help="Build the ~1.1x1.1 km central Baunatal reference pilot square (Marktplatz / Friedrich-Ebert-Allee / Altenbauna)")
     ap.add_argument("--gtfs", type=Path, default=None, help="Optional static GTFS zip for headsign/color enrichment")
