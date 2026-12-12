@@ -1,0 +1,94 @@
+{
+  "id": "city_scooter_am",
+  "license_category": "AM",
+  "name": {
+    "en": "Berlin Aero Urban Scooter (45 km/h · AM)",
+    "de": "Berlin Aero Stadtroller (45 km/h · AM)",
+    "ru": "Берлин Аэро Городской скутер (45 км/ч · AM)",
+    "es": "Scooter Urbano Aero Berlín (45 km/h · AM)",
+    "fr": "Scooter Urbain Aéro Berlin (45 km/h · AM)"
+  },
+  "description": {
+    "en": "Modern streamlined European city moped with V-LED optics, curved aero fairing & Y-spoke alloy wheels (Category AM).",
+    "de": "Moderner aerodynamischer Stadtroller mit LED-Lichtsignatur & Y-Speichen-Alufelgen bis 45 km/h (Klasse AM).",
+    "ru": "Современный обтекаемый городской скутер с LED-фарой, ветровым щитком и литыми дисками до 45 км/ч (AM).",
+    "es": "Ciclomotor urbano moderno aerodinámico con faro LED y llantas de aleación hasta 45 km/h (AM).",
+    "fr": "Cyclomoteur urbain moderne aérodynamique à phare LED et jantes alliage limité à 45 km/h (AM)."
+  },
+  "model": "assets/vehicles/city_scooter_am/model.glb",
+  "branding": {
+    "rear_bumper_text": "maureranton.com"
+  },
+  "dimensions": {
+    "length_m": 1.9,
+    "width_m": 0.72,
+    "height_m": 1.14,
+    "wheelbase_m": 1.26,
+    "track_width_m": 0.4,
+    "ground_clearance_m": 0.16,
+    "mass_kg": 108
+  },
+  "wheels": [
+    {
+      "node": "wheel_fl",
+      "pos": [
+        0.0,
+        0.255,
+        -0.64
+      ],
+      "radius_m": 0.255,
+      "steerable": true,
+      "driven": false
+    },
+    {
+      "node": "wheel_rl",
+      "pos": [
+        0.0,
+        0.255,
+        0.62
+      ],
+      "radius_m": 0.255,
+      "steerable": false,
+      "driven": true
+    }
+  ],
+  "cameras": {
+    "chase": {
+      "offset": [
+        0.0,
+        1.45,
+        3.9
+      ],
+      "look_at": [
+        0.0,
+        0.85,
+        -1.2
+      ]
+    },
+    "hood": {
+      "pos": [
+        0.0,
+        1.1,
+        -0.35
+      ]
+    },
+    "cockpit": {
+      "pos": [
+        0.0,
+        1.32,
+        0.12
+      ],
+      "fov_deg": 72.0
+    }
+  },
+  "physics": {
+    "engine_power_kw": 3.5,
+    "max_speed_kmh": 45,
+    "max_steer_deg": 40.0,
+    "accel_mps2": 3.2,
+    "brake_mps2": 8.0,
+    "drag_coeff": 0.4,
+    "default_transmission": "auto",
+    "supports_manual": false
+  }
+}

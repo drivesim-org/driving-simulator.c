@@ -1,0 +1,124 @@
+{
+  "id": "box_truck_c",
+  "license_category": "C",
+  "name": {
+    "en": "Munich Euro-6 Box Truck (12t LKW)",
+    "de": "München Euro-6 Koffer-LKW (12 t)",
+    "ru": "Мюнхен Фургон Euro-6 (12 т LKW)",
+    "es": "Camión Caja Euro-6 Múnich (12 t)",
+    "fr": "Camion Porteur Euro-6 Munich (12 t)"
+  },
+  "description": {
+    "en": "Heavy 7.6 m German commercial distribution truck (C1/C) with cab-over cockpit, air brakes & 60/80 km/h StVO caps.",
+    "de": "Schwerer 7,6 m Verteiler-LKW (Klasse C1/C) mit erhöhter Kabine, großem Wendekreis & 60/80-km/h-Tempolimit.",
+    "ru": "Тяжёлый немецкий грузовик 7,6 м (категория C1/C) с высокой кабиной, большим радиусом разворота и лимитом 60/80 км/ч.",
+    "es": "Camión alemán de 7,6 m (Clase C1/C) con cabina elevada, gran radio de giro y límites StVO de 60/80 km/h.",
+    "fr": "Camion porteur allemand de 7,6 m (Cat. C1/C) à cabine avancée, grand rayon de braquage et limites 60/80 km/h."
+  },
+  "model": "assets/vehicles/box_truck_c/model.glb",
+  "branding": {
+    "rear_bumper_text": "maureranton.com"
+  },
+  "dimensions": {
+    "length_m": 7.6,
+    "width_m": 2.48,
+    "height_m": 3.32,
+    "wheelbase_m": 4.3,
+    "track_width_m": 2.13,
+    "ground_clearance_m": 0.42,
+    "mass_kg": 8400
+  },
+  "wheels": [
+    {
+      "node": "wheel_fl",
+      "pos": [
+        -1.065,
+        0.48,
+        -2.35
+      ],
+      "radius_m": 0.48,
+      "steerable": true,
+      "driven": false
+    },
+    {
+      "node": "wheel_fr",
+      "pos": [
+        1.065,
+        0.48,
+        -2.35
+      ],
+      "radius_m": 0.48,
+      "steerable": true,
+      "driven": false
+    },
+    {
+      "node": "wheel_rl",
+      "pos": [
+        -1.055,
+        0.48,
+        1.95
+      ],
+      "radius_m": 0.48,
+      "steerable": false,
+      "driven": true
+    },
+    {
+      "node": "wheel_rr",
+      "pos": [
+        1.055,
+        0.48,
+        1.95
+      ],
+      "radius_m": 0.48,
+      "steerable": false,
+      "driven": true
+    }
+  ],
+  "hitch": {
+    "supported": true,
+    "pos": [
+      0.0,
+      0.62,
+      3.94
+    ]
+  },
+  "cameras": {
+    "chase": {
+      "offset": [
+        0.0,
+        3.65,
+        10.6
+      ],
+      "look_at": [
+        0.0,
+        1.85,
+        -1.8
+      ]
+    },
+    "hood": {
+      "pos": [
+        0.0,
+        2.22,
+        -3.55
+      ]
+    },
+    "cockpit": {
+      "pos": [
+        -0.68,
+        2.24,
+        -2.85
+      ],
+      "fov_deg": 70.0
+    }
+  },
+  "physics": {
+    "engine_power_kw": 185,
+    "max_speed_kmh": 92,
+    "max_steer_deg": 38.0,
+    "accel_mps2": 2.45,
+    "brake_mps2": 6.8,
+    "drag_coeff": 0.62,
+    "default_transmission": "auto",
+    "supports_manual": true
+  }
+}

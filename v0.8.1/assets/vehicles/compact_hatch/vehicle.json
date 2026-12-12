@@ -1,0 +1,124 @@
+{
+  "id": "compact_hatch",
+  "license_category": "B",
+  "name": {
+    "en": "Wolfsburg Compact (Golf-Class)",
+    "de": "Wolfsburg Kompakt (Golf-Klasse)",
+    "ru": "Вольфсбург Компакт (класс VW Golf)",
+    "es": "Wolfsburg Compacto (clase Golf)",
+    "fr": "Wolfsburg Compacte (classe Golf)"
+  },
+  "description": {
+    "en": "Modern 5-door German driving-school hatchback with full-width LED light bar, IQ-style matrix headlamps & 10-spoke diamond-cut alloys.",
+    "de": "Moderner 5-Türer der Kompaktklasse mit durchgehender LED-Lichtleiste, Matrix-Optik & 10-Speichen-Alufelgen.",
+    "ru": "Современный 5-дверный немецкий хэтчбек в стиле актуального VW Golf с LED-полосой спереди и сзади и 10-спицевыми дисками.",
+    "es": "Compacto alemán moderno de 5 puertas con barra LED delantera/trasera y llantas de aleación de 10 radios.",
+    "fr": "Compacte allemande moderne 5 portes à bandeau LED avant/arrière et jantes alliage 10 branches."
+  },
+  "model": "assets/vehicles/compact_hatch/model.glb",
+  "branding": {
+    "rear_bumper_text": "maureranton.com"
+  },
+  "dimensions": {
+    "length_m": 4.28,
+    "width_m": 1.81,
+    "height_m": 1.45,
+    "wheelbase_m": 2.64,
+    "track_width_m": 1.57,
+    "ground_clearance_m": 0.155,
+    "mass_kg": 1340
+  },
+  "wheels": [
+    {
+      "node": "wheel_fl",
+      "pos": [
+        -0.783,
+        0.325,
+        -1.32
+      ],
+      "radius_m": 0.325,
+      "steerable": true,
+      "driven": true
+    },
+    {
+      "node": "wheel_fr",
+      "pos": [
+        0.783,
+        0.325,
+        -1.32
+      ],
+      "radius_m": 0.325,
+      "steerable": true,
+      "driven": true
+    },
+    {
+      "node": "wheel_rl",
+      "pos": [
+        -0.783,
+        0.325,
+        1.32
+      ],
+      "radius_m": 0.325,
+      "steerable": false,
+      "driven": false
+    },
+    {
+      "node": "wheel_rr",
+      "pos": [
+        0.783,
+        0.325,
+        1.32
+      ],
+      "radius_m": 0.325,
+      "steerable": false,
+      "driven": false
+    }
+  ],
+  "hitch": {
+    "supported": true,
+    "pos": [
+      0.0,
+      0.33,
+      2.29
+    ]
+  },
+  "cameras": {
+    "chase": {
+      "offset": [
+        0.0,
+        1.86,
+        6.29
+      ],
+      "look_at": [
+        0.0,
+        1.02,
+        -2.2
+      ]
+    },
+    "hood": {
+      "pos": [
+        0.0,
+        1.18,
+        -0.62
+      ]
+    },
+    "cockpit": {
+      "pos": [
+        -0.36,
+        1.21,
+        0.16
+      ],
+      "fov_deg": 68.0
+    }
+  },
+  "physics": {
+    "engine_power_kw": 110,
+    "max_speed_kmh": 216,
+    "max_steer_deg": 36.0,
+    "accel_mps2": 4.6,
+    "brake_mps2": 9.3,
+    "drag_coeff": 0.27,
+    "default_transmission": "auto",
+    "supports_manual": true
+  }
+}

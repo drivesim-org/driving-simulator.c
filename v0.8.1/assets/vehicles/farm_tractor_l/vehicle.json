@@ -1,0 +1,124 @@
+{
+  "id": "farm_tractor_l",
+  "license_category": "LT",
+  "name": {
+    "en": "Allgäu High-Tech Tractor (Fendt-Class · 40 km/h · L)",
+    "de": "Allgäu Hightech-Traktor (Fendt-Klasse · 40 km/h · L)",
+    "ru": "Альгой Современный трактор (класс Fendt · 40 км/ч · L)",
+    "es": "Tractor Agrícola Moderno Allgäu (40 km/h · L)",
+    "fr": "Tracteur Agricole Moderne Allgäu (40 km/h · L)"
+  },
+  "description": {
+    "en": "Modern German agricultural tractor with sloped sculpted hood, panoramic cab, roof LED worklights & deep-lug chevron tires (Cat. L).",
+    "de": "Moderner deutscher Agrar-Traktor mit Panoramakabine, LED-Arbeitsscheinwerfern & Stollenreifen (Klasse L bis 40 km/h).",
+    "ru": "Современный немецкий трактор с панорамной кабиной, LED-фарами на крыше и глубоким протектором шин (категория L до 40 км/ч).",
+    "es": "Tractor agrícola alemán moderno con cabina panorámica, focos LED de techo y neumáticos agrícolas (L).",
+    "fr": "Tracteur agricole allemand moderne à cabine panoramique, phares de travail LED et pneus à crampons (L)."
+  },
+  "model": "assets/vehicles/farm_tractor_l/model.glb",
+  "branding": {
+    "rear_bumper_text": "maureranton.com"
+  },
+  "dimensions": {
+    "length_m": 4.65,
+    "width_m": 2.44,
+    "height_m": 3.0,
+    "wheelbase_m": 2.78,
+    "track_width_m": 1.9,
+    "ground_clearance_m": 0.48,
+    "mass_kg": 6400
+  },
+  "wheels": [
+    {
+      "node": "wheel_fl",
+      "pos": [
+        -0.94,
+        0.52,
+        -1.48
+      ],
+      "radius_m": 0.52,
+      "steerable": true,
+      "driven": true
+    },
+    {
+      "node": "wheel_fr",
+      "pos": [
+        0.94,
+        0.52,
+        -1.48
+      ],
+      "radius_m": 0.52,
+      "steerable": true,
+      "driven": true
+    },
+    {
+      "node": "wheel_rl",
+      "pos": [
+        -0.97,
+        0.8,
+        1.3
+      ],
+      "radius_m": 0.8,
+      "steerable": false,
+      "driven": true
+    },
+    {
+      "node": "wheel_rr",
+      "pos": [
+        0.97,
+        0.8,
+        1.3
+      ],
+      "radius_m": 0.8,
+      "steerable": false,
+      "driven": true
+    }
+  ],
+  "hitch": {
+    "supported": true,
+    "pos": [
+      0.0,
+      0.62,
+      2.38
+    ]
+  },
+  "cameras": {
+    "chase": {
+      "offset": [
+        0.0,
+        3.3,
+        8.2
+      ],
+      "look_at": [
+        0.0,
+        1.65,
+        -1.6
+      ]
+    },
+    "hood": {
+      "pos": [
+        0.0,
+        2.12,
+        -0.45
+      ]
+    },
+    "cockpit": {
+      "pos": [
+        0.0,
+        2.3,
+        0.72
+      ],
+      "fov_deg": 72.0
+    }
+  },
+  "physics": {
+    "engine_power_kw": 118,
+    "max_speed_kmh": 40,
+    "max_steer_deg": 45.0,
+    "accel_mps2": 2.6,
+    "brake_mps2": 6.5,
+    "drag_coeff": 0.74,
+    "default_transmission": "auto",
+    "supports_manual": true
+  }
+}

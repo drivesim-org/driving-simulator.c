@@ -1,0 +1,341 @@
+{
+  "schema_version": 1,
+  "vehicles": [
+    {
+      "id": "city_scooter_am",
+      "license_category": "AM",
+      "config": "assets/vehicles/city_scooter_am/vehicle.json",
+      "model": "assets/vehicles/city_scooter_am/model.glb",
+      "name": {
+        "en": "Berlin Aero Urban Scooter (45 km/h · AM)",
+        "de": "Berlin Aero Stadtroller (45 km/h · AM)",
+        "ru": "Берлин Аэро Городской скутер (45 км/ч · AM)",
+        "es": "Scooter Urbano Aero Berlín (45 km/h · AM)",
+        "fr": "Scooter Urbain Aéro Berlin (45 km/h · AM)"
+      },
+      "description": {
+        "en": "Modern streamlined European city moped with V-LED optics, curved aero fairing & Y-spoke alloy wheels (Category AM).",
+        "de": "Moderner aerodynamischer Stadtroller mit LED-Lichtsignatur & Y-Speichen-Alufelgen bis 45 km/h (Klasse AM).",
+        "ru": "Современный обтекаемый городской скутер с LED-фарой, ветровым щитком и литыми дисками до 45 км/ч (AM).",
+        "es": "Ciclomotor urbano moderno aerodinámico con faro LED y llantas de aleación hasta 45 km/h (AM).",
+        "fr": "Cyclomoteur urbain moderne aérodynamique à phare LED et jantes alliage limité à 45 km/h (AM)."
+      },
+      "power_kw": 4,
+      "length_m": 1.9,
+      "mass_kg": 108,
+      "body_rgb": [
+        0.08,
+        0.56,
+        0.8
+      ]
+    },
+    {
+      "id": "sport_moto_a",
+      "license_category": "A",
+      "config": "assets/vehicles/sport_moto_a/vehicle.json",
+      "model": "assets/vehicles/sport_moto_a/model.glb",
+      "name": {
+        "en": "Bavaria Naked Sport (A1 / A2 / A)",
+        "de": "Bayern Naked-Sport (A1 / A2 / A)",
+        "ru": "Бавария Нейкед-Спорт (A1 / A2 / A)",
+        "es": "Moto Naked Sport Baviera (A1 / A2 / A)",
+        "fr": "Roadster Sport Bavière (A1 / A2 / A)"
+      },
+      "description": {
+        "en": "Modern German naked sport roadster with sculpted tank, trellis frame, gold USD forks & twin LED DRL optics.",
+        "de": "Modernes deutsches Naked-Bike mit geformtem Tank, Gitterrohrrahmen, Gold-USD-Gabel & LED-Optik.",
+        "ru": "Современный немецкий дорожный спортбайк с трубчатой рамой, золотой USD-вилкой, LED-оптикой и Y-дисками.",
+        "es": "Motocicleta naked alemana moderna con depósito esculpido, chasis tubular, horquilla USD y faro LED.",
+        "fr": "Roadster sportif allemand moderne à réservoir sculpté, cadre treillis, fourche USD dorée et phare LED."
+      },
+      "power_kw": 62,
+      "length_m": 2.12,
+      "mass_kg": 198,
+      "body_rgb": [
+        0.78,
+        0.09,
+        0.12
+      ]
+    },
+    {
+      "id": "compact_hatch",
+      "license_category": "B",
+      "config": "assets/vehicles/compact_hatch/vehicle.json",
+      "model": "assets/vehicles/compact_hatch/model.glb",
+      "name": {
+        "en": "Wolfsburg Compact (Golf-Class)",
+        "de": "Wolfsburg Kompakt (Golf-Klasse)",
+        "ru": "Вольфсбург Компакт (класс VW Golf)",
+        "es": "Wolfsburg Compacto (clase Golf)",
+        "fr": "Wolfsburg Compacte (classe Golf)"
+      },
+      "description": {
+        "en": "Modern 5-door German driving-school hatchback with full-width LED light bar, IQ-style matrix headlamps & 10-spoke diamond-cut alloys.",
+        "de": "Moderner 5-Türer der Kompaktklasse mit durchgehender LED-Lichtleiste, Matrix-Optik & 10-Speichen-Alufelgen.",
+        "ru": "Современный 5-дверный немецкий хэтчбек в стиле актуального VW Golf с LED-полосой спереди и сзади и 10-спицевыми дисками.",
+        "es": "Compacto alemán moderno de 5 puertas con barra LED delantera/trasera y llantas de aleación de 10 radios.",
+        "fr": "Compacte allemande moderne 5 portes à bandeau LED avant/arrière et jantes alliage 10 branches."
+      },
+      "power_kw": 110,
+      "length_m": 4.28,
+      "mass_kg": 1340,
+      "body_rgb": [
+        0.07,
+        0.28,
+        0.66
+      ]
+    },
+    {
+      "id": "city_sedan",
+      "license_category": "B",
+      "config": "assets/vehicles/city_sedan/vehicle.json",
+      "model": "assets/vehicles/city_sedan/model.glb",
+      "name": {
+        "en": "Stuttgart Executive Sedan (C/E-Class)",
+        "de": "Stuttgart Business-Limousine (C/E-Klasse)",
+        "ru": "Штутгарт Бизнес-Седан (класс C/E-Class)",
+        "es": "Stuttgart Berlina Ejecutiva (clase C/E)",
+        "fr": "Stuttgart Berline Affaires (classe C/E)"
+      },
+      "description": {
+        "en": "Sleek modern German executive sedan with sculptural bodywork, diamond-pin chrome grille, brow LED DRLs & turbine alloys.",
+        "de": "Elegante moderne Limousine mit fließender Silhouette, Chrom-Diamantgrill, LED-Lichtsignatur & Turbinenfelgen.",
+        "ru": "Современный немецкий седан в стиле Mercedes C/E-Class с плавными линиями кузова, хромированной решёткой, LED-оптикой и турбинными дисками.",
+        "es": "Berlina ejecutiva alemana moderna con líneas fluidas, parrilla cromada tipo diamante, faros LED y llantas turbina.",
+        "fr": "Berline allemande moderne aux lignes sculpturales, calandre chromée diamant, signature LED et jantes turbine."
+      },
+      "power_kw": 150,
+      "length_m": 4.75,
+      "mass_kg": 1560,
+      "body_rgb": [
+        0.74,
+        0.78,
+        0.84
+      ]
+    },
+    {
+      "id": "family_suv",
+      "license_category": "B",
+      "config": "assets/vehicles/family_suv/vehicle.json",
+      "model": "assets/vehicles/family_suv/model.glb",
+      "name": {
+        "en": "Stuttgart Luxury Crossover (GLC / Tiguan-Class)",
+        "de": "Stuttgart Premium-SUV (GLC / Tiguan-Klasse)",
+        "ru": "Штутгарт Премиум-Кроссовер (класс GLC / Tiguan)",
+        "es": "Stuttgart SUV Premium (clase GLC / Tiguan)",
+        "fr": "Stuttgart SUV Premium (classe GLC / Tiguan)"
+      },
+      "description": {
+        "en": "Modern German luxury crossover SUV with sculpted haunches, chrome-framed grille, wrap-around LED tailbar & 5-twin-spoke alloys.",
+        "de": "Modernes deutsches Premium-SUV mit markanten Schultern, Chrom-Kühlergrill, LED-Heckband & Doppelspeichen-Alufelgen.",
+        "ru": "Современный немецкий кроссовер в стиле Mercedes GLC / VW Tiguan со сквозной задней LED-полосой, рейлингами и литыми дисками.",
+        "es": "SUV alemán moderno con parrilla cromada, barra trasera LED envolvente, barras de techo y llantas bitono.",
+        "fr": "SUV allemand moderne à calandre chromée, bandeau LED arrière, barres de toit et jantes alliage biton."
+      },
+      "power_kw": 155,
+      "length_m": 4.68,
+      "mass_kg": 1790,
+      "body_rgb": [
+        0.62,
+        0.09,
+        0.14
+      ]
+    },
+    {
+      "id": "suv_trailer",
+      "license_category": "BE",
+      "config": "assets/vehicles/suv_trailer/vehicle.json",
+      "model": "assets/vehicles/family_suv/model.glb",
+      "name": {
+        "en": "Stuttgart Crossover + Aero Tandem Trailer (BE)",
+        "de": "Stuttgart SUV + Aero-Tandemanhänger (BE)",
+        "ru": "Штутгарт Кроссовер + Двухосный прицеп (BE)",
+        "es": "SUV Stuttgart + Remolque Tándem (BE)",
+        "fr": "SUV Stuttgart + Remorque Tandem (BE)"
+      },
+      "description": {
+        "en": "Real articulated tow-hitch physics with 4.2 m aero tandem box trailer, mirror visibility & StVO 80 km/h trailer limit.",
+        "de": "Realistische Anhänger-Knickphysik mit 4,2 m Aero-Tandemanhänger, Spiegelblick & 80 km/h StVO-Tempolimit.",
+        "ru": "Реалистичная физика сцепки с двухосным прицепом 4,2 м, обзор в зеркалах F2 и лимит 80 км/ч по StVO.",
+        "es": "Física real de enganche articulado con remolque de 4,2 m, visibilidad en espejos y límite de 80 km/h.",
+        "fr": "Physique articulée d'attelage avec remorque tandem de 4,2 m, visibilité rétroviseurs et limite à 80 km/h."
+      },
+      "power_kw": 155,
+      "length_m": 8.9,
+      "mass_kg": 3150,
+      "body_rgb": [
+        0.62,
+        0.09,
+        0.14
+      ]
+    },
+    {
+      "id": "box_truck_c",
+      "license_category": "C",
+      "config": "assets/vehicles/box_truck_c/vehicle.json",
+      "model": "assets/vehicles/box_truck_c/model.glb",
+      "name": {
+        "en": "Euro-6 Aero Box Truck (Actros / TGX · 12t C)",
+        "de": "Euro-6 Aero Koffer-LKW (Actros / TGX · 12 t C)",
+        "ru": "Евро-6 Аэро Фургон (Actros / TGX · 12 т C)",
+        "es": "Camión Aero Euro-6 (Actros / TGX · 12 t C)",
+        "fr": "Camion Porteur Aéro Euro-6 (Actros / TGX · 12 t C)"
+      },
+      "description": {
+        "en": "Modern 7.6 m aerodynamic European cab-over truck (C1/C) with C-shaped LED DRLs, aero fairing & 10-lug commercial wheels.",
+        "de": "Moderner aerodynamischer 7,6-m-Verteiler-LKW (Klasse C1/C) mit C-LED-Tagfahrlicht, Dachspoiler & 10-Loch-Felgen.",
+        "ru": "Современный европейский грузовик 7,6 м (C1/C) с аэродинамической кабиной, C-образной LED-оптикой и обтекателем.",
+        "es": "Camión europeo moderno de 7,6 m (Clase C1/C) con cabina aerodinámica, luces LED y deflector de techo.",
+        "fr": "Camion porteur européen moderne de 7,6 m (Cat. C1/C) à cabine aérodynamique, feux LED et déflecteur de toit."
+      },
+      "power_kw": 185,
+      "length_m": 7.6,
+      "mass_kg": 8400,
+      "body_rgb": [
+        0.09,
+        0.24,
+        0.46
+      ]
+    },
+    {
+      "id": "box_truck_ce",
+      "license_category": "CE",
+      "config": "assets/vehicles/box_truck_ce/vehicle.json",
+      "model": "assets/vehicles/box_truck_c/model.glb",
+      "name": {
+        "en": "Euro-6 Aero Truck + Freight Trailer (C1E / CE)",
+        "de": "Euro-6 Aero LKW + Anhänger (C1E / CE)",
+        "ru": "Евро-6 Аэро Фургон + Грузовой прицеп (C1E / CE)",
+        "es": "Camión Aero Euro-6 + Remolque Pesado (C1E / CE)",
+        "fr": "Camion Aéro Euro-6 + Remorque Lourde (C1E / CE)"
+      },
+      "description": {
+        "en": "Modern European distribution truck coupled to a 6.2 m aero tandem box trailer (C1E / CE).",
+        "de": "Moderner Euro-6-LKW mit aerodynamischem 6,2-m-Tandem-Kofferanhänger (Klasse C1E / CE).",
+        "ru": "Современный европейский автопоезд: грузовик 12 т с аэродинамическим прицепом 6,2 м (C1E / CE).",
+        "es": "Camión comercial moderno con remolque tándem aerodinámico de 6,2 m (C1E / CE).",
+        "fr": "Camion porteur moderne attelé à une remorque tandem aérodynamique de 6,2 m (C1E / CE)."
+      },
+      "power_kw": 265,
+      "length_m": 14.2,
+      "mass_kg": 14800,
+      "body_rgb": [
+        0.09,
+        0.24,
+        0.46
+      ]
+    },
+    {
+      "id": "city_bus_d",
+      "license_category": "D",
+      "config": "assets/vehicles/city_bus_d/vehicle.json",
+      "model": "assets/vehicles/city_bus_d/model.glb",
+      "name": {
+        "en": "Hesse Low-Floor City Bus (Citaro-Class · D1 / D)",
+        "de": "Hessen Niederflur-Stadtbus (Citaro-Klasse · D1 / D)",
+        "ru": "Гессен Низкопольный автобус (класс Citaro · D1 / D)",
+        "es": "Autobús Urbano Piso Bajo (Citaro · D1 / D)",
+        "fr": "Bus Urbain Plancher Bas (Citaro · D1 / D)"
+      },
+      "description": {
+        "en": "Modern 11.4 m German low-floor transit bus with curved panoramic windshield, aero HVAC pod, LED matrices & 10-lug wheels.",
+        "de": "Moderner 11,4-m-Niederflur-Linienbus mit gewölbter Panoramascheibe, Aero-Dachaufbau, LED-Anzeige & 10-Loch-Felgen.",
+        "ru": "Современный немецкий низкопольный автобус 11,4 м с панорамным остеклением, обтекаемой крышей и LED-табло.",
+        "es": "Autobús urbano alemán moderno de 11,4 m con parabrisas panorámico, techo aerodinámico y paneles LED.",
+        "fr": "Autobus urbain allemand moderne de 11,4 m à pare-brise panoramique, carénage de toit et girouettes LED."
+      },
+      "power_kw": 220,
+      "length_m": 11.4,
+      "mass_kg": 12800,
+      "body_rgb": [
+        0.06,
+        0.38,
+        0.76
+      ]
+    },
+    {
+      "id": "city_bus_de",
+      "license_category": "DE",
+      "config": "assets/vehicles/city_bus_de/vehicle.json",
+      "model": "assets/vehicles/city_bus_d/model.glb",
+      "name": {
+        "en": "Hesse City Bus + Luggage Trailer (D1E / DE)",
+        "de": "Hessen Stadtbus + Gepäckanhänger (D1E / DE)",
+        "ru": "Гессен Автобус + Багажный прицеп (D1E / DE)",
+        "es": "Autobús Hesse + Remolque (D1E / DE)",
+        "fr": "Bus Hesse + Remorque Bagages (D1E / DE)"
+      },
+      "description": {
+        "en": "Modern 11.4 m city/touring bus coupled with an articulated 3.8 m aero tandem luggage trailer (D1E / DE).",
+        "de": "Moderner 11,4-m-Bus mit 3,8-m-Gepäckanhänger (Klasse D1E / DE, StVO-Limit 80 km/h).",
+        "ru": "Современный автобус 11,4 м с двухосным багажным прицепом 3,8 м (D1E / DE, лимит 80 км/ч).",
+        "es": "Autobús moderno de 11,4 m con remolque de equipaje de 3,8 m (D1E / DE).",
+        "fr": "Autobus moderne de 11,4 m attelé à une remorque à bagages de 3,8 m (D1E / DE)."
+      },
+      "power_kw": 240,
+      "length_m": 15.6,
+      "mass_kg": 15200,
+      "body_rgb": [
+        0.06,
+        0.38,
+        0.76
+      ]
+    },
+    {
+      "id": "farm_tractor_l",
+      "license_category": "LT",
+      "config": "assets/vehicles/farm_tractor_l/vehicle.json",
+      "model": "assets/vehicles/farm_tractor_l/model.glb",
+      "name": {
+        "en": "Allgäu High-Tech Tractor (Fendt-Class · 40 km/h · L)",
+        "de": "Allgäu Hightech-Traktor (Fendt-Klasse · 40 km/h · L)",
+        "ru": "Альгой Современный трактор (класс Fendt · 40 км/ч · L)",
+        "es": "Tractor Agrícola Moderno Allgäu (40 km/h · L)",
+        "fr": "Tracteur Agricole Moderne Allgäu (40 km/h · L)"
+      },
+      "description": {
+        "en": "Modern German agricultural tractor with sloped sculpted hood, panoramic cab, roof LED worklights & deep-lug chevron tires (Cat. L).",
+        "de": "Moderner deutscher Agrar-Traktor mit Panoramakabine, LED-Arbeitsscheinwerfern & Stollenreifen (Klasse L bis 40 km/h).",
+        "ru": "Современный немецкий трактор с панорамной кабиной, LED-фарами на крыше и глубоким протектором шин (категория L до 40 км/ч).",
+        "es": "Tractor agrícola alemán moderno con cabina panorámica, focos LED de techo y neumáticos agrícolas (L).",
+        "fr": "Tracteur agricole allemand moderne à cabine panoramique, phares de travail LED et pneus à crampons (L)."
+      },
+      "power_kw": 118,
+      "length_m": 4.65,
+      "mass_kg": 6400,
+      "body_rgb": [
+        0.14,
+        0.54,
+        0.16
+      ]
+    },
+    {
+      "id": "farm_tractor_t",
+      "license_category": "LT",
+      "config": "assets/vehicles/farm_tractor_t/vehicle.json",
+      "model": "assets/vehicles/farm_tractor_l/model.glb",
+      "name": {
+        "en": "Allgäu Heavy Tractor + Farm Trailer (60 km/h · T)",
+        "de": "Allgäu Großtraktor + Agraranhänger (60 km/h · T)",
+        "ru": "Альгой Трактор + Прицеп (60 км/ч · T)",
+        "es": "Tractor Pesado + Remolque Agrícola (60 km/h · T)",
+        "fr": "Tracteur Lourd + Remorque Agricole (60 km/h · T)"
+      },
+      "description": {
+        "en": "High-speed 60 km/h agricultural tractor with articulated 5.2 m tandem trailer (Category T).",
+        "de": "Schnelllaufender 60-km/h-Traktor mit 5,2-m-Tandemanhänger für Klasse T.",
+        "ru": "Скоростной трактор (до 60 км/ч) с двухосным сельскохозяйственным прицепом 5,2 м (категория T).",
+        "es": "Tractor rápido de 60 km/h con remolque agrícola tándem de 5,2 m (categoría T).",
+        "fr": "Tracteur rapide 60 km/h avec remorque agricole tandem de 5,2 m (catégorie T)."
+      },
+      "power_kw": 165,
+      "length_m": 10.2,
+      "mass_kg": 11200,
+      "body_rgb": [
+        0.12,
+        0.48,
+        0.16
+      ]
+    }
+  ]
+}

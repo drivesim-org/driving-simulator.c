@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>DriveSim 2: Your Streets</title>
+  <meta name="theme-color" content="#1463ff">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css?v=0.6.4-1">
+</head>
+<body>
+  <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
+
+  <!-- Loading overlay -->
+  <div id="boot-overlay" class="overlay-center">
+    <div class="card boot-card">
+      <div id="boot-title" class="brand-title">DriveSim 2: Your Streets</div>
+      <p id="boot-status">Loading C23 / WebGL2 engine...</p>
+    </div>
+  </div>
+
+  <!-- Screen 1: Driving License Category Selection -->
+  <div id="screen-category" class="screen-overlay hidden">
+    <div class="panel menu-panel">
+      <header class="panel-header">
+        <div>
+          <h1 id="cat-app-title" class="brand-title">DriveSim 2: Your Streets</h1>
+          <p id="cat-subtitle" class="brand-subtitle"></p>
+        </div>
+        <div class="header-actions">
+          <button id="btn-whats-new-cat" class="btn btn-secondary" type="button"></button>
+          <button id="btn-settings-cat" class="btn btn-secondary" type="button"></button>
+        </div>
+      </header>
+
+      <h2 id="cat-heading" class="section-title"></h2>
+      <div id="category-grid" class="category-grid"></div>
+
+      <footer class="panel-footer">
+        <span id="cat-country-badge" class="pill"></span>
+        <span id="cat-license-badge" class="pill pill-muted"></span>
+        <button id="cat-version-badge" class="pill pill-btn" type="button"></button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Screen 2: Vehicle Selection (live 3D rotating vehicle preview on canvas) -->
+  <div id="screen-vehicle" class="screen-overlay screen-vehicle hidden">
+    <div class="panel vehicle-panel">
+      <header class="panel-header">
+        <div>
+          <button id="btn-back-cat" class="btn btn-ghost btn-sm" type="button"></button>
+          <h2 id="veh-heading" class="section-title"></h2>
+        </div>
+        <div class="header-actions">
+          <button id="btn-whats-new-veh" class="btn btn-secondary btn-sm" type="button"></button>
+          <button id="btn-settings-veh" class="btn btn-secondary btn-sm" type="button"></button>
+        </div>
+      </header>
+
+      <div id="vehicle-list" class="vehicle-list"></div>
+
+      <div class="vehicle-actions">
+        <button id="btn-start-drive" class="btn btn-primary btn-lg" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Screen 3: Driving HUD -->
+  <div id="hud-root" class="hud-root hidden">
+    <!-- Top bar: ONLY StVO road signs + street name permanently visible; all other tools inside ⋮ menu -->
+    <div class="hud-top">
+      <div class="hud-top-row">
+        <div id="hud-top-signs" class="hud-top-signs">
+          <div id="hud-speed-sign" class="speed-limit-sign" title="Speed limit">50</div>
+          <span id="hud-wz-pill" class="hud-pill wz-pill hidden">🚧 30</span>
+          <div id="hud-street" class="hud-pill street-pill">Friedrich-Ebert-Allee</div>
+        </div>
+
+        <div id="hud-more-wrap" class="hud-more-wrap">
+          <button id="btn-hud-more" class="btn btn-surface hud-more-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Menu &amp; Tools" title="Menu &amp; Tools">
+            <span aria-hidden="true">⋮</span>
+            <span id="hud-more-dot" class="more-status-dot hidden" aria-hidden="true"></span>
+          </button>
+          <div id="hud-more-menu" class="hud-more-menu hidden" role="menu">
+            <button id="btn-hud-menu" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">☰</span>
+              <span id="lbl-hm-menu" class="hm-lbl">Main menu</span>
+            </button>
+            <button id="btn-hud-map" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">🗺</span>
+              <span id="lbl-hm-map" class="hm-lbl">Interactive Map</span>
+              <span class="hm-kbd">M</span>
+            </button>
+            <button id="btn-hud-stvo" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">🛡</span>
+              <span id="lbl-hm-stvo" class="hm-lbl">StVO Rules &amp; Exam</span>
+              <span id="hud-stvo-score" class="hm-badge score-ok">100</span>
+            </button>
+            <button id="btn-hud-maneuvers" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">🅿</span>
+              <span id="lbl-hm-maneuvers" class="hm-lbl">Maneuvers</span>
+            </button>
+            <button id="btn-hud-weather" class="hud-more-item" type="button" role="menuitem">
+              <span id="hud-weather-icon" class="hm-ico" aria-hidden="true">☀</span>
+              <span id="lbl-hm-weather" class="hm-lbl">Weather</span>
+              <span id="hud-weather-temp" class="hm-badge">18°C</span>
+            </button>
+            <div class="hud-more-sep" aria-hidden="true"></div>
+            <button id="btn-hud-mirrors" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">🪞</span>
+              <span id="lbl-hm-mirrors" class="hm-lbl">Virtual Mirrors</span>
+              <span class="hm-kbd">F2</span>
+            </button>
+            <button id="btn-hud-seat" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">💺</span>
+              <span id="lbl-hm-seat" class="hm-lbl">Seat &amp; FOV</span>
+              <span class="hm-kbd">F4</span>
+            </button>
+            <button id="btn-hud-tp-mode" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">📍</span>
+              <span id="lbl-hm-tp" class="hm-lbl">3D Click-to-Teleport</span>
+            </button>
+            <button id="btn-hud-photo" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">📷</span>
+              <span id="lbl-hm-photo" class="hm-lbl">Photo Mode</span>
+              <span class="hm-kbd">F</span>
+            </button>
+            <div class="hud-more-sep" aria-hidden="true"></div>
+            <button id="btn-hud-settings" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">⚙</span>
+              <span id="lbl-hm-settings" class="hm-lbl">Settings</span>
+            </button>
+            <button id="btn-hud-changelog" class="hud-more-item" type="button" role="menuitem">
+              <span class="hm-ico" aria-hidden="true">★</span>
+              <span id="lbl-hm-changelog" class="hm-lbl">What's new</span>
+            </button>
+            <div class="hud-more-meta">
+              <span id="hud-elev" class="hm-meta-pill">210 m · 0%</span>
+              <button id="hud-exam-pill" class="hm-meta-pill exam-pill hidden" type="button" title="Practical Exam (TÜV)">
+                <span class="exam-dot" aria-hidden="true"></span>
+                <span id="hud-exam-text">05:00 · 0/1200 m</span>
+              </button>
+              <button id="hud-hl-pill" class="hm-meta-pill hl-pill hidden" type="button" title="Headlights (L)">💡 L</button>
+              <span id="hud-trailer-pill" class="hm-meta-pill trailer-pill hidden">🚛 ∠ 0°</span>
+              <span id="hud-offline-pill" class="hm-meta-pill offline-pill hidden">📡 Offline</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active A->B Route Advisor Card -->
+      <div id="hud-route-card" class="route-card hidden">
+        <div id="hud-route-icon" class="route-icon">↑</div>
+        <div class="route-info">
+          <div class="route-primary">
+            <strong id="hud-route-dist">150 m</strong>
+            <span id="hud-route-street"></span>
+          </div>
+          <div class="route-sub">
+            <span id="hud-route-dest"></span> · <span id="hud-route-rem"></span>
+          </div>
+        </div>
+        <button id="btn-cancel-route" class="btn btn-ghost btn-sm" type="button" title="Cancel route">✕</button>
+      </div>
+
+      <!-- Active Driving School Maneuver (Grundfahraufgabe) Card -->
+      <div id="hud-maneuver-card" class="maneuver-card hidden" role="status" aria-live="polite">
+        <div class="man-card-head">
+          <strong id="hud-man-title">Parallel Parking</strong>
+          <div class="man-card-actions">
+            <button id="btn-man-retry" class="btn btn-secondary btn-sm" type="button" title="Retry">↻</button>
+            <button id="btn-man-close" class="btn btn-ghost btn-sm" type="button" title="Close">✕</button>
+          </div>
+        </div>
+        <div id="hud-man-hint" class="man-card-hint"></div>
+        <div id="hud-man-metrics" class="man-card-metrics hidden"></div>
+        <div class="man-prog-track"><div id="hud-man-prog" class="man-prog-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- Compact Top System / Error Notice -->
+    <div id="hud-notice" class="hud-notice hidden" role="status" aria-live="polite"></div>
+
+    <!-- Compact Top StVO Violation Instructor Toast (2x shorter duration) -->
+    <div id="hud-stvo-toast" class="stvo-toast hidden" role="alert" aria-live="polite">
+      <div class="stvo-toast-head">
+        <strong id="stvo-toast-title"></strong>
+        <span id="stvo-toast-pts" class="stvo-pts-badge">-10</span>
+      </div>
+      <div class="stvo-toast-sub">
+        <span id="stvo-toast-tip" class="stvo-toast-tip"></span>
+        <a id="stvo-toast-law" class="stvo-law-link" target="_blank" rel="noopener noreferrer" href="#">StVO ↗</a>
+      </div>
+    </div>
+
+    <!-- Circular Draggable Minimap Overlay (tap to open Fullscreen Map, drag to reposition) -->
+    <button id="btn-minimap-hit" class="minimap-hitbox" type="button" title="Open Fullscreen Map (M)" aria-label="Open Map">
+      <span class="minimap-expand-badge" aria-hidden="true">⤢</span>
+    </button>
+
+    <!-- Permanent high-visibility Handbrake warning indicator -->
+    <div id="hud-handbrake-banner" class="handbrake-banner hidden" role="status" aria-live="polite">
+      <span class="hb-circle">P</span>
+      <span id="hud-handbrake-label">HANDBRAKE</span>
+    </div>
+
+    <!-- Engine Stalled (Abwuergen) Banner in Manual Transmission -->
+    <div id="hud-stall-banner" class="stall-banner hidden" role="alert">
+      <span id="hud-stall-label">ENGINE STALLED</span>
+      <button id="btn-restart-engine" class="btn btn-surface btn-sm" type="button">Restart (I)</button>
+    </div>
+
+    <!-- Photo Mode (F) Floating HUD -->
+    <div id="hud-photo-bar" class="photo-bar hidden">
+      <div class="photo-header">
+        <strong id="photo-title">Photo Mode (F)</strong>
+        <span id="photo-coords" class="photo-coords">51.255815, 9.413452</span>
+      </div>
+      <div class="photo-links">
+        <a id="link-gmaps" class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="#">Google Maps</a>
+        <a id="link-gearth" class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="#">Google Earth</a>
+        <button id="btn-exit-photo" class="btn btn-primary btn-sm" type="button">✕ F</button>
+      </div>
+    </div>
+
+    <!-- ETS2-style Seat & FOV Quick Overlay (F4) -->
+    <div id="panel-seat" class="seat-panel hidden">
+      <div class="seat-header">
+        <strong id="seat-panel-title">Seat &amp; FOV (F4)</strong>
+        <button id="btn-close-seat" class="btn btn-ghost btn-sm" type="button">✕</button>
+      </div>
+      <div class="seat-row">
+        <span>X (L/R)</span>
+        <input id="rng-seat-x" type="range" min="-0.25" max="0.25" step="0.01" value="0">
+      </div>
+      <div class="seat-row">
+        <span>Y (Up/Dn)</span>
+        <input id="rng-seat-y" type="range" min="-0.20" max="0.25" step="0.01" value="0">
+      </div>
+      <div class="seat-row">
+        <span>Z (Fwd/Bwd)</span>
+        <input id="rng-seat-z" type="range" min="-0.30" max="0.30" step="0.01" value="0">
+      </div>
+      <div class="seat-row">
+        <span>FOV</span>
+        <input id="rng-seat-fov" type="range" min="50" max="90" step="1" value="68">
+        <strong id="val-seat-fov">68°</strong>
+      </div>
+      <div class="seat-row">
+        <span id="lbl-seat-op">Opacity</span>
+        <input id="rng-seat-op" type="range" min="0.25" max="1.0" step="0.05" value="1.0">
+      </div>
+      <button id="btn-reset-seat" class="btn btn-secondary btn-sm" type="button">Reset</button>
+    </div>
+
+    <!-- Instrument cluster & quick actions -->
+    <div id="hud-cluster" class="hud-cluster">
+      <div class="cluster-indicators">
+        <span id="ind-left" class="ind-lamp" title="Left blinker (Q)">◀</span>
+        <span id="ind-low" class="ind-lamp" title="Low beam (L)">🔦</span>
+        <span id="ind-high" class="ind-lamp ind-blue" title="High beam (K)">☀</span>
+        <span id="ind-hazard" class="ind-lamp ind-red" title="Hazard (X)">▲</span>
+        <span id="ind-right" class="ind-lamp" title="Right blinker (E)">▶</span>
+      </div>
+
+      <div class="cluster-main">
+        <div class="speed-box">
+          <span id="hud-speed">0</span>
+          <span id="hud-unit" class="speed-unit">km/h</span>
+        </div>
+        <div class="gear-box">
+          <span id="hud-gear" class="gear-letter">D</span>
+          <span id="hud-gear-num" class="gear-num">1</span>
+        </div>
+        <div id="hud-rpm-bar" class="rpm-meter" title="RPM">
+          <div id="hud-rpm-fill" class="rpm-fill"></div>
+        </div>
+        <div id="hud-cruise-pill" class="cruise-pill hidden">
+          <span id="hud-cruise-label">TEMPOMAT</span>
+          <strong id="hud-cruise-val">50</strong>
+        </div>
+      </div>
+
+      <!-- Manual Transmission gear & clutch controls (visible in MT mode) -->
+      <div id="mt-bar" class="mt-bar hidden">
+        <button id="act-clutch" class="btn-chip" type="button" title="Hold Left Shift">CLUTCH</button>
+        <button id="act-gear-dn" class="btn-chip" type="button" title="V / PageDown">G−</button>
+        <button id="act-gear-up" class="btn-chip" type="button" title="R / PageUp">G+</button>
+        <button id="act-ignition" class="btn-chip" type="button" title="I">⚡I</button>
+      </div>
+
+      <div class="cluster-actions">
+        <button id="act-bl" class="btn-chip" type="button" title="Q">◀</button>
+        <button id="act-br" class="btn-chip" type="button" title="E">▶</button>
+        <button id="act-haz" class="btn-chip" type="button" title="X">▲</button>
+        <button id="act-low" class="btn-chip" type="button" title="L">💡</button>
+        <button id="act-high" class="btn-chip" type="button" title="K">☀</button>
+        <button id="act-cruise" class="btn-chip" type="button" title="T">CC</button>
+        <button id="act-hb" class="btn-chip btn-chip-hb" type="button" title="Space">(P)</button>
+        <button id="act-cam" class="btn-chip" type="button" title="C">📷</button>
+        <button id="act-sh-l" class="btn-chip" type="button" title="Hold Z">↖Z</button>
+        <button id="act-sh-r" class="btn-chip" type="button" title="Hold B">↗B</button>
+        <button id="act-horn" class="btn-chip" type="button" title="H">📢</button>
+      </div>
+      <div id="hud-controls-hint" class="controls-hint"></div>
+    </div>
+
+    <!-- Compact Semi-Transparent Touch Controls (Vertical Yellow Steering Bar + Analog Pressure/Slide Pedals) -->
+    <div id="touch-controls" class="touch-controls">
+      <div class="touch-left">
+        <div id="touch-steer-track" class="touch-steer-slider" role="slider" aria-label="Steering" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
+          <div class="steer-track-rail" aria-hidden="true"></div>
+          <div class="steer-center-mark" aria-hidden="true"></div>
+          <div id="touch-steer-thumb" class="steer-thumb" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="touch-right">
+        <button id="touch-brake" class="touch-btn touch-pedal touch-brake" type="button" aria-label="Brake">
+          <span class="pedal-fill" aria-hidden="true"></span>
+          <span class="pedal-pct" aria-hidden="true"></span>
+          <span class="pedal-label">STOP</span>
+        </button>
+        <button id="touch-gas" class="touch-btn touch-pedal touch-gas" type="button" aria-label="Gas">
+          <span class="pedal-fill" aria-hidden="true"></span>
+          <span class="pedal-pct" aria-hidden="true"></span>
+          <span class="pedal-label">GAS</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fullscreen Interactive Map, Address/POI Search, Favorites & Smart Training Modal (M) -->
+  <div id="modal-map" class="map-modal hidden">
+    <div class="map-shell">
+      <aside class="map-sidebar">
+        <div class="map-side-header">
+          <h2 id="map-modal-title">Interactive Map &amp; Navigation</h2>
+          <button id="btn-close-map" class="btn btn-ghost btn-sm" type="button">✕</button>
+        </div>
+
+        <!-- Global Country/Region selector + Google-Maps-style Address & POI Search -->
+        <div class="map-search-box">
+          <select id="sel-map-region" class="form-control form-control-sm">
+            <option value="de-he-baunatal-kassel">🇩🇪 DE · Baunatal &amp; Kassel (Hesse)</option>
+          </select>
+          <div class="search-input-wrap">
+            <input id="inp-map-search" type="search" class="form-control" autocomplete="off" placeholder="Search street, PLZ, house #, POI...">
+            <div id="map-search-results" class="search-dropdown hidden" role="listbox"></div>
+          </div>
+        </div>
+
+        <!-- Tabs: Training / POIs / Favorites -->
+        <div class="map-tabs">
+          <button class="map-tab active" data-tab="train" type="button" id="tab-train">Training</button>
+          <button class="map-tab" data-tab="pois" type="button" id="tab-pois">POIs</button>
+          <button class="map-tab" data-tab="favs" type="button" id="tab-favs">★</button>
+        </div>
+
+        <div id="map-pane-train" class="map-pane">
+          <div class="train-grid">
+            <button id="btn-tp-roundabout" class="btn btn-secondary btn-train" type="button">⟳ Roundabout</button>
+            <button id="btn-tp-autobahn" class="btn btn-secondary btn-train" type="button">🛣 Autobahn ramp</button>
+            <button id="btn-tp-hill" class="btn btn-secondary btn-train" type="button">⛰ Steep hill</button>
+            <button id="btn-tp-rail" class="btn btn-secondary btn-train" type="button">🚆 Rail crossing</button>
+            <button id="btn-tp-zone30" class="btn btn-secondary btn-train" type="button">30 Zone 30</button>
+          </div>
+          <div class="map-layer-row">
+            <label class="form-check">
+              <input id="chk-map-sat" type="checkbox">
+              <span id="lbl-map-sat">Satellite (DOP20)</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="map-pane-pois" class="map-pane hidden">
+          <div id="poi-filter-grid" class="poi-filter-grid"></div>
+        </div>
+
+        <div id="map-pane-favs" class="map-pane hidden">
+          <button id="btn-fav-add-cur" class="btn btn-primary btn-sm" style="width:100%;margin-bottom:8px" type="button">★ Add current location</button>
+          <div id="fav-list" class="fav-list"></div>
+        </div>
+      </aside>
+
+      <div class="map-canvas-wrap">
+        <canvas id="map-canvas"></canvas>
+        <div class="map-zoom-controls">
+          <button id="btn-map-zin" class="btn btn-surface btn-sm" type="button">+</button>
+          <button id="btn-map-zout" class="btn btn-surface btn-sm" type="button">−</button>
+          <button id="btn-map-center" class="btn btn-surface btn-sm" type="button" title="Center on vehicle">◎</button>
+        </div>
+
+        <!-- Pin action popup on map click / search selection / POI click -->
+        <div id="map-pin-card" class="map-pin-card hidden">
+          <div class="pin-card-head">
+            <div>
+              <strong id="pin-title">Selected Point</strong>
+              <div id="pin-sub" class="pin-sub">51.2558, 9.4135</div>
+            </div>
+            <button id="btn-pin-close" class="btn btn-ghost btn-sm" type="button">✕</button>
+          </div>
+          <div class="pin-actions">
+            <button id="btn-pin-tp" class="btn btn-primary btn-sm" type="button">Teleport</button>
+            <button id="btn-pin-route" class="btn btn-secondary btn-sm" type="button">Route A→B</button>
+            <button id="btn-pin-fav" class="btn btn-secondary btn-sm" type="button">★</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Favorite Name Input Modal -->
+  <div id="modal-fav-name" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="fav-modal-title">Add to Favorites</h2>
+        <button id="btn-close-fav-modal" class="btn btn-ghost btn-sm" type="button">✕</button>
+      </div>
+      <div class="form-group">
+        <label id="lbl-fav-prompt" for="inp-fav-name">Enter name:</label>
+        <input id="inp-fav-name" type="text" class="form-control" maxlength="48" placeholder="Home, Driving School...">
+      </div>
+      <div class="modal-footer modal-footer-split">
+        <button id="btn-cancel-fav" class="btn btn-secondary" type="button">Cancel</button>
+        <button id="btn-save-fav" class="btn btn-primary" type="button">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="modal-settings" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="set-title">Settings</h2>
+        <button id="btn-close-settings" class="btn btn-ghost btn-sm" type="button">✕</button>
+      </div>
+
+      <div class="settings-grid">
+        <div class="form-group">
+          <label id="lbl-lang" for="sel-lang"></label>
+          <select id="sel-lang" class="form-control">
+            <option value="0">English</option>
+            <option value="1">Deutsch</option>
+            <option value="2">Русский</option>
+            <option value="3">Español</option>
+            <option value="4">Français</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label id="lbl-trans" for="sel-trans"></label>
+          <select id="sel-trans" class="form-control">
+            <option id="opt-trans-auto" value="0"></option>
+            <option id="opt-trans-manual" value="1"></option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="rng-power">
+            <span id="lbl-power"></span>: <strong id="val-power">100%</strong>
+          </label>
+          <input id="rng-power" type="range" min="50" max="200" step="5" value="100" class="form-range">
+        </div>
+
+        <div class="form-group">
+          <label id="lbl-cam-mode" for="sel-cam-mode"></label>
+          <select id="sel-cam-mode" class="form-control">
+            <option id="opt-cam-chase" value="0"></option>
+            <option id="opt-cam-hood" value="1"></option>
+            <option id="opt-cam-cockpit" value="2"></option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label id="lbl-time-mode" for="sel-time-mode"></label>
+          <select id="sel-time-mode" class="form-control">
+            <option id="opt-time-day" value="0"></option>
+            <option id="opt-time-real" value="1"></option>
+            <option id="opt-time-manual" value="2"></option>
+          </select>
+        </div>
+
+        <div id="manual-hour-row" class="form-group hidden">
+          <label for="rng-hour">
+            <span id="lbl-time-hour"></span>: <strong id="val-hour">12:00</strong>
+          </label>
+          <input id="rng-hour" type="range" min="0" max="24" step="0.25" value="12" class="form-range">
+        </div>
+
+        <div class="form-group">
+          <label id="lbl-gfx" for="sel-gfx"></label>
+          <select id="sel-gfx" class="form-control">
+            <option id="opt-gfx-low" value="0"></option>
+            <option id="opt-gfx-med" value="1"></option>
+            <option id="opt-gfx-high" value="2"></option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="rng-cockpit-op">
+            <span id="lbl-cockpit-op"></span>: <strong id="val-cockpit-op">100%</strong>
+          </label>
+          <input id="rng-cockpit-op" type="range" min="0.25" max="1.0" step="0.05" value="1.0" class="form-range">
+        </div>
+
+        <div class="form-group">
+          <label for="rng-controls-op">
+            <span id="lbl-controls-op"></span>: <strong id="val-controls-op">55%</strong>
+          </label>
+          <input id="rng-controls-op" type="range" min="20" max="100" step="5" value="55" class="form-range">
+        </div>
+
+        <div class="form-group">
+          <label id="lbl-traffic" for="sel-traffic"></label>
+          <select id="sel-traffic" class="form-control">
+            <option id="opt-traffic-off" value="0"></option>
+            <option id="opt-traffic-low" value="1"></option>
+            <option id="opt-traffic-normal" value="2"></option>
+            <option id="opt-traffic-heavy" value="3"></option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label id="lbl-weather" for="sel-weather"></label>
+          <select id="sel-weather" class="form-control">
+            <option id="opt-weather-clear" value="0"></option>
+            <option id="opt-weather-fog" value="1"></option>
+            <option id="opt-weather-rain" value="2"></option>
+            <option id="opt-weather-snow" value="3"></option>
+            <option id="opt-weather-live" value="4"></option>
+          </select>
+        </div>
+      </div>
+
+      <div class="settings-checks">
+        <label class="form-check"><input id="chk-stvo-instructor" type="checkbox" checked><span id="lbl-stvo-instructor"></span></label>
+        <label class="form-check"><input id="chk-roadworks" type="checkbox" checked><span id="lbl-roadworks"></span></label>
+        <label class="form-check"><input id="chk-transit" type="checkbox" checked><span id="lbl-transit"></span></label>
+        <label class="form-check"><input id="chk-shadows" type="checkbox" checked><span id="lbl-shadows"></span></label>
+        <label class="form-check"><input id="chk-aa" type="checkbox" checked><span id="lbl-aa"></span></label>
+        <label class="form-check"><input id="chk-sat" type="checkbox"><span id="lbl-sat"></span></label>
+        <label class="form-check"><input id="chk-mirrors" type="checkbox"><span id="lbl-mirrors"></span></label>
+        <label class="form-check"><input id="chk-smart-look" type="checkbox" checked><span id="lbl-smart-look"></span></label>
+        <label class="form-check"><input id="chk-poi-3d" type="checkbox" checked><span id="lbl-poi-3d"></span></label>
+        <label class="form-check"><input id="chk-voice" type="checkbox" checked><span id="lbl-voice"></span></label>
+        <label class="form-check"><input id="chk-audio" type="checkbox" checked><span id="lbl-audio"></span></label>
+      </div>
+
+      <div class="settings-version-bar">
+        <button id="btn-open-changelog-from-set" class="btn btn-secondary btn-sm" type="button"></button>
+        <button id="set-version-badge" class="pill pill-btn" type="button"></button>
+      </div>
+
+      <div class="modal-footer modal-footer-split">
+        <button id="btn-open-seat-from-set" class="btn btn-secondary" type="button"></button>
+        <button id="btn-done-settings" class="btn btn-primary" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- StVO Rules, Violation Log & Practical Exam (TÜV) Modal -->
+  <div id="modal-stvo" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="stvo-modal-title">StVO Rules &amp; Practical Exam</h2>
+        <button id="btn-close-stvo" class="btn btn-ghost btn-sm" type="button">✕</button>
+      </div>
+
+      <div class="stvo-summary-grid">
+        <div class="stvo-stat-card">
+          <div id="lbl-stvo-score" class="stvo-stat-label">Safety Score</div>
+          <div id="stvo-stat-score" class="stvo-stat-val score-ok">100</div>
+        </div>
+        <div class="stvo-stat-card">
+          <div id="lbl-stvo-viols" class="stvo-stat-label">Violations</div>
+          <div id="stvo-stat-viols" class="stvo-stat-val">0</div>
+        </div>
+        <div class="stvo-stat-card">
+          <div id="lbl-stvo-habits" class="stvo-stat-label">Good habits</div>
+          <div id="stvo-stat-habits" class="stvo-stat-val">0</div>
+        </div>
+      </div>
+
+      <div id="stvo-exam-box" class="stvo-exam-box">
+        <div id="stvo-exam-banner" class="stvo-exam-banner hidden"></div>
+        <p id="stvo-exam-hint" class="stvo-exam-hint"></p>
+        <div class="stvo-exam-actions">
+          <button id="btn-start-exam" class="btn btn-primary btn-sm" type="button"></button>
+          <button id="btn-stop-exam" class="btn btn-danger btn-sm hidden" type="button"></button>
+          <button id="btn-reset-stvo" class="btn btn-secondary btn-sm" type="button"></button>
+        </div>
+      </div>
+
+      <div class="stvo-maneuvers-box">
+        <div id="lbl-maneuvers-title" class="stvo-section-label">Driving School Maneuvers (Grundfahraufgaben)</div>
+        <div class="maneuver-grid">
+          <button id="btn-man-1" class="btn btn-secondary btn-sm man-pick-btn" data-man="1" type="button">
+            <span id="lbl-man-1" class="man-pick-label">Parallel Parking</span>
+            <span id="chk-man-1" class="man-pick-check hidden">✓</span>
+          </button>
+          <button id="btn-man-2" class="btn btn-secondary btn-sm man-pick-btn" data-man="2" type="button">
+            <span id="lbl-man-2" class="man-pick-label">Reverse Bay Parking (90°)</span>
+            <span id="chk-man-2" class="man-pick-check hidden">✓</span>
+          </button>
+          <button id="btn-man-3" class="btn btn-secondary btn-sm man-pick-btn" data-man="3" type="button">
+            <span id="lbl-man-3" class="man-pick-label">Emergency Braking (40 km/h)</span>
+            <span id="chk-man-3" class="man-pick-check hidden">✓</span>
+          </button>
+          <button id="btn-man-4" class="btn btn-secondary btn-sm man-pick-btn" data-man="4" type="button">
+            <span id="lbl-man-4" class="man-pick-label">3-Point U-Turn</span>
+            <span id="chk-man-4" class="man-pick-check hidden">✓</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="stvo-log-list" class="stvo-log-list"></div>
+
+      <div class="modal-footer">
+        <button id="btn-done-stvo" class="btn btn-primary" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- What's New Modal (5 languages) -->
+  <div id="modal-changelog" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="chg-title">What's new</h2>
+        <button id="btn-close-changelog" class="btn btn-ghost btn-sm" type="button">✕</button>
+      </div>
+      <div id="changelog-list" class="changelog-list"></div>
+      <div class="modal-footer">
+        <button id="btn-done-changelog" class="btn btn-primary" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Smartphone Back-Button Exit Confirmation Dialog -->
+  <div id="modal-exit" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2 id="exit-title"></h2>
+      <p id="exit-body" class="modal-text"></p>
+      <div class="modal-footer modal-footer-split">
+        <button id="btn-exit-continue" class="btn btn-primary" type="button"></button>
+        <button id="btn-exit-confirm" class="btn btn-danger" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <script src="glue.js?v=0.6.4-1"></script>
+  <script async src="drivesim.js?v=0.6.4-1"></script>
+</body>
+</html>

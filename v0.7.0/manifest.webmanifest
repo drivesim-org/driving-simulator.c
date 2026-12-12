@@ -1,0 +1,12 @@
+{
+  "name": "DriveSim 2: Your Streets",
+  "short_name": "DriveSim 2",
+  "description": "100% FOSS C23/WebGL2 3D Driving Simulator on Real Streets with StVO Rules & Living Public Transit",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#1463ff",
+  "categories": ["education", "games", "simulation"]
+}

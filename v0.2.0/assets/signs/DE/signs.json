@@ -1,0 +1,177 @@
+{
+  "country_iso": "DE",
+  "law_code": "StVO",
+  "atlas": "assets/signs/DE/atlas.png",
+  "cols": 4,
+  "rows": 3,
+  "signs": [
+    {
+      "code": "DE:206",
+      "kind_id": 1,
+      "key": "STOP",
+      "slot": 0,
+      "col": 0,
+      "row": 0,
+      "law_ref": "Anlage 2 StVO",
+      "name": {
+        "en": "Stop",
+        "de": "Halt. Vorfahrt gewähren.",
+        "ru": "Движение без остановки запрещено"
+      }
+    },
+    {
+      "code": "DE:205",
+      "kind_id": 2,
+      "key": "GIVE_WAY",
+      "slot": 1,
+      "col": 1,
+      "row": 0,
+      "law_ref": "Anlage 2 StVO",
+      "name": {
+        "en": "Give Way",
+        "de": "Vorfahrt gewähren",
+        "ru": "Уступите дорогу"
+      }
+    },
+    {
+      "code": "DE:306",
+      "kind_id": 3,
+      "key": "PRIORITY",
+      "slot": 2,
+      "col": 2,
+      "row": 0,
+      "law_ref": "Anlage 3 StVO",
+      "name": {
+        "en": "Priority Road",
+        "de": "Vorfahrtstraße",
+        "ru": "Главная дорога"
+      }
+    },
+    {
+      "code": "DE:274-30",
+      "kind_id": 4,
+      "key": "SPEED_30",
+      "slot": 3,
+      "col": 3,
+      "row": 0,
+      "law_ref": "Anlage 2 StVO",
+      "name": {
+        "en": "Speed Limit 30",
+        "de": "Zulässige Höchstgeschwindigkeit 30",
+        "ru": "Ограничение скорости 30 км/ч"
+      }
+    },
+    {
+      "code": "DE:274-50",
+      "kind_id": 4,
+      "key": "SPEED_50",
+      "slot": 4,
+      "col": 0,
+      "row": 1,
+      "law_ref": "Anlage 2 StVO",
+      "name": {
+        "en": "Speed Limit 50",
+        "de": "Zulässige Höchstgeschwindigkeit 50",
+        "ru": "Ограничение скорости 50 км/ч"
+      }
+    },
+    {
+      "code": "DE:274-70",
+      "kind_id": 4,
+      "key": "SPEED_70",
+      "slot": 5,
+      "col": 1,
+      "row": 1,
+      "law_ref": "Anlage 2 StVO",
+      "name": {
+        "en": "Speed Limit 70",
+        "de": "Zulässige Höchstgeschwindigkeit 70",
+        "ru": "Ограничение скорости 70 км/ч"
+      }
+    },
+    {
+      "code": "DE:274.1",
+      "kind_id": 5,
+      "key": "ZONE_30",
+      "slot": 6,
+      "col": 2,
+      "row": 1,
+      "law_ref": "Anlage 2 StVO",
+      "name": {
+        "en": "Zone 30",
+        "de": "Beginn einer Tempo 30-Zone",
+        "ru": "Зона ограничения скорости 30"
+      }
+    },
+    {
+      "code": "DE:325.1",
+      "kind_id": 6,
+      "key": "LIVING_STREET",
+      "slot": 7,
+      "col": 3,
+      "row": 1,
+      "law_ref": "Anlage 3 StVO",
+      "name": {
+        "en": "Living Street",
+        "de": "Verkehrsberuhigter Bereich",
+        "ru": "Жилая зона (шаговая скорость)"
+      }
+    },
+    {
+      "code": "DE:350",
+      "kind_id": 7,
+      "key": "ZEBRA",
+      "slot": 8,
+      "col": 0,
+      "row": 2,
+      "law_ref": "Anlage 3 StVO",
+      "name": {
+        "en": "Pedestrian Crossing",
+        "de": "Fußgängerüberweg",
+        "ru": "Пешеходный переход"
+      }
+    },
+    {
+      "code": "DE:215",
+      "kind_id": 8,
+      "key": "ROUNDABOUT",
+      "slot": 9,
+      "col": 1,
+      "row": 2,
+      "law_ref": "Anlage 2 StVO",
+      "name": {
+        "en": "Roundabout",
+        "de": "Kreisverkehr",
+        "ru": "Круговое движение"
+      }
+    },
+    {
+      "code": "DE:220",
+      "kind_id": 9,
+      "key": "ONEWAY",
+      "slot": 10,
+      "col": 2,
+      "row": 2,
+      "law_ref": "Anlage 2 StVO",
+      "name": {
+        "en": "One-Way Street",
+        "de": "Einbahnstraße",
+        "ru": "Одностороннее движение"
+      }
+    },
+    {
+      "code": "DE:267",
+      "kind_id": 10,
+      "key": "NO_ENTRY",
+      "slot": 11,
+      "col": 3,
+      "row": 2,
+      "law_ref": "Anlage 2 StVO",
+      "name": {
+        "en": "No Entry",
+        "de": "Verbot der Einfahrt",
+        "ru": "Въезд запрещён"
+      }
+    }
+  ]
+}

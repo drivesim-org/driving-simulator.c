@@ -1,0 +1,124 @@
+{
+  "id": "city_bus_d",
+  "license_category": "D",
+  "name": {
+    "en": "Hesse City Low-Floor Bus (11.4m · D1 / D)",
+    "de": "Hessen Niederflur-Stadtbus (11,4 m · D1 / D)",
+    "ru": "Гессен Низкопольный автобус (11,4 м · D1 / D)",
+    "es": "Autobús Urbano Hesse (11,4 m · D1 / D)",
+    "fr": "Bus Urbain Plancher Bas (11,4 m · D1 / D)"
+  },
+  "description": {
+    "en": "Modern 11.4 m German city transit bus with panoramic glazing and long 5.85 m wheelbase.",
+    "de": "Moderner 11,4-m-Linienbus mit Panoramaverglasung und langem 5,85-m-Radstand.",
+    "ru": "Современный немецкий городской автобус 11,4 м с панорамным остеклением и длинной базой.",
+    "es": "Autobús urbano alemán de 11,4 m con grandes ventanas panorámicas.",
+    "fr": "Autobus urbain allemand de 11,4 m à vitrage panoramique et empattement long."
+  },
+  "model": "assets/vehicles/city_bus_d/model.glb",
+  "branding": {
+    "rear_bumper_text": "maureranton.com"
+  },
+  "dimensions": {
+    "length_m": 11.4,
+    "width_m": 2.55,
+    "height_m": 3.12,
+    "wheelbase_m": 5.85,
+    "track_width_m": 2.18,
+    "ground_clearance_m": 0.34,
+    "mass_kg": 12800
+  },
+  "wheels": [
+    {
+      "node": "wheel_fl",
+      "pos": [
+        -1.09,
+        0.5,
+        -2.95
+      ],
+      "radius_m": 0.5,
+      "steerable": true,
+      "driven": false
+    },
+    {
+      "node": "wheel_fr",
+      "pos": [
+        1.09,
+        0.5,
+        -2.95
+      ],
+      "radius_m": 0.5,
+      "steerable": true,
+      "driven": false
+    },
+    {
+      "node": "wheel_rl",
+      "pos": [
+        -1.08,
+        0.5,
+        2.9
+      ],
+      "radius_m": 0.5,
+      "steerable": false,
+      "driven": true
+    },
+    {
+      "node": "wheel_rr",
+      "pos": [
+        1.08,
+        0.5,
+        2.9
+      ],
+      "radius_m": 0.5,
+      "steerable": false,
+      "driven": true
+    }
+  ],
+  "hitch": {
+    "supported": true,
+    "pos": [
+      0.0,
+      0.56,
+      5.84
+    ]
+  },
+  "cameras": {
+    "chase": {
+      "offset": [
+        0.0,
+        3.85,
+        13.8
+      ],
+      "look_at": [
+        0.0,
+        1.85,
+        -2.5
+      ]
+    },
+    "hood": {
+      "pos": [
+        0.0,
+        2.05,
+        -5.5
+      ]
+    },
+    "cockpit": {
+      "pos": [
+        -0.74,
+        2.05,
+        -4.8
+      ],
+      "fov_deg": 72.0
+    }
+  },
+  "physics": {
+    "engine_power_kw": 220,
+    "max_speed_kmh": 100,
+    "max_steer_deg": 42.0,
+    "accel_mps2": 2.25,
+    "brake_mps2": 6.6,
+    "drag_coeff": 0.58,
+    "default_transmission": "auto",
+    "supports_manual": false
+  }
+}

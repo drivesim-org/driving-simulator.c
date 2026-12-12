@@ -1,0 +1,102 @@
+{
+  "id": "german-city",
+  "name": "German City Style",
+  "version": "0.6.7",
+  "reference_city": "Baunatal (Marktplatz / Friedrich-Ebert-Allee / Altenbauna)",
+  "pilot_bbox": [51.2505, 9.4060, 51.2615, 9.4235],
+  "default_spawn": {
+    "label": "Friedrich-Ebert-Allee, 34225 Baunatal",
+    "lat": 51.255815,
+    "lon": 9.413452
+  },
+  "buildings": {
+    "klinker_brick_ratio": 0.28,
+    "eave_overhang_m": 0.30,
+    "flat_parapet_height_m": 0.36,
+    "plinth_height_ratio": 0.24,
+    "palettes": {
+      "residential_plaster": [
+        "#EAE3D4",
+        "#E4DAC9",
+        "#F0ECE4",
+        "#DFD0B8",
+        "#E8D8BE",
+        "#D5D4CE",
+        "#C9C8C3",
+        "#E6DEC8"
+      ],
+      "residential_klinker": [
+        "#9A5542",
+        "#87483A",
+        "#A65E47",
+        "#B0886B"
+      ],
+      "commercial_civic": [
+        "#DBDDE0",
+        "#E5E1D8",
+        "#CFD4D9",
+        "#DDD6C8",
+        "#C8C7C1",
+        "#D6C8B4"
+      ],
+      "industrial": [
+        "#C4C9CE",
+        "#B8BFC6",
+        "#D0D3D6",
+        "#AEB4BA"
+      ]
+    },
+    "roofs": {
+      "clay_red": [0.62, 0.30, 0.21],
+      "terracotta_brown": [0.47, 0.26, 0.21],
+      "russet_clay": [0.54, 0.25, 0.18],
+      "anthracite_slate": [0.23, 0.25, 0.28],
+      "flat_gravel": [0.43, 0.45, 0.47],
+      "flat_parapet": [0.56, 0.58, 0.60]
+    }
+  },
+  "roads": {
+    "arterial_asphalt": [0.27, 0.28, 0.30],
+    "residential_asphalt": [0.32, 0.33, 0.35],
+    "service_asphalt": [0.36, 0.37, 0.39],
+    "paving_stones": [0.55, 0.54, 0.51],
+    "gravel": [0.56, 0.53, 0.47],
+    "median_cobble": [0.60, 0.57, 0.51],
+    "median_border": [0.68, 0.66, 0.61],
+    "cycleway_red": [0.56, 0.33, 0.28],
+    "gutter_cobble": [0.44, 0.45, 0.44],
+    "kerb_granite_top": [0.63, 0.63, 0.61],
+    "kerb_granite_face": [0.49, 0.49, 0.48],
+    "sidewalk_slab": [0.68, 0.67, 0.64],
+    "marking_white": [0.91, 0.92, 0.93],
+    "gutter_width_m": 0.30,
+    "kerb_width_m": 0.18,
+    "kerb_height_m": 0.12,
+    "cycleway_width_m": 1.35,
+    "sidewalk_width_m": 1.85,
+    "median_min_road_width_m": 8.4
+  },
+  "street_environment": {
+    "streetlamp_spacing_arterial_m": 28.0,
+    "streetlamp_spacing_residential_m": 32.0,
+    "avenue_tree_spacing_m": 28.0,
+    "tram_catenary_spacing_m": 32.0,
+    "tree_scale_min": 0.74,
+    "tree_scale_max": 1.38,
+    "max_trees_per_tile": 380,
+    "railings_near_crossings": true,
+    "bollards_on_plazas": true
+  },
+  "atmosphere": {
+    "day_sky_zenith": [0.28, 0.49, 0.74],
+    "day_sky_horizon": [0.78, 0.85, 0.92],
+    "day_sun_color": [1.00, 0.96, 0.90],
+    "day_ambient_sky": [0.56, 0.63, 0.72],
+    "day_ambient_ground": [0.48, 0.46, 0.42],
+    "fog_density_low": 0.0024,
+    "fog_density_med": 0.00145,
+    "fog_density_high": 0.00095,
+    "aerial_desaturation": 0.26,
+    "filmic_exposure": 1.12
+  }
+}

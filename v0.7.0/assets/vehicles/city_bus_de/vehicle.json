@@ -1,0 +1,85 @@
+{
+  "id": "city_bus_de",
+  "license_category": "DE",
+  "name": {
+    "en": "Hesse Bus + Luggage Trailer (D1E / DE)",
+    "de": "Hessen Bus + Gepäckanhänger (D1E / DE)",
+    "ru": "Гессен Автобус + Багажный прицеп (D1E / DE)",
+    "es": "Autobús Hesse + Remolque (D1E / DE)",
+    "fr": "Bus Hesse + Remorque Bagages (D1E / DE)"
+  },
+  "description": {
+    "en": "11.4 m city/touring bus coupled with an articulated 3.8 m tandem luggage trailer (D1E / DE).",
+    "de": "11,4-m-Bus mit 3,8-m-Gepäckanhänger (Klasse D1E / DE, StVO-Limit 80 km/h).",
+    "ru": "Автобус 11,4 м с двухосным багажным прицепом 3,8 м (D1E / DE, лимит 80 км/ч).",
+    "es": "Autobús de 11,4 m con remolque de equipaje de 3,8 m (D1E / DE).",
+    "fr": "Autobus de 11,4 m attelé à une remorque à bagages de 3,8 m (D1E / DE)."
+  },
+  "model": "assets/vehicles/city_bus_d/model.glb",
+  "branding": {
+    "rear_bumper_text": "maureranton.com"
+  },
+  "dimensions": {
+    "length_m": 11.4,
+    "width_m": 2.55,
+    "height_m": 3.12,
+    "wheelbase_m": 5.85,
+    "track_width_m": 2.18,
+    "ground_clearance_m": 0.34,
+    "mass_kg": 15200
+  },
+  "hitch": {
+    "supported": true,
+    "pos": [
+      0.0,
+      0.56,
+      5.84
+    ]
+  },
+  "trailer": {
+    "enabled": true,
+    "length_m": 3.8,
+    "width_m": 2.15,
+    "height_m": 2.05,
+    "axle_offset_m": 3.05
+  },
+  "cameras": {
+    "chase": {
+      "offset": [
+        0.0,
+        4.2,
+        16.5
+      ],
+      "look_at": [
+        0.0,
+        1.85,
+        0.6
+      ]
+    },
+    "hood": {
+      "pos": [
+        0.0,
+        2.05,
+        -5.5
+      ]
+    },
+    "cockpit": {
+      "pos": [
+        -0.74,
+        2.05,
+        -4.8
+      ],
+      "fov_deg": 72.0
+    }
+  },
+  "physics": {
+    "engine_power_kw": 240,
+    "max_speed_kmh": 85,
+    "max_steer_deg": 42.0,
+    "accel_mps2": 2.0,
+    "brake_mps2": 6.2,
+    "drag_coeff": 0.62,
+    "default_transmission": "auto",
+    "supports_manual": false
+  }
+}

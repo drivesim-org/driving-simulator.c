@@ -1,0 +1,85 @@
+{
+  "id": "farm_tractor_t",
+  "license_category": "LT",
+  "name": {
+    "en": "Allgäu Heavy Tractor + Farm Trailer (60 km/h · T)",
+    "de": "Allgäu Großtraktor + Agraranhänger (60 km/h · T)",
+    "ru": "Альгой Трактор + Прицеп (60 км/ч · T)",
+    "es": "Tractor Pesado + Remolque Agrícola (60 km/h · T)",
+    "fr": "Tracteur Lourd + Remorque Agricole (60 km/h · T)"
+  },
+  "description": {
+    "en": "High-speed 60 km/h agricultural tractor with articulated 5.2 m tandem trailer (Category T).",
+    "de": "Schnelllaufender 60-km/h-Traktor mit 5,2-m-Tandemanhänger für Klasse T.",
+    "ru": "Скоростной трактор (до 60 км/ч) с двухосным сельскохозяйственным прицепом 5,2 м (категория T).",
+    "es": "Tractor rápido de 60 km/h con remolque agrícola tándem de 5,2 m (categoría T).",
+    "fr": "Tracteur rapide 60 km/h avec remorque agricole tandem de 5,2 m (catégorie T)."
+  },
+  "model": "assets/vehicles/farm_tractor_l/model.glb",
+  "branding": {
+    "rear_bumper_text": "maureranton.com"
+  },
+  "dimensions": {
+    "length_m": 4.65,
+    "width_m": 2.42,
+    "height_m": 2.98,
+    "wheelbase_m": 2.78,
+    "track_width_m": 1.9,
+    "ground_clearance_m": 0.48,
+    "mass_kg": 11200
+  },
+  "hitch": {
+    "supported": true,
+    "pos": [
+      0.0,
+      0.62,
+      2.38
+    ]
+  },
+  "trailer": {
+    "enabled": true,
+    "length_m": 5.2,
+    "width_m": 2.32,
+    "height_m": 2.38,
+    "axle_offset_m": 3.95
+  },
+  "cameras": {
+    "chase": {
+      "offset": [
+        0.0,
+        3.65,
+        11.8
+      ],
+      "look_at": [
+        0.0,
+        1.65,
+        0.8
+      ]
+    },
+    "hood": {
+      "pos": [
+        0.0,
+        2.12,
+        -0.45
+      ]
+    },
+    "cockpit": {
+      "pos": [
+        0.0,
+        2.3,
+        0.72
+      ],
+      "fov_deg": 72.0
+    }
+  },
+  "physics": {
+    "engine_power_kw": 165,
+    "max_speed_kmh": 60,
+    "max_steer_deg": 45.0,
+    "accel_mps2": 2.3,
+    "brake_mps2": 6.0,
+    "drag_coeff": 0.82,
+    "default_transmission": "auto",
+    "supports_manual": true
+  }
+}

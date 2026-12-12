@@ -1,0 +1,94 @@
+{
+  "id": "city_scooter_am",
+  "license_category": "AM",
+  "name": {
+    "en": "Berlin Urban Scooter (45 km/h · AM)",
+    "de": "Berlin Stadtroller (45 km/h · AM)",
+    "ru": "Берлин Городской скутер (45 км/ч · AM)",
+    "es": "Scooter Urbano Berlín (45 km/h · AM)",
+    "fr": "Scooter Urbain Berlin (45 km/h · AM)"
+  },
+  "description": {
+    "en": "Nimble European 50 cc / electric city moped capped at 45 km/h for Category AM.",
+    "de": "Wendiger Kleinkraftroller bis 45 km/h für die Führerscheinklasse AM.",
+    "ru": "Лёгкий городской мопед/скутер до 45 км/ч для категории AM.",
+    "es": "Ciclomotor urbano ágil limitado a 45 km/h para la categoría AM.",
+    "fr": "Cyclomoteur urbain agile limité à 45 km/h pour la catégorie AM."
+  },
+  "model": "assets/vehicles/city_scooter_am/model.glb",
+  "branding": {
+    "rear_bumper_text": "maureranton.com"
+  },
+  "dimensions": {
+    "length_m": 1.88,
+    "width_m": 0.72,
+    "height_m": 1.14,
+    "wheelbase_m": 1.26,
+    "track_width_m": 0.4,
+    "ground_clearance_m": 0.16,
+    "mass_kg": 108
+  },
+  "wheels": [
+    {
+      "node": "wheel_fl",
+      "pos": [
+        0.0,
+        0.25,
+        -0.64
+      ],
+      "radius_m": 0.25,
+      "steerable": true,
+      "driven": false
+    },
+    {
+      "node": "wheel_rl",
+      "pos": [
+        0.0,
+        0.25,
+        0.62
+      ],
+      "radius_m": 0.25,
+      "steerable": false,
+      "driven": true
+    }
+  ],
+  "cameras": {
+    "chase": {
+      "offset": [
+        0.0,
+        1.45,
+        3.9
+      ],
+      "look_at": [
+        0.0,
+        0.85,
+        -1.2
+      ]
+    },
+    "hood": {
+      "pos": [
+        0.0,
+        1.1,
+        -0.35
+      ]
+    },
+    "cockpit": {
+      "pos": [
+        0.0,
+        1.32,
+        0.12
+      ],
+      "fov_deg": 72.0
+    }
+  },
+  "physics": {
+    "engine_power_kw": 3.5,
+    "max_speed_kmh": 45,
+    "max_steer_deg": 40.0,
+    "accel_mps2": 3.2,
+    "brake_mps2": 8.0,
+    "drag_coeff": 0.42,
+    "default_transmission": "auto",
+    "supports_manual": false
+  }
+}

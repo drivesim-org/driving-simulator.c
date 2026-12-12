@@ -1,0 +1,34 @@
+{
+  "iso": "DE",
+  "name": "Germany",
+  "law_code": "StVO",
+  "law_base_url": "https://www.gesetze-im-internet.de/stvo_2013/",
+  "drive_side": "right",
+  "speed_unit": "km/h",
+  "default_limits_kmh": {
+    "living_street": 7,
+    "urban": 50,
+    "rural": 100,
+    "motorway_advisory": 130,
+    "truck_rural": 60,
+    "truck_motorway": 80,
+    "trailer_rural": 80,
+    "trailer_motorway": 80
+  },
+  "traffic_light": {
+    "has_red_yellow": true,
+    "has_blinking_green": false,
+    "green_duration_s": 18.0,
+    "yellow_duration_s": 3.0,
+    "all_red_clearance_s": 2.0,
+    "red_yellow_duration_s": 1.5
+  },
+  "markings": {
+    "center_line_color": [0.95, 0.95, 0.95],
+    "edge_line_color": [0.95, 0.95, 0.95],
+    "crossing_color": [0.96, 0.96, 0.96],
+    "temp_workzone_color": [0.95, 0.78, 0.12],
+    "default_lane_width_m": 3.25
+  },
+  "signs_dir": "assets/signs/DE"
+}

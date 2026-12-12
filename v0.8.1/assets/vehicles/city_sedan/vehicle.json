@@ -1,0 +1,124 @@
+{
+  "id": "city_sedan",
+  "license_category": "B",
+  "name": {
+    "en": "Stuttgart Executive Sedan (C/E-Class)",
+    "de": "Stuttgart Business-Limousine (C/E-Klasse)",
+    "ru": "Штутгарт Бизнес-Седан (класс C/E-Class)",
+    "es": "Stuttgart Berlina Ejecutiva (clase C/E)",
+    "fr": "Stuttgart Berline Affaires (classe C/E)"
+  },
+  "description": {
+    "en": "Sleek modern German executive sedan with sculptural bodywork, diamond-pin chrome grille, brow LED DRLs & turbine alloys.",
+    "de": "Elegante moderne Limousine mit fließender Silhouette, Chrom-Diamantgrill, LED-Lichtsignatur & Turbinenfelgen.",
+    "ru": "Современный немецкий седан в стиле Mercedes C/E-Class с плавными линиями кузова, хромированной решёткой, LED-оптикой и турбинными дисками.",
+    "es": "Berlina ejecutiva alemana moderna con líneas fluidas, parrilla cromada tipo diamante, faros LED y llantas turbina.",
+    "fr": "Berline allemande moderne aux lignes sculpturales, calandre chromée diamant, signature LED et jantes turbine."
+  },
+  "model": "assets/vehicles/city_sedan/model.glb",
+  "branding": {
+    "rear_bumper_text": "maureranton.com"
+  },
+  "dimensions": {
+    "length_m": 4.75,
+    "width_m": 1.84,
+    "height_m": 1.43,
+    "wheelbase_m": 2.86,
+    "track_width_m": 1.58,
+    "ground_clearance_m": 0.145,
+    "mass_kg": 1560
+  },
+  "wheels": [
+    {
+      "node": "wheel_fl",
+      "pos": [
+        -0.79,
+        0.335,
+        -1.43
+      ],
+      "radius_m": 0.335,
+      "steerable": true,
+      "driven": false
+    },
+    {
+      "node": "wheel_fr",
+      "pos": [
+        0.79,
+        0.335,
+        -1.43
+      ],
+      "radius_m": 0.335,
+      "steerable": true,
+      "driven": false
+    },
+    {
+      "node": "wheel_rl",
+      "pos": [
+        -0.79,
+        0.335,
+        1.43
+      ],
+      "radius_m": 0.335,
+      "steerable": false,
+      "driven": true
+    },
+    {
+      "node": "wheel_rr",
+      "pos": [
+        0.79,
+        0.335,
+        1.43
+      ],
+      "radius_m": 0.335,
+      "steerable": false,
+      "driven": true
+    }
+  ],
+  "hitch": {
+    "supported": true,
+    "pos": [
+      0.0,
+      0.32,
+      2.52
+    ]
+  },
+  "cameras": {
+    "chase": {
+      "offset": [
+        0.0,
+        1.84,
+        6.53
+      ],
+      "look_at": [
+        0.0,
+        1.0,
+        -2.2
+      ]
+    },
+    "hood": {
+      "pos": [
+        0.0,
+        1.16,
+        -0.46
+      ]
+    },
+    "cockpit": {
+      "pos": [
+        -0.36,
+        1.19,
+        0.16
+      ],
+      "fov_deg": 68.0
+    }
+  },
+  "physics": {
+    "engine_power_kw": 150,
+    "max_speed_kmh": 240,
+    "max_steer_deg": 35.0,
+    "accel_mps2": 5.2,
+    "brake_mps2": 9.7,
+    "drag_coeff": 0.225,
+    "default_transmission": "auto",
+    "supports_manual": true
+  }
+}

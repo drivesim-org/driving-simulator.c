@@ -1,0 +1,1943 @@
+{
+  "schema_version": 1,
+  "country_iso": "DE",
+  "category": "B",
+  "law_code": "StVO / FeV",
+  "title": "Germany StVO — Class B (Passenger Car)",
+  "time_limit_minutes": 45,
+  "max_penalty_points_to_pass": 10,
+  "max_five_point_errors": 1,
+  "questions_per_exam": 30,
+  "questions": [
+    {
+      "id": 101,
+      "topic": "RIGHT_OF_WAY",
+      "law_ref": "StVO § 8 Abs. 1",
+      "penalty_points": 5,
+      "media_kind": "scene3d",
+      "media_ref": "rvl_4way",
+      "practice_spot": "zone30_rvl",
+      "prompt": {
+        "en": "You approach an unsigned intersection in a Zone 30. A blue car approaches from your right. Who has right of way?",
+        "de": "Sie nähern sich einer unbeschilderten Kreuzung in einer Tempo-30-Zone. Von rechts kommt ein blaues Fahrzeug. Wer hat Vorfahrt?",
+        "ru": "Вы подъезжаете к нерегулируемому перекрёстку без знаков в Зоне 30. Справа приближается синий автомобиль. У кого преимущество?",
+        "es": "Se acerca a un cruce sin señales en una Zona 30. Un coche azul viene por su derecha. ¿Quién tiene prioridad?",
+        "fr": "Vous abordez un carrefour sans panneaux en Zone 30. Une voiture bleue arrive par votre droite. Qui a la priorité ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "The blue car approaching from the right (Rechts vor Links).",
+            "de": "Das von rechts kommende blaue Fahrzeug (Rechts vor Links).",
+            "ru": "Синий автомобиль, приближающийся справа (правило правой руки — Rechts vor Links).",
+            "es": "El coche azul que viene por la derecha (prioridad a la derecha).",
+            "fr": "La voiture bleue arrivant par la droite (priorité à droite)."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "You, because you are driving straight ahead.",
+            "de": "Ich, weil ich geradeaus fahre.",
+            "ru": "Вы, так как едете прямо.",
+            "es": "Usted, porque circula en línea recta.",
+            "fr": "Vous, car vous continuez tout droit."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Whoever reaches the intersection first.",
+            "de": "Wer die Kreuzung zuerst erreicht.",
+            "ru": "Тот, кто первым подъехал к перекрёстку.",
+            "es": "Quien llegue primero al cruce.",
+            "fr": "Celui qui arrive en premier au carrefour."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Under StVO § 8 Abs. 1, at unsigned intersections (typical in German Tempo-30 zones) traffic coming from the right always has priority.",
+        "de": "Nach StVO § 8 Abs. 1 gilt an unbeschilderten Kreuzungen und Einmündungen (typisch in Tempo-30-Zonen) stets „Rechts vor Links“.",
+        "ru": "По StVO § 8 Abs. 1 на нерегулируемых перекрёстках без знаков приоритета (типично для немецких Зон 30) всегда действует правило «помеха справа» (Rechts vor Links).",
+        "es": "Según StVO § 8 Abs. 1, en cruces sin señales (habituales en Zonas 30) siempre tiene prioridad quien viene por la derecha.",
+        "fr": "Selon le StVO § 8 Abs. 1, aux intersections sans panneaux (courantes en Zone 30), la priorité à droite s'applique toujours."
+      }
+    },
+    {
+      "id": 102,
+      "topic": "SIGNS",
+      "law_ref": "Anlage 2 StVO (Z. 206)",
+      "penalty_points": 5,
+      "media_kind": "sign",
+      "media_ref": "DE:206",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "What MUST you do when approaching this sign (Zeichen 206 — STOP)?",
+        "de": "Wie müssen Sie sich bei diesem Verkehrszeichen (Zeichen 206 — Halt. Vorfahrt gewähren.) verhalten?",
+        "ru": "Как вы ОБЯЗАНЫ поступить перед этим знаком (Zeichen 206 — STOP)?",
+        "es": "¿Qué DEBE hacer ante esta señal (Zeichen 206 — STOP)?",
+        "fr": "Que DEVEZ-VOUS faire devant ce panneau (Zeichen 206 — STOP) ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Come to a complete stop at the stop line (or visibility line if none) and yield to cross traffic.",
+            "de": "An der Haltlinie (ohne Haltlinie an der Sichtlinie) vollständig anhalten und Vorfahrt gewähren.",
+            "ru": "Полностью остановиться у стоп-линии (или на линии видимости) и уступить дорогу поперечному транспорту.",
+            "es": "Detenerse por completo en la línea de detención (o línea de visibilidad) y ceder el paso.",
+            "fr": "Marquer un arrêt complet à la ligne d'arrêt (ou ligne de visibilité) et céder le passage."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "If the view from the stop line is blocked, pull forward slowly and stop again at the visibility line.",
+            "de": "Bei fehlender Sicht von der Haltlinie langsam vorfahren und an der Sichtlinie erneut anhalten.",
+            "ru": "Если со стоп-линии нет обзора, медленно выехать к линии видимости и остановиться повторно.",
+            "es": "Si no hay visibilidad desde la línea de detención, avanzar despacio y volver a detenerse en la línea de visibilidad.",
+            "fr": "Si la visibilité manque depuis la ligne d'arrêt, avancer lentement et s'arrêter à nouveau à la ligne de visibilité."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Rolling through slowly is permitted when the intersection looks clear.",
+            "de": "Langsames Durchrollen genügt, wenn die Kreuzung frei erscheint.",
+            "ru": "Разрешается медленно проехать без полной остановки, если перекрёсток свободен.",
+            "es": "Se permite pasar despacio sin detenerse si el cruce parece libre.",
+            "fr": "Il suffit de ralentir sans s'arrêter si le carrefour semble dégagé."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Zeichen 206 always mandates a full wheel stop (0 km/h) at the stop line—even when no cross traffic is visible.",
+        "de": "Zeichen 206 verlangt stets einen vollständigen Stillstand (0 km/h) an der Haltlinie – auch wenn kein Querverkehr sichtbar ist.",
+        "ru": "Знак 206 требует полной остановки колёс (0 км/ч) у стоп-линии, даже если поперечного движения нет.",
+        "es": "La señal 206 exige detener completamente el vehículo (0 km/h), incluso sin tráfico transversal.",
+        "fr": "Le panneau 206 impose toujours un arrêt complet (0 km/h), même si la voie semble libre."
+      }
+    },
+    {
+      "id": 103,
+      "topic": "SIGNS",
+      "law_ref": "Anlage 2 StVO (Z. 205)",
+      "penalty_points": 4,
+      "media_kind": "sign",
+      "media_ref": "DE:205",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "What does this inverted triangle sign (Zeichen 205) require?",
+        "de": "Was schreibt dieses Verkehrszeichen (Zeichen 205 — Vorfahrt gewähren) vor?",
+        "ru": "Что предписывает этот знак перевёрнутого треугольника (Zeichen 205)?",
+        "es": "¿Qué exige esta señal triangular invertida (Zeichen 205)?",
+        "fr": "Qu'impose ce panneau triangulaire pointe en bas (Zeichen 205) ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Give way to vehicles on the crossing priority road; stop if necessary.",
+            "de": "Fahrzeugen auf der kreuzenden Vorfahrtstraße Vorfahrt gewähren und bei Bedarf anhalten.",
+            "ru": "Уступить дорогу транспорту на пересекаемой главной дороге и при необходимости остановиться.",
+            "es": "Ceder el paso a los vehículos de la vía prioritaria y detenerse si es necesario.",
+            "fr": "Céder le passage aux véhicules sur la voie prioritaire et s'arrêter si nécessaire."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Always come to a mandatory full stop even if the crossing road is completely empty.",
+            "de": "Immer zwingend anhalten, auch wenn die Querstraße völlig frei ist.",
+            "ru": "Обязательно полностью остановиться, даже если поперечная дорога пуста.",
+            "es": "Detenerse siempre obligatoriamente aunque no haya tráfico.",
+            "fr": "Marquer obligatoirement un arrêt même si la route est vide."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "You have priority over vehicles approaching from the left only.",
+            "de": "Sie haben nur Vorfahrt gegenüber Fahrzeugen von links.",
+            "ru": "У вас преимущество только перед транспортом слева.",
+            "es": "Tiene prioridad solo frente a vehículos que vienen por la izquierda.",
+            "fr": "Vous avez la priorité uniquement par rapport à la gauche."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Zeichen 205 ('Vorfahrt gewähren') requires yielding to cross traffic without forcing a full stop if the road is clearly free.",
+        "de": "Zeichen 205 („Vorfahrt gewähren“) verlangt, den Querverkehr durchfahren zu lassen; ein zwingender Halt wie bei STOP besteht nur bei Bedarf.",
+        "ru": "Знак 205 («Уступите дорогу») обязывает пропустить поперечный транспорт; полная остановка требуется только при наличии помех.",
+        "es": "La señal 205 obliga a ceder el paso al tráfico transversal sin exigir detención total si la vía está despejada.",
+        "fr": "Le panneau 205 impose de céder le passage sans arrêt obligatoire lorsque la voie est libre."
+      }
+    },
+    {
+      "id": 104,
+      "topic": "SIGNS",
+      "law_ref": "Anlage 3 StVO (Z. 306)",
+      "penalty_points": 3,
+      "media_kind": "sign",
+      "media_ref": "DE:306",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "You see this yellow diamond sign (Zeichen 306 — Priority Road). Which statements are true?",
+        "de": "Sie sehen dieses Zeichen (Zeichen 306 — Vorfahrtstraße). Welche Aussagen sind richtig?",
+        "ru": "Вы видите этот жёлтый ромб (Zeichen 306 — Главная дорога). Какие утверждения верны?",
+        "es": "Ve esta señal romboidal amarilla (Zeichen 306 — Vía prioritaria). ¿Qué afirmaciones son correctas?",
+        "fr": "Vous voyez ce losange jaune (Zeichen 306 — Route prioritaire). Quelles affirmations sont vraies ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "You have right of way at this and subsequent intersections until the priority road is explicitly ended.",
+            "de": "Sie haben an dieser und folgenden Kreuzungen Vorfahrt, bis die Vorfahrtstraße aufgehoben wird.",
+            "ru": "У вас преимущество на этом и последующих перекрёстках до знака отмены главной дороги.",
+            "es": "Tiene prioridad en este y los siguientes cruces hasta que se anule explícitamente.",
+            "fr": "Vous êtes prioritaire à ce carrefour et aux suivants jusqu'à la fin de route prioritaire."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "Outside built-up areas, parking on the carriageway of a priority road is prohibited.",
+            "de": "Außerhalb geschlossener Ortschaften ist das Parken auf der Fahrbahn einer Vorfahrtstraße verboten.",
+            "ru": "Вне населённых пунктов парковка на проезжей части главной дороги запрещена.",
+            "es": "Fuera de poblado está prohibido estacionar en la calzada de una vía prioritaria.",
+            "fr": "Hors agglomération, le stationnement sur la chaussée d'une route prioritaire est interdit."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "You may ignore red traffic lights while on a priority road.",
+            "de": "Rote Ampeln dürfen auf einer Vorfahrtstraße ignoriert werden.",
+            "ru": "На главной дороге можно игнорировать красный сигнал светофора.",
+            "es": "Puede ignorar los semáforos en rojo en una vía prioritaria.",
+            "fr": "Vous pouvez ignorer les feux rouges sur une route prioritaire."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Traffic lights always outrank priority signs (StVO § 37). Outside towns, StVO § 12 Abs. 3 prohibits parking on the carriageway of priority roads (Z. 306).",
+        "de": "Lichtzeichen (Ampeln) gehen Vorfahrtzeichen immer vor (StVO § 37). Außerorts verbietet § 12 Abs. 3 StVO das Parken auf der Fahrbahn von Vorfahrtstraßen.",
+        "ru": "Светофор всегда главнее знаков приоритета (StVO § 37). Вне города § 12 Abs. 3 StVO запрещает парковку на проезжей части главной дороги.",
+        "es": "Los semáforos prevalecen sobre las señales (StVO § 37). Fuera de poblado se prohíbe aparcar en la calzada de vías prioritarias.",
+        "fr": "Les feux priment toujours sur les panneaux (StVO § 37). Hors agglomération, le stationnement sur la chaussée est interdit."
+      }
+    },
+    {
+      "id": 105,
+      "topic": "RIGHT_OF_WAY",
+      "law_ref": "StVO § 8 Abs. 1a (Z. 215)",
+      "penalty_points": 4,
+      "media_kind": "sign",
+      "media_ref": "DE:215",
+      "practice_spot": "roundabout",
+      "prompt": {
+        "en": "Which rules apply at a signed German roundabout (Zeichen 215 + 205)?",
+        "de": "Welche Regeln gelten an einem beschilderten Kreisverkehr (Zeichen 215 + 205)?",
+        "ru": "Какие правила действуют на немецком круговом перекрёстке со знаками (Zeichen 215 + 205)?",
+        "es": "¿Qué normas rigen en una rotonda alemana señalizada (Zeichen 215 + 205)?",
+        "fr": "Quelles règles s'appliquent dans un rond-point allemand signalisé (Zeichen 215 + 205) ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Vehicles already inside the roundabout have right of way.",
+            "de": "Fahrzeuge im Kreisverkehr haben Vorfahrt.",
+            "ru": "Транспорт, уже движущийся по кругу, имеет преимущество.",
+            "es": "Los vehículos que ya circulan dentro de la rotonda tienen prioridad.",
+            "fr": "Les véhicules déjà engagés dans le rond-point ont la priorité."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "Do NOT signal when entering; you MUST signal right when exiting.",
+            "de": "Beim Einfahren NICHT blinken; beim Verlassen des Kreisverkehrs MUSS rechts geblinkt werden.",
+            "ru": "При въезде на круг поворотник НЕ включается; при съезде с круга ОБЯЗАТЕЛЬНО включить правый поворотник.",
+            "es": "NO señalice al entrar; DEBE poner el intermitente derecho al salir.",
+            "fr": "Ne mettez PAS le clignotant en entrant ; vous DEVEZ clignoter à droite en sortant."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "You must signal left while entering the roundabout.",
+            "de": "Beim Einfahren in den Kreisverkehr muss links geblinkt werden.",
+            "ru": "При въезде на круг необходимо включить левый поворотник.",
+            "es": "Debe activar el intermitente izquierdo al entrar en la rotonda.",
+            "fr": "Vous devez clignoter à gauche en entrant dans le rond-point."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "In Germany (StVO § 8 Abs. 1a), signaling upon entering a roundabout is explicitly prohibited; you must signal right only when leaving it, and yield to pedestrians/cyclists crossing the exit.",
+        "de": "Nach StVO § 8 Abs. 1a ist das Blinken bei der Einfahrt in den Kreisverkehr unzulässig. Geblinkt wird ausschließlich rechts beim Ausfahren!",
+        "ru": "В Германии (StVO § 8 Abs. 1a) включать поворотник при въезде на круг прямо запрещено. Правый поворотник включается строго при съезде с круга!",
+        "es": "En Alemania (StVO § 8 Abs. 1a) está prohibido poner el intermitente al entrar en la rotonda; solo se señaliza a la derecha al salir.",
+        "fr": "En Allemagne (StVO § 8 Abs. 1a), clignoter à l'entrée du rond-point est interdit ; on clignote uniquement à droite pour sortir."
+      }
+    },
+    {
+      "id": 106,
+      "topic": "SIGNS",
+      "law_ref": "Anlage 2 StVO (Z. 274.1)",
+      "penalty_points": 3,
+      "media_kind": "sign",
+      "media_ref": "DE:274.1",
+      "practice_spot": "zone30_rvl",
+      "prompt": {
+        "en": "You pass a Tempo-30-Zone sign (Zeichen 274.1). What must you expect inside the zone?",
+        "de": "Sie fahren in eine Tempo-30-Zone (Zeichen 274.1) ein. Womit müssen Sie rechnen?",
+        "ru": "Вы въезжаете в Зону 30 (Zeichen 274.1). Что действует внутри этой зоны?",
+        "es": "Entra en una Zona 30 (Zeichen 274.1). ¿Qué debe tener en cuenta?",
+        "fr": "Vous entrez dans une Zone 30 (Zeichen 274.1). Que devez-vous anticiper ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Maximum speed 30 km/h across all streets until the Zone-30 end sign appears.",
+            "de": "Höchstgeschwindigkeit 30 km/h im gesamten Bereich bis zum Ende-Schild der Zone.",
+            "ru": "Ограничение 30 км/ч действует на всех улицах зоны до знака отмены зоны.",
+            "es": "Límite máximo de 30 km/h en toda la zona hasta la señal de fin de zona.",
+            "fr": "Vitesse maximale de 30 km/h sur toute la zone jusqu'au panneau de fin de zone."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "Intersections typically follow the right-before-left rule (Rechts vor Links).",
+            "de": "An Kreuzungen gilt in der Regel „Rechts vor Links“.",
+            "ru": "На перекрёстках, как правило, действует правило «помеха справа» (Rechts vor Links).",
+            "es": "En los cruces rige normalmente la prioridad a la derecha.",
+            "fr": "Aux intersections, la priorité à droite s'applique généralement."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "The 30 km/h limit automatically ends after the very next intersection.",
+            "de": "Das Tempolimit 30 endet automatisch nach der nächsten Kreuzung.",
+            "ru": "Ограничение 30 км/ч автоматически заканчивается за ближайшим перекрёстком.",
+            "es": "El límite de 30 km/h termina automáticamente tras el siguiente cruce.",
+            "fr": "La limite de 30 km/h se termine automatiquement après le prochain carrefour."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Unlike a standard speed sign, a Zone sign (Z. 274.1) stays in effect across intersections until explicitly ended by Z. 274.2.",
+        "de": "Anders als ein Streckenverbot gilt ein Zonenzeichen (Z. 274.1) auch über Kreuzungen hinweg bis zum Aufhebungszeichen Z. 274.2.",
+        "ru": "В отличие от обычного знака ограничения скорости, зональный знак 274.1 действует за перекрёстками вплоть до знака окончания зоны 274.2.",
+        "es": "A diferencia de una señal puntual, la señal de Zona 30 sigue vigente tras los cruces hasta la señal de fin de zona.",
+        "fr": "Contrairement à un panneau classique, une Zone 30 reste valable après les carrefours jusqu'au panneau de fin de zone."
+      }
+    },
+    {
+      "id": 107,
+      "topic": "SIGNS",
+      "law_ref": "Anlage 3 StVO (Z. 325.1)",
+      "penalty_points": 4,
+      "media_kind": "sign",
+      "media_ref": "DE:325.1",
+      "practice_spot": "zone30_rvl",
+      "prompt": {
+        "en": "What rules apply inside a traffic-calmed living street (Zeichen 325.1 — Spielstraße)?",
+        "de": "Welche Regeln gelten in einem verkehrsberuhigten Bereich (Zeichen 325.1)?",
+        "ru": "Какие правила действуют в жилой зоне (Zeichen 325.1 — Verkehrsberuhigter Bereich)?",
+        "es": "¿Qué reglas rigen en una calle residencial calmada (Zeichen 325.1)?",
+        "fr": "Quelles règles s'appliquent dans une zone de rencontre (Zeichen 325.1) ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Drive strictly at walking pace (Schrittgeschwindigkeit, ~4–7 km/h).",
+            "de": "Streng Schrittgeschwindigkeit fahren (ca. 4–7 km/h).",
+            "ru": "Двигаться строго с шаговой скоростью (около 4–7 км/ч).",
+            "es": "Circular estrictamente a paso de peatón (unos 4–7 km/h).",
+            "fr": "Rouler strictement au pas (environ 4 à 7 km/h)."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "Pedestrians may use the full street width and children may play anywhere; park only in marked spaces.",
+            "de": "Fußgänger dürfen die ganze Straßenbreite nutzen, Kinder überall spielen; Parken nur auf gekennzeichneten Flächen.",
+            "ru": "Пешеходы могут использовать всю ширину улицы, детям разрешено играть везде; парковка только на размеченных местах.",
+            "es": "Los peatones pueden usar toda la calle y los niños jugar en ella; aparcar solo en plazas marcadas.",
+            "fr": "Les piétons peuvent utiliser toute la chaussée et les enfants y jouer ; stationnement uniquement sur les emplacements marqués."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "When exiting the living street onto another road, you must yield to ALL other traffic (StVO § 10).",
+            "de": "Beim Ausfahren aus dem verkehrsberuhigten Bereich sind Sie gegenüber allen anderen Verkehrsteilnehmern wartepflichtig (§ 10 StVO).",
+            "ru": "При выезде из жилой зоны вы обязаны уступить дорогу ВСЕМ участникам движения (StVO § 10).",
+            "es": "Al salir de la zona residencial debe ceder el paso a todo el tráfico (StVO § 10).",
+            "fr": "En sortant de cette zone, vous devez céder le passage à tous les usagers (StVO § 10)."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "All three rules apply under Anlage 3 StVO (Z. 325.1) and StVO § 10: walking pace, pedestrians/children priority, marked parking only, and yielding upon exit (no right-before-left when leaving!).",
+        "de": "Alle drei Punkte gelten nach Anlage 3 StVO (Z. 325.1) und § 10 StVO: Schrittgeschwindigkeit, Vorrang spielender Kinder/Fußgänger, Parken nur in markierten Flächen und Wartepflicht beim Ausfahren!",
+        "ru": "Верны все три утверждения (Anlage 3 StVO Z. 325.1 и § 10 StVO): шаговая скорость, приоритет пешеходов/детей, парковка только в карманах и обязанность уступить всем при выезде.",
+        "es": "Las tres afirmaciones son correctas según Z. 325.1 y StVO § 10: paso de peatón, prioridad peatonal y ceder el paso al salir.",
+        "fr": "Les trois affirmations sont exactes selon Z. 325.1 et StVO § 10 : allure du pas, priorité aux piétons et céder le passage en sortant."
+      }
+    },
+    {
+      "id": 108,
+      "topic": "SIGNS",
+      "law_ref": "Anlage 2 StVO (Z. 220 & Z. 267)",
+      "penalty_points": 4,
+      "media_kind": "sign",
+      "media_ref": "DE:267",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "You encounter this red circular sign with a white horizontal bar (Zeichen 267). What does it mean?",
+        "de": "Sie stehen vor diesem Zeichen (Zeichen 267 — Verbot der Einfahrt). Was bedeutet es?",
+        "ru": "Перед вами красный круг с белой горизонтальной полосой (Zeichen 267). Что означает этот знак?",
+        "es": "Encuentra esta señal circular roja con barra horizontal blanca (Zeichen 267). ¿Qué significa?",
+        "fr": "Vous rencontrez ce panneau rond rouge à barre horizontale blanche (Zeichen 267). Que signifie-t-il ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Entry is prohibited for all vehicles from this direction (e.g., opposite end of a one-way street).",
+            "de": "Verbot der Einfahrt für Fahrzeuge aller Art aus dieser Richtung (z. B. Gegenrichtung einer Einbahnstraße).",
+            "ru": "Въезд запрещён всем транспортным средствам с данного направления (например, встречный конец улицы с односторонним движением).",
+            "es": "Entrada prohibida a todo tipo de vehículos desde esta dirección.",
+            "fr": "Sens interdit à tout véhicule depuis cette direction."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Only trucks over 3.5 t are forbidden to enter.",
+            "de": "Nur LKW über 3,5 t dürfen nicht einfahren.",
+            "ru": "Въезд запрещён только грузовикам свыше 3,5 т.",
+            "es": "Solo está prohibido el paso a camiones de más de 3,5 t.",
+            "fr": "Seuls les camions de plus de 3,5 t n'ont pas le droit d'entrer."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "You may reverse carefully into the street for short deliveries.",
+            "de": "Rückwärts einfahren ist zum kurzen Entladen erlaubt.",
+            "ru": "Разрешается заехать задним ходом для короткой разгрузки.",
+            "es": "Puede entrar marcha atrás para una descarga breve.",
+            "fr": "Vous pouvez entrer en marche arrière pour une courte livraison."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Zeichen 267 strictly forbids entering the carriageway from this side—forward OR in reverse—unless an auxiliary sign explicitly exempts cyclists.",
+        "de": "Zeichen 267 verbietet die Einfahrt sowohl vorwärts als auch rückwärts (Ausnahmen gelten nur mit Zusatzzeichen, z. B. „Radfahrer frei“).",
+        "ru": "Знак 267 категорически запрещает въезд как передом, так и задним ходом (исключения возможны только по дополнительной табличке, например для велосипедистов).",
+        "es": "La señal 267 prohíbe entrar tanto hacia adelante como marcha atrás.",
+        "fr": "Le panneau 267 interdit l'entrée aussi bien en marche avant qu'en marche arrière."
+      }
+    },
+    {
+      "id": 109,
+      "topic": "SPEED_DISTANCE",
+      "law_ref": "StVO § 3 Abs. 3 Nr. 1",
+      "penalty_points": 3,
+      "media_kind": "sign",
+      "media_ref": "DE:274-50",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "What is the general maximum speed limit for ALL motor vehicles inside German built-up areas (innerorts) when no other sign is posted?",
+        "de": "Welche allgemeine zulässige Höchstgeschwindigkeit gilt innerhalb geschlossener Ortschaften für alle Kraftfahrzeuge, sofern kein anderes Zeichen steht?",
+        "ru": "Какое общее ограничение скорости действует в населённых пунктах Германии (innerorts) для всех ТС при отсутствии иных знаков?",
+        "es": "¿Cuál es el límite general de velocidad dentro de poblado en Alemania (innerorts) si no hay otra señal?",
+        "fr": "Quelle est la vitesse maximale générale en agglomération en Allemagne (innerorts) sans autre panneau ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "50 km/h.",
+            "de": "50 km/h.",
+            "ru": "50 км/ч.",
+            "es": "50 km/h.",
+            "fr": "50 km/h."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "60 km/h.",
+            "de": "60 km/h.",
+            "ru": "60 км/ч.",
+            "es": "60 km/h.",
+            "fr": "60 km/h."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "30 km/h on all city streets.",
+            "de": "30 km/h auf allen Stadtstraßen.",
+            "ru": "30 км/ч на всех городских улицах.",
+            "es": "30 km/h en todas las calles urbanas.",
+            "fr": "30 km/h dans toutes les rues urbaines."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "StVO § 3 Abs. 3 Nr. 1 sets the general urban limit to 50 km/h starting right at the yellow town entry sign (Zeichen 310).",
+        "de": "Nach StVO § 3 Abs. 3 Nr. 1 gilt ab der gelben Ortstafel (Zeichen 310) für alle Kraftfahrzeuge innerorts maximal 50 km/h.",
+        "ru": "По StVO § 3 Abs. 3 Nr. 1 сразу от жёлтого знака начала населённого пункта (Zeichen 310) действует лимит 50 км/ч для всех транспортных средств.",
+        "es": "Según StVO § 3 Abs. 3 Nr. 1, el límite urbano general es de 50 km/h desde el cartel amarillo de entrada a poblado.",
+        "fr": "Selon le StVO § 3 Abs. 3 Nr. 1, la limite générale en ville est de 50 km/h dès le panneau jaune d'entrée d'agglomération."
+      }
+    },
+    {
+      "id": 110,
+      "topic": "SPEED_DISTANCE",
+      "law_ref": "Faustformel StVO § 3",
+      "penalty_points": 4,
+      "media_kind": "scene3d",
+      "media_ref": "stopping_50",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "You are driving at 50 km/h on a dry road. According to the German driving-school rule of thumb (Faustformel), what is your total stopping distance during normal braking?",
+        "de": "Sie fahren 50 km/h auf trockener Fahrbahn. Wie lang ist der Anhalteweg nach der Faustformel bei einer normalen Bremsung?",
+        "ru": "Вы едете со скоростью 50 км/ч по сухой дороге. Чему равен полный остановочный путь по немецкой формуле (Faustformel) при обычном торможении?",
+        "es": "Circula a 50 km/h en calzada seca. Según la fórmula alemana (Faustformel), ¿cuál es la distancia total de detención en una frenada normal?",
+        "fr": "Vous roulez à 50 km/h sur route sèche. Selon la règle allemande (Faustformel), quelle est la distance d'arrêt totale en freinage normal ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "40 m (15 m reaction distance + 25 m normal braking distance).",
+            "de": "40 m (15 m Reaktionsweg + 25 m normaler Bremsweg).",
+            "ru": "40 м (15 м путь реакции + 25 м обычный тормозной путь).",
+            "es": "40 m (15 m de reacción + 25 m de frenado normal).",
+            "fr": "40 m (15 m de réaction + 25 m de freinage normal)."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "27.5 m (15 m reaction distance + 12.5 m braking distance).",
+            "de": "27,5 m (15 m Reaktionsweg + 12,5 m Bremsweg).",
+            "ru": "27,5 м (15 м путь реакции + 12,5 м тормозной путь).",
+            "es": "27,5 m (15 m de reacción + 12,5 m de frenado).",
+            "fr": "27,5 m (15 m de réaction + 12,5 m de freinage)."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "15 m total.",
+            "de": "Insgesamt 15 m.",
+            "ru": "Всего 15 м.",
+            "es": "15 m en total.",
+            "fr": "15 m au total."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Reaction distance = (v/10)×3 = 15 m. Normal braking = (v/10)×(v/10) = 25 m. Total = 40 m! (Emergency braking halves the braking part to 12.5 m -> 27.5 m total.)",
+        "de": "Reaktionsweg = (50/10)×3 = 15 m; normaler Bremsweg = (50/10)×(50/10) = 25 m -> Anhalteweg = 40 m. (Bei Gefahrenbremsung halbiert sich der Bremsweg auf 12,5 m -> 27,5 m.)",
+        "ru": "Путь реакции = (50/10)×3 = 15 м; обычный тормозной путь = (50/10)² = 25 м; итого 40 м. (При экстренном торможении тормозной путь делится на 2 -> 27,5 м.)",
+        "es": "Reacción = (50/10)×3 = 15 m; frenado normal = (50/10)² = 25 m -> total 40 m (en frenada de emergencia: 27,5 m).",
+        "fr": "Réaction = (50/10)×3 = 15 m ; freinage normal = (50/10)² = 25 m -> 40 m au total (27,5 m en freinage d'urgence)."
+      }
+    },
+    {
+      "id": 111,
+      "topic": "SPEED_DISTANCE",
+      "law_ref": "StVO § 4 Abs. 1",
+      "penalty_points": 4,
+      "media_kind": "scene3d",
+      "media_ref": "safety_gap",
+      "practice_spot": "autobahn_ramp",
+      "prompt": {
+        "en": "Outside built-up areas, you follow a car at 100 km/h on a dry road. What minimum safety distance should you keep according to the 'half-speedometer' rule?",
+        "de": "Sie fahren außerorts mit 100 km/h auf trockener Fahrbahn hinter einem PKW. Welchen Mindestabstand verlangt die Regel „Halber Tacho“?",
+        "ru": "Вне города вы едете со скоростью 100 км/ч по сухой дороге за автомобилем. Какую минимальную дистанцию требует правило «половина спидометра»?",
+        "es": "Fuera de poblado circula a 100 km/h en seco detrás de otro coche. ¿Qué distancia mínima exige la regla de 'medio velocímetro'?",
+        "fr": "Hors agglomération, vous roulez à 100 km/h sur route sèche derrière une voiture. Quelle distance minimale impose la règle du « demi-compteur » ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "At least 50 m (the exact distance between two standard German roadside delineator posts / Leitpfosten).",
+            "de": "Mindestens 50 m (genau der Abstand zwischen zwei deutschen Leitpfosten am Straßenrand).",
+            "ru": "Не менее 50 м (ровно расстояние между двумя соседними немецкими дорожными столбиками Leitpfosten).",
+            "es": "Al menos 50 m (la distancia exacta entre dos postes delimitadores alemanes Leitpfosten).",
+            "fr": "Au moins 50 m (la distance exacte entre deux balises allemandes Leitpfosten)."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "20 m is sufficient because modern brakes react quickly.",
+            "de": "20 m genügen dank moderner Bremsen.",
+            "ru": "Достаточно 20 м благодаря современным тормозам.",
+            "es": "Bastan 20 m gracias a los frenos modernos.",
+            "fr": "20 m suffisent grâce aux freins modernes."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "10 m, equivalent to two car lengths.",
+            "de": "10 m, also etwa zwei Fahrzeuglängen.",
+            "ru": "10 м (примерно две длины автомобиля).",
+            "es": "10 m, unas dos longitudes de coche.",
+            "fr": "10 m, soit environ deux longueurs de voiture."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Under StVO § 4 Abs. 1, outside towns the rule of thumb is 'half the speedometer value in meters' (~2 seconds): at 100 km/h -> 50 m, matching the 50 m spacing of German Leitpfosten.",
+        "de": "Nach § 4 Abs. 1 StVO gilt außerorts „halber Tachowert in Metern“ (~2 Sekunden): bei 100 km/h also mindestens 50 m – genau der Abstand zweier Leitpfosten.",
+        "ru": "По § 4 Abs. 1 StVO вне города действует правило «половина показания спидометра в метрах» (~2 сек): при 100 км/ч это 50 м — ровно шаг немецких столбиков Leitpfosten.",
+        "es": "Según StVO § 4 Abs. 1, fuera de poblado se aplica 'medio velocímetro en metros': a 100 km/h son 50 m (distancia entre postes Leitpfosten).",
+        "fr": "Selon le StVO § 4 Abs. 1, hors agglomération on garde la moitié du compteur en mètres : 50 m à 100 km/h, soit l'espacement entre deux Leitpfosten."
+      }
+    },
+    {
+      "id": 112,
+      "topic": "TRANSIT_PEDESTRIANS",
+      "law_ref": "StVO § 20 Abs. 3 & 4",
+      "penalty_points": 5,
+      "media_kind": "scene3d",
+      "media_ref": "bus_hazard",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "A city bus (NVV) has stopped at a Haltestelle with its HAZARD LIGHTS flashing. How must you pass it?",
+        "de": "Ein Linienbus hält an einer Haltestelle mit eingeschaltetem WARNBLINKLICHT. Wie dürfen Sie vorbeifahren?",
+        "ru": "Рейсовый автобус (NVV) остановился на остановке с включённой АВАРИЙНОЙ СИГНАЛИЗАЦИЕЙ. Как разрешено его объезжать?",
+        "es": "Un autobús de línea se detiene en una parada con las LUCES DE EMERGENCIA encendidas. ¿Cómo debe rebasarlo?",
+        "fr": "Un bus de ligne est arrêté à un arrêt avec ses FEUX DE DÉTRESSE allumés. Comment devez-vous le dépasser ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Only at walking pace (Schrittgeschwindigkeit, 4–7 km/h) and at a safe lateral distance—even as ONCOMING traffic if there is no physical divider.",
+            "de": "Nur mit Schrittgeschwindigkeit (4–7 km/h) und ausreichend Abstand – auch im GEGENVERKEHR ohne bauliche Trennung.",
+            "ru": "Только с шаговой скоростью (4–7 км/ч) и безопасным боковым интервалом — в том числе во ВСТРЕЧНОМ направлении без разделительного барьера.",
+            "es": "Solo a paso de peatón (4–7 km/h) y con distancia segura, incluso en sentido contrario sin mediana física.",
+            "fr": "Uniquement au pas (4 à 7 km/h) avec une distance suffisante, y compris en sens inverse sans séparateur physique."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "Stop immediately if boarding or alighting passengers could be endangered.",
+            "de": "Sofort anhalten, wenn ein- oder aussteigende Fahrgäste gefährdet werden könnten.",
+            "ru": "Немедленно остановиться при малейшем риске для входящих или выходящих пассажиров.",
+            "es": "Detenerse de inmediato si los pasajeros que suben o bajan corren peligro.",
+            "fr": "S'arrêter immédiatement si des passagers qui montent ou descendent risquent d'être mis en danger."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Pass at up to 30 km/h as long as you honk a warning.",
+            "de": "Mit bis zu 30 km/h vorbeifahren, sofern Sie vorher hupen.",
+            "ru": "Проехать со скоростью до 30 км/ч, предварительно посигналив.",
+            "es": "Pasar hasta a 30 km/h tocando el claxon.",
+            "fr": "Passer jusqu'à 30 km/h en klaxonnant."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "StVO § 20 Abs. 4: When a stopped bus flashes hazard lights, BOTH same-direction and oncoming vehicles (without structural median) may pass ONLY at walking pace and must stop if passengers are endangered!",
+        "de": "StVO § 20 Abs. 4: Hält ein Bus mit Warnblinklicht, dürfen Fahrzeuge derselben Richtung UND der Gegenrichtung nur mit Schrittgeschwindigkeit vorbeifahren und müssen bei Gefährdung halten!",
+        "ru": "StVO § 20 Abs. 4: мимо стоящего автобуса с аварийкой и попутный, и встречный транспорт (без физического барьера) обязан ехать строго шаговой скоростью и при необходимости остановиться!",
+        "es": "StVO § 20 Abs. 4: con las luces de emergencia encendidas, ambos sentidos deben pasar solo a paso de peatón y detenerse ante cualquier peligro.",
+        "fr": "StVO § 20 Abs. 4 : lorsqu'un bus a ses feux de détresse, les deux sens doivent passer au pas et s'arrêter si nécessaire."
+      }
+    },
+    {
+      "id": 113,
+      "topic": "TRANSIT_PEDESTRIANS",
+      "law_ref": "StVO § 20 Abs. 5",
+      "penalty_points": 4,
+      "media_kind": "scene3d",
+      "media_ref": "bus_pullout",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "A public city bus at a bus stop switches on its LEFT turn signal to pull back into traffic. What must you do?",
+        "de": "Ein Linienbus an einer Haltestelle blinkt LINKS, um wieder anzufahren. Wie müssen Sie sich verhalten?",
+        "ru": "Городской автобус на остановке включает ЛЕВЫЙ поворотник, чтобы отъехать от остановки. Ваши действия?",
+        "es": "Un autobús urbano en una parada activa el intermitente IZQUIERDO para incorporarse. ¿Qué debe hacer?",
+        "fr": "Un bus urbain à un arrêt met son clignotant GAUCHE pour repartir. Que devez-vous faire ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Allow the bus to pull out; slow down or wait if necessary.",
+            "de": "Dem Linienbus das Abfahren ermöglichen und nötigenfalls warten.",
+            "ru": "Уступить автобусу, при необходимости снизить скорость или остановиться.",
+            "es": "Facilitar la salida del autobús, reduciendo la velocidad o esperando si hace falta.",
+            "fr": "Laisser le bus s'insérer, en ralentissant ou en vous arrêtant si nécessaire."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Accelerate quickly to pass before the bus enters your lane.",
+            "de": "Zügig beschleunigen, um noch vor dem Bus vorbeizukommen.",
+            "ru": "Ускориться, чтобы успеть проскочить перед автобусом.",
+            "es": "Acelerar rápido para pasar antes de que salga.",
+            "fr": "Accélérer pour passer avant que le bus ne s'engage."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Keep driving; vehicles pulling out from the curb never have priority.",
+            "de": "Weiterfahren; anfahrende Fahrzeuge haben niemals Vorrang.",
+            "ru": "Ехать дальше — начинающий движение транспорт никогда не имеет преимущества.",
+            "es": "Seguir circulando; quien se incorpora nunca tiene prioridad.",
+            "fr": "Continuer ; un véhicule qui démarre n'a jamais la priorité."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "StVO § 20 Abs. 5 grants scheduled buses and marked school buses the right to pull out from marked stops—other drivers must yield and wait if needed.",
+        "de": "Nach StVO § 20 Abs. 5 ist Linienbussen und gekennzeichneten Schulbussen das Abfahren von gekennzeichneten Haltestellen zu ermöglichen – nötigenfalls müssen Sie warten.",
+        "ru": "StVO § 20 Abs. 5 обязывает водителей предоставлять рейсовым и школьным автобусам возможность отъехать от обозначенной остановки — вплоть до полной остановки.",
+        "es": "StVO § 20 Abs. 5 obliga a facilitar la incorporación de autobuses de línea y escolares desde paradas señalizadas.",
+        "fr": "Le StVO § 20 Abs. 5 impose de laisser repartir les bus de ligne et scolaires depuis les arrêts signalisés."
+      }
+    },
+    {
+      "id": 114,
+      "topic": "TRANSIT_PEDESTRIANS",
+      "law_ref": "StVO § 26 Abs. 1 (Z. 350)",
+      "penalty_points": 5,
+      "media_kind": "sign",
+      "media_ref": "DE:350",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "A pedestrian clearly wants to cross at this pedestrian crossing (Zeichen 350 — Zebrastreifen). How must you act?",
+        "de": "Ein Fußgänger möchte erkennbar diesen Fußgängerüberweg (Zeichen 350 — Zebrastreifen) überqueren. Wie verhalten Sie sich?",
+        "ru": "Пешеход явно намерен перейти дорогу по этому пешеходному переходу (Zeichen 350 — зебра). Как нужно поступить?",
+        "es": "Un peatón muestra claramente intención de cruzar este paso de cebra (Zeichen 350). ¿Cómo debe actuar?",
+        "fr": "Un piéton manifeste clairement son intention de traverser ce passage piéton (Zeichen 350). Que devez-vous faire ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Approach at moderate speed and stop if necessary so the pedestrian can cross safely.",
+            "de": "Mit mäßiger Geschwindigkeit heranfahren und nötigenfalls warten, um das Überqueren sicher zu ermöglichen.",
+            "ru": "Подъехать с умеренной скоростью и при необходимости остановиться, чтобы пропустить пешехода.",
+            "es": "Aproximarse a velocidad moderada y detenerse si es necesario para dejar cruzar al peatón.",
+            "fr": "Approcher à allure modérée et s'arrêter si nécessaire pour laisser traverser le piéton."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "Never overtake another vehicle at a pedestrian crossing and never stop on top of the stripes in traffic jams.",
+            "de": "Am Zebrastreifen nicht überholen und bei stockendem Verkehr nicht auf dem Überweg stehen bleiben.",
+            "ru": "Не обгонять другие машины на «зебре» и не останавливаться на самой разметке в заторе.",
+            "es": "No adelantar en el paso de cebra ni quedar detenido sobre las franjas en un atasco.",
+            "fr": "Ne jamais dépasser sur un passage piéton ni s'y arrêter en cas de bouchon."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Only stop after the pedestrian has already stepped onto the road.",
+            "de": "Erst anhalten, wenn der Fußgänger die Fahrbahn bereits betreten hat.",
+            "ru": "Останавливаться только после того, как пешеход уже вышел на проезжую часть.",
+            "es": "Detenerse solo cuando el peatón ya haya pisado la calzada.",
+            "fr": "S'arrêter uniquement lorsque le piéton est déjà engagé sur la chaussée."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "StVO § 26 requires yielding as soon as a pedestrian clearly intends to cross, strictly bans overtaking at crossings, and prohibits blocking the crossing in congestion.",
+        "de": "StVO § 26 verpflichtet schon bei erkennbarer Überquerungsabsicht zum Anhalten, verbietet das Überholen am Überweg und untersagt das Zufahren bei Stau.",
+        "ru": "StVO § 26 обязывает пропустить пешехода при явном намерении перейти, запрещает обгон на «зебре» и остановку на самом переходе.",
+        "es": "StVO § 26 exige ceder el paso ante la intención visible de cruzar y prohíbe adelantar o bloquear el paso.",
+        "fr": "Le StVO § 26 impose de s'arrêter dès l'intention visible de traverser et interdit tout dépassement ou arrêt sur le passage."
+      }
+    },
+    {
+      "id": 115,
+      "topic": "TRANSIT_PEDESTRIANS",
+      "law_ref": "StVO § 5 Abs. 7 & § 2 Abs. 3",
+      "penalty_points": 4,
+      "media_kind": "scene3d",
+      "media_ref": "tram_right",
+      "practice_spot": "tram_corridor",
+      "prompt": {
+        "en": "A tram (KVG Line 5) is running along tracks in the middle of a two-way street. On which side must you generally overtake it?",
+        "de": "Eine Straßenbahn (z. B. KVG Linie 5) fährt auf Gleisen in der Straßenmitte. Auf welcher Seite müssen Sie sie grundsätzlich überholen?",
+        "ru": "Трамвай (например, KVG линия 5) движется по путям посередине двухсторонней улицы. С какой стороны его по общему правилу нужно обгонять?",
+        "es": "Un tranvía (línea 5 KVG) circula por vías en el centro de la calle. ¿Por qué lado debe adelantarlo por norma general?",
+        "fr": "Un tramway (ligne 5 KVG) roule sur des rails au centre de la chaussée. Par quel côté devez-vous en principe le dépasser ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "On the RIGHT side (StVO § 5 Abs. 7), except in one-way streets or when tracks lie on the far right.",
+            "de": "RECHTS (StVO § 5 Abs. 7) – Ausnahmen gelten nur in Einbahnstraßen oder bei ganz rechts liegenden Gleisen.",
+            "ru": "СПРАВА (StVO § 5 Abs. 7), за исключением односторонних улиц или случаев, когда пути проложены у правого края.",
+            "es": "Por la DERECHA (StVO § 5 Abs. 7), salvo en calles de sentido único o vías pegadas al borde derecho.",
+            "fr": "Par la DROITE (StVO § 5 Abs. 7), sauf en sens unique ou si les rails longent le bord droit."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Always on the left, just like overtaking any other car.",
+            "de": "Immer links, genau wie beim Überholen eines PKW.",
+            "ru": "Всегда слева, как при обгоне любого автомобиля.",
+            "es": "Siempre por la izquierda, como a cualquier coche.",
+            "fr": "Toujours par la gauche, comme une voiture."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Overtaking a moving tram is completely forbidden in Germany.",
+            "de": "Das Überholen einer fahrenden Straßenbahn ist in Deutschland generell verboten.",
+            "ru": "Обгон движущегося трамвая в Германии полностью запрещён.",
+            "es": "Está totalmente prohibido adelantar a un tranvía en Alemania.",
+            "fr": "Il est totalement interdit de dépasser un tramway en Allemagne."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Under StVO § 5 Abs. 7, rail vehicles (trams) must be overtaken on the right unless tracks are far right or it is a one-way street. Watch closely for alighting passengers at stops!",
+        "de": "Nach StVO § 5 Abs. 7 sind Schienenfahrzeuge rechts zu überholen (links nur in Einbahnstraßen oder bei ganz rechts liegenden Gleisen). An Haltestellen besonders auf Fahrgäste achten!",
+        "ru": "По StVO § 5 Abs. 7 рельсовый транспорт (трамвай) обгоняют справа (слева — лишь на односторонней улице или если пути у правого края). На остановках уступайте выходящим пассажирам!",
+        "es": "Según StVO § 5 Abs. 7, los tranvías se adelantan por la derecha (izquierda solo en sentido único o vías al borde derecho).",
+        "fr": "Selon le StVO § 5 Abs. 7, les tramways se dépassent par la droite (à gauche uniquement en sens unique ou rails tout à droite)."
+      }
+    },
+    {
+      "id": 116,
+      "topic": "INTERSECTIONS",
+      "law_ref": "StVO § 9 Abs. 3",
+      "penalty_points": 5,
+      "media_kind": "scene3d",
+      "media_ref": "left_turn_bike",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "You are turning RIGHT at an intersection while a cyclist continues STRAIGHT on the red roadside cycleway (Radweg) next to you. Who goes first?",
+        "de": "Sie möchten an einer Kreuzung RECHTS abbiegen, während neben Ihnen ein Radfahrer auf dem roten Radweg GERADEAUS fährt. Wer hat Vorrang?",
+        "ru": "Вы поворачиваете НАПРАВО на перекрёстке, а рядом по красной велодорожке (Radweg) ПРЯМО едет велосипедист. У кого преимущество?",
+        "es": "Va a girar a la DERECHA en un cruce mientras un ciclista sigue RECTO por el carril bici rojo contiguo. ¿Quién pasa primero?",
+        "fr": "Vous tournez à DROITE à un carrefour tandis qu'un cycliste va TOUT DROIT sur la piste cyclable rouge à côté de vous. Qui passe en premier ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "The cyclist continuing straight—always perform a right shoulder check (Schulterblick) and wait!",
+            "de": "Der geradeaus fahrende Radfahrer – unbedingt Schulterblick nach rechts machen und warten!",
+            "ru": "Велосипедист, едущий прямо — обязательно посмотрите через правое плечо (Schulterblick) и пропустите его!",
+            "es": "El ciclista que sigue recto: mire siempre por encima del hombro derecho (Schulterblick) y espere.",
+            "fr": "Le cycliste qui va tout droit : faites toujours un contrôle d'angle mort à droite (Schulterblick) et attendez !"
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "You, because motor vehicles have priority over bicycles on side cycleways.",
+            "de": "Ich, weil Kraftfahrzeuge Vorrang vor Radfahrern auf Radwegen haben.",
+            "ru": "Вы, так как автомобили имеют преимущество перед велосипедами на боковой дорожке.",
+            "es": "Usted, porque los coches tienen prioridad sobre las bicicletas.",
+            "fr": "Vous, car les véhicules motorisés ont priorité sur les vélos."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "You, provided you activated your right blinker early enough.",
+            "de": "Ich, sofern ich rechtzeitig rechts geblinkt habe.",
+            "ru": "Вы, если заранее включили правый поворотник.",
+            "es": "Usted, siempre que haya puesto el intermitente con antelación.",
+            "fr": "Vous, à condition d'avoir mis le clignotant assez tôt."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "StVO § 9 Abs. 3: Turning drivers MUST yield to oncoming traffic, parallel cyclists continuing straight, and pedestrians crossing the target street. Missing the Schulterblick is one of the #1 TÜV exam failure reasons!",
+        "de": "StVO § 9 Abs. 3: Beim Abbiegen haben geradeaus fahrende Radfahrer (auch auf Radwegen) und querende Fußgänger stets Vorrang. Der vergessene Schulterblick führt in der Prüfung sofort zum Nichtbestehen!",
+        "ru": "StVO § 9 Abs. 3: при повороте водитель обязан уступить попутным велосипедистам, едущим прямо, и пешеходам. Пропущенный взгляд через плечо (Schulterblick) — частая причина провала экзамена!",
+        "es": "StVO § 9 Abs. 3: al girar debe ceder siempre el paso a ciclistas que siguen recto y peatones. Olvidar el Schulterblick suspende el examen.",
+        "fr": "StVO § 9 Abs. 3 : en tournant, les cyclistes allant tout droit et les piétons sont prioritaires. L'oubli du Schulterblick est éliminatoire à l'examen."
+      }
+    },
+    {
+      "id": 117,
+      "topic": "INTERSECTIONS",
+      "law_ref": "StVO § 37 Abs. 2 (Grünpfeil)",
+      "penalty_points": 4,
+      "media_kind": "scene3d",
+      "media_ref": "gruenpfeil",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "A traffic light is RED, and there is a fixed green arrow metal plate (Grünpfeil) mounted next to the red light. How may you turn right?",
+        "de": "Die Ampel zeigt ROT, daneben hängt ein festes Blechschild mit grünem Pfeil (Grünpfeil). Wie dürfen Sie rechts abbiegen?",
+        "ru": "Светофор горит КРАСНЫМ, а рядом висит металлическая табличка с зелёной стрелкой (Grünpfeil). Как разрешено повернуть направо?",
+        "es": "El semáforo está en ROJO y junto a él hay una placa fija con flecha verde (Grünpfeil). ¿Cómo puede girar a la derecha?",
+        "fr": "Le feu est ROUGE avec une plaque fixe à flèche verte (Grünpfeil) à côté. Comment pouvez-vous tourner à droite ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "You MUST first come to a complete stop at the stop line, ensure zero danger to cross traffic/pedestrians, and only then turn right.",
+            "de": "Sie MÜSSEN zuerst an der Haltlinie vollständig anhalten, jede Gefährdung von Querverkehr/Fußgängern ausschließen und dürfen erst dann abbiegen.",
+            "ru": "Сначала ОБЯЗАТЕЛЬНО полностью остановиться у стоп-линии, убедиться в отсутствии помех транспорту и пешеходам, и только затем повернуть направо.",
+            "es": "DEBE detenerse primero por completo en la línea de detención, comprobar que no hay peligro y luego girar a la derecha.",
+            "fr": "Vous DEVEZ d'abord marquer un arrêt complet à la ligne d'arrêt, vérifier l'absence de danger, puis tourner à droite."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Turn right immediately without stopping because the arrow is green.",
+            "de": "Sofort ohne anzuhalten rechts abbiegen, weil der Pfeil grün ist.",
+            "ru": "Повернуть направо сразу без остановки, так как стрелка зелёная.",
+            "es": "Girar a la derecha sin detenerse porque la flecha es verde.",
+            "fr": "Tourner à droite sans s'arrêter puisque la flèche est verte."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "You have priority over crossing pedestrians when using the Grünpfeil.",
+            "de": "Bei Nutzung des Grünpfeils haben Sie Vorrang vor querenden Fußgängern.",
+            "ru": "При повороте по табличке Grünpfeil у вас преимущество перед пешеходами.",
+            "es": "Tiene prioridad sobre los peatones al usar la flecha verde fija.",
+            "fr": "Vous avez priorité sur les piétons avec le Grünpfeil."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Unlike an illuminated green arrow lamp, the metal Grünpfeil sign (StVO § 37 Abs. 2) works like a STOP sign: a complete stop at the stop line is strictly mandatory before turning right.",
+        "de": "Anders als eine leuchtende grüne Pfeilampel wirkt das Blechschild Grünpfeil (§ 37 Abs. 2 StVO) wie ein STOP-Schild: Erst an der Haltlinie komplett anhalten, dann ohne Gefährdung abbiegen.",
+        "ru": "В отличие от горящей зелёной секции светофора, табличка Grünpfeil (§ 37 Abs. 2 StVO) работает как знак STOP: сначала полная остановка у стоп-линии, затем поворот, уступив всем.",
+        "es": "A diferencia de una flecha luminosa, la placa Grünpfeil funciona como un STOP: detención total obligatoria antes de girar.",
+        "fr": "Contrairement à un feu fléché lumineux, la plaque Grünpfeil impose un arrêt complet avant de tourner à droite."
+      }
+    },
+    {
+      "id": 118,
+      "topic": "INTERSECTIONS",
+      "law_ref": "StVO § 11 Abs. 2 (Rettungsgasse)",
+      "penalty_points": 5,
+      "media_kind": "scene3d",
+      "media_ref": "rettungsgasse",
+      "practice_spot": "autobahn_ramp",
+      "prompt": {
+        "en": "Traffic slows to walking pace / comes to a halt on a 3-lane Autobahn. Where MUST you form the emergency corridor (Rettungsgasse)?",
+        "de": "Auf einer dreispurigen Autobahn stockt der Verkehr auf Schrittgeschwindigkeit / Stillstand. Wo MUSS die Rettungsgasse gebildet werden?",
+        "ru": "На 3-полосном автобане движение замедляется до шаговой скорости / образуется пробка. Где ОБЯЗАТЕЛЬНО формируется коридор спасения (Rettungsgasse)?",
+        "es": "El tráfico se detiene en una autopista de 3 carriles. ¿Dónde DEBE formarse el pasillo de emergencia (Rettungsgasse)?",
+        "fr": "La circulation s'arrête sur une autoroute à 3 voies. Où DEVEZ-VOUS former le couloir de secours (Rettungsgasse) ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Between the FAR-LEFT lane and the lane immediately to its right (left lane moves left; middle & right lanes move right).",
+            "de": "Zwischen dem ÄUSSERSTEN LINKEN Fahrstreifen und dem unmittelbar rechts daneben liegenden (links nach links, Mitte & rechts nach rechts).",
+            "ru": "Между КРАЙНЕЙ ЛЕВОЙ полосой и соседней справа (левый ряд — влево, средний и правый ряды — вправо).",
+            "es": "Entre el carril EXTREMO IZQUIERDO y el contiguo a su derecha (izquierdo a la izquierda; central y derecho a la derecha).",
+            "fr": "Entre la voie LA PLUS À GAUCHE et celle juste à sa droite (voie gauche à gauche ; voies centrale et droite à droite)."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Only once you hear sirens or see blue flashing lights in your mirror.",
+            "de": "Erst sobald Sie Martinshorn hören oder Blaulicht im Spiegel sehen.",
+            "ru": "Только когда услышите сирену или увидите мигалки в зеркале.",
+            "es": "Solo cuando escuche sirenas o vea luces azules por el espejo.",
+            "fr": "Uniquement lorsque vous entendez les sirènes ou voyez les gyrophares."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "On the hard shoulder (Standstreifen) exclusively.",
+            "de": "Ausschließlich auf dem Seitenstreifen (Standstreifen).",
+            "ru": "Исключительно на правой технической обочине (Standstreifen).",
+            "es": "Exclusivamente en el arcén derecho.",
+            "fr": "Exclusivement sur la bande d'arrêt d'urgence."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "StVO § 11 Abs. 2: Form the Rettungsgasse IMMEDIATELY when traffic slows to walking pace on multi-lane roads—always between the leftmost lane and all lanes to its right!",
+        "de": "StVO § 11 Abs. 2: Die Rettungsgasse muss SOFORT bei Schrittgeschwindigkeit/Stillstand gebildet werden – immer zwischen dem ganz linken Fahrstreifen und allen rechts daneben!",
+        "ru": "StVO § 11 Abs. 2: коридор спасения формируется СРАЗУ при замедлении до шаговой скорости — всегда между крайней левой полосой и всеми полосами правее неё!",
+        "es": "StVO § 11 Abs. 2: la Rettungsgasse se forma DE INMEDIATO al ralentizarse a paso de peatón, siempre entre el carril izquierdo y los demás.",
+        "fr": "StVO § 11 Abs. 2 : le couloir de secours se forme DÈS le ralentissement au pas, toujours entre la voie la plus à gauche et toutes les autres."
+      }
+    },
+    {
+      "id": 119,
+      "topic": "WEATHER_NIGHT",
+      "law_ref": "StVO § 17 Abs. 3 & § 3 Abs. 1",
+      "penalty_points": 4,
+      "media_kind": "scene3d",
+      "media_ref": "fog_50m",
+      "practice_spot": "bridge",
+      "prompt": {
+        "en": "Dense fog reduces visibility to under 50 m (less than one Leitpfosten spacing). Which rules apply?",
+        "de": "Dichter Nebel senkt die Sichtweite auf unter 50 m (weniger als ein Leitpfosten-Abstand). Welche Regeln gelten?",
+        "ru": "Густой туман снизил видимость ниже 50 м (меньше шага между столбиками Leitpfosten). Какие правила действуют?",
+        "es": "La niebla densa reduce la visibilidad a menos de 50 m. ¿Qué normas se aplican?",
+        "fr": "Un brouillard dense réduit la visibilité à moins de 50 m. Quelles règles s'appliquent ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "You may drive at a MAXIMUM of 50 km/h (StVO § 3 Abs. 1).",
+            "de": "Sie dürfen MAXIMAL 50 km/h fahren (StVO § 3 Abs. 1).",
+            "ru": "Максимально допустимая скорость — НЕ ВЫШЕ 50 км/ч (StVO § 3 Abs. 1).",
+            "es": "Puede circular como MÁXIMO a 50 km/h (StVO § 3 Abs. 1).",
+            "fr": "Vous ne pouvez pas dépasser 50 km/h (StVO § 3 Abs. 1)."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "You are now permitted to switch on the rear fog light (Nebelschlussleuchte), and switch it off again once visibility exceeds 50 m.",
+            "de": "Die Nebelschlussleuchte darf jetzt eingeschaltet werden – und muss bei Sicht über 50 m wieder ausgeschaltet werden.",
+            "ru": "Теперь разрешено включить задний противотуманный фонарь (Nebelschlussleuchte) и нужно выключить его, когда видимость снова превысит 50 м.",
+            "es": "Ahora puede encender la luz antiniebla trasera y apagarla en cuanto la visibilidad supere los 50 m.",
+            "fr": "Vous pouvez allumer le feu de brouillard arrière et devez l'éteindre dès que la visibilité dépasse 50 m."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Switch on high beams (Fernlicht) to illuminate further into the fog.",
+            "de": "Fernlicht einschalten, um weiter in den Nebel zu leuchten.",
+            "ru": "Включить дальний свет (Fernlicht), чтобы видеть дальше в тумане.",
+            "es": "Encender las luces largas para ver más lejos en la niebla.",
+            "fr": "Allumer les feux de route pour mieux voir dans le brouillard."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "German '50-50 rule': under 50 m fog visibility -> max 50 km/h and rear fog light allowed (StVO § 17 Abs. 3). Never use high beams in fog due to self-blinding glare!",
+        "de": "Merksatz „50–50“: Bei Nebel-Sichtweite unter 50 m gilt max. 50 km/h und die Nebelschlussleuchte darf an (§ 17 Abs. 3 StVO). Fernlicht blendet im Nebel selbst!",
+        "ru": "Немецкое правило «50–50»: в тумане с видимостью < 50 м скорость не более 50 км/ч и разрешён задний противотуманный фонарь (§ 17 Abs. 3 StVO). Дальний свет в тумане слепит самого водителя!",
+        "es": "Regla '50-50': con niebla y menos de 50 m de visibilidad, máximo 50 km/h y se permite la luz antiniebla trasera. Nunca luces largas.",
+        "fr": "Règle « 50-50 » : sous 50 m de visibilité dans le brouillard, 50 km/h max et feu de brouillard arrière autorisé. Jamais de feux de route."
+      }
+    },
+    {
+      "id": 120,
+      "topic": "ECO_SAFETY",
+      "law_ref": "StVO § 23 Abs. 1a & § 24c StVG",
+      "penalty_points": 4,
+      "media_kind": "none",
+      "media_ref": "",
+      "practice_spot": "",
+      "prompt": {
+        "en": "Which rules regarding alcohol and mobile phones apply to novice drivers in the German probationary period (Probezeit) or under age 21?",
+        "de": "Welche Vorschriften zu Alkohol und Mobiltelefon gelten für Fahranfänger in der Probezeit oder unter 21 Jahren?",
+        "ru": "Какие правила по алкоголю и смартфону действуют для начинающих водителей в Германии на испытательном сроке (Probezeit) или младше 21 года?",
+        "es": "¿Qué normas sobre alcohol y teléfono móvil rigen para conductores noveles en periodo de prueba (Probezeit) o menores de 21 años?",
+        "fr": "Quelles règles sur l'alcool et le téléphone s'appliquent aux jeunes conducteurs en période probatoire (Probezeit) ou de moins de 21 ans ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Strict 0.0‰ absolute alcohol ban (§ 24c StVG).",
+            "de": "Striktes absolutes Alkoholverbot: 0,0 Promille (§ 24c StVG).",
+            "ru": "Строгий абсолютный запрет алкоголя — 0,0 промилле (§ 24c StVG).",
+            "es": "Prohibición absoluta de alcohol: 0,0‰ (§ 24c StVG).",
+            "fr": "Interdiction absolue d'alcool : 0,0 g/l (§ 24c StVG)."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "Picking up or holding a mobile phone while the engine is running is prohibited (even at a red light unless the engine is completely switched off).",
+            "de": "Aufnehmen oder Halten eines Handys bei laufendem Motor ist verboten (auch an roten Ampeln, solange der Motor nicht vollständig aus ist).",
+            "ru": "Брать в руки или держать телефон при работающем двигателе запрещено (даже на красном светофоре, если двигатель не заглушён полностью).",
+            "es": "Está prohibido sujetar el teléfono con el motor en marcha (incluso en un semáforo en rojo si el motor no está completamente apagado).",
+            "fr": "Tenir un téléphone moteur allumé est interdit (même au feu rouge tant que le moteur n'est pas totalement coupé)."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Up to 0.5‰ is permitted during the probationary period as long as you drive carefully.",
+            "de": "Bis zu 0,5 Promille sind in der Probezeit erlaubt, solange man vorsichtig fährt.",
+            "ru": "На испытательном сроке допускается до 0,5 промилле при аккуратной езде.",
+            "es": "Se permite hasta 0,5‰ en periodo de prueba si conduce con cuidado.",
+            "fr": "Jusqu'à 0,5‰ est toléré en période probatoire si l'on conduit prudemment."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Under § 24c StVG, novice drivers (<21 or in 2-year Probezeit) face a strict 0.0‰ limit. Under StVO § 23 Abs. 1a, holding a phone is forbidden unless the vehicle is parked and the engine is fully off.",
+        "de": "Nach § 24c StVG gilt in der Probezeit und unter 21 Jahren strikt 0,0‰. Nach § 23 Abs. 1a StVO darf das Handy nur bei stehendem Fahrzeug mit vollständig ausgeschaltetem Motor gehalten werden.",
+        "ru": "По § 24c StVG в Probezeit и до 21 года действует строгий лимит 0,0‰. По § 23 Abs. 1a StVO держать телефон можно только при остановке с полностью выключенным двигателем.",
+        "es": "Según § 24c StVG rige 0,0‰ en Probezeit y menores de 21 años; § 23 Abs. 1a prohíbe sujetar el móvil salvo con el motor apagado.",
+        "fr": "Selon § 24c StVG, la limite est 0,0‰ en Probezeit et sous 21 ans ; § 23 Abs. 1a interdit le téléphone en main sauf moteur coupé."
+      }
+    },
+    {
+      "id": 201,
+      "topic": "RIGHT_OF_WAY",
+      "law_ref": "StVO § 10",
+      "penalty_points": 5,
+      "media_kind": "scene3d",
+      "media_ref": "lowered_curb",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "You exit a driveway across a lowered granite curb (abgesenkter Bordstein) onto a street. A car approaches from your left. Who has right of way?",
+        "de": "Sie fahren über einen abgesenkten Bordstein auf die Fahrbahn ein. Von links nähert sich ein PKW. Wer hat Vorfahrt?",
+        "ru": "Вы выезжаете со двора через заниженный бордюр (abgesenkter Bordstein) на улицу. Слева приближается автомобиль. У кого преимущество?",
+        "es": "Sale de un garaje cruzando un bordillo rebajado (abgesenkter Bordstein). Viene un coche por la izquierda. ¿Quién tiene prioridad?",
+        "fr": "Vous sortez d'une propriété en franchissant un trottoir abaissé (abgesenkter Bordstein). Une voiture arrive de gauche. Qui a la priorité ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "The car on the street—crossing a lowered curb NEVER grants right-before-left priority!",
+            "de": "Der PKW auf der Straße – über einen abgesenkten Bordstein gilt NIEMALS „Rechts vor Links“!",
+            "ru": "Автомобиль на улице — при выезде через заниженный бордюр правило правой руки НИКОГДА не действует!",
+            "es": "El coche de la calle: cruzar un bordillo rebajado NUNCA otorga prioridad a la derecha.",
+            "fr": "La voiture sur la rue : franchir un trottoir abaissé ne donne JAMAIS la priorité à droite !"
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "You, because you are coming from the other driver's right.",
+            "de": "Ich, weil ich für den anderen von rechts komme.",
+            "ru": "Вы, потому что находитесь справа от него.",
+            "es": "Usted, porque aparece por su derecha.",
+            "fr": "Vous, car vous venez de sa droite."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "StVO § 10: Anyone entering the road from a property, pedestrian zone, living street, or over a lowered curb must yield to ALL traffic without exception.",
+        "de": "StVO § 10: Wer aus einem Grundstück, einem verkehrsberuhigten Bereich oder über einen abgesenkten Bordstein einfährt, muss jegliche Gefährdung ausschließen und hat immer Wartepflicht.",
+        "ru": "StVO § 10: выезжающий с прилегающей территории, из жилой зоны или через заниженный бордюр обязан уступить дорогу ВСЕМ участникам движения.",
+        "es": "StVO § 10: al incorporarse desde una propiedad o sobre un bordillo rebajado siempre debe ceder el paso a todo el tráfico.",
+        "fr": "StVO § 10 : en sortant d'une propriété ou par un trottoir abaissé, vous devez céder le passage à toute la circulation."
+      }
+    },
+    {
+      "id": 202,
+      "topic": "RIGHT_OF_WAY",
+      "law_ref": "StVO § 8 & Zusatzzeichen 1002",
+      "penalty_points": 5,
+      "media_kind": "scene3d",
+      "media_ref": "bending_priority",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "You follow a BENDING priority road (abknickende Vorfahrtstraße) curving to the RIGHT. What must you do?",
+        "de": "Sie folgen einer nach RECHTS abknickenden Vorfahrtstraße. Was müssen Sie beachten?",
+        "ru": "Вы продолжаете движение по главной дороге, которая МЕНЯЕТ НАПРАВЛЕНИЕ НАПРАВО (abknickende Vorfahrtstraße). Ваши обязанности?",
+        "es": "Sigue una vía prioritaria que gira hacia la DERECHA (abknickende Vorfahrtstraße). ¿Qué debe hacer?",
+        "fr": "Vous suivez une route prioritaire qui tourne vers la DROITE (abknickende Vorfahrtstraße). Que devez-vous faire ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Signal RIGHT before following the bending priority road.",
+            "de": "Rechts blinken, um dem Verlauf der abknickenden Vorfahrtstraße zu folgen.",
+            "ru": "Включить ПРАВЫЙ поворотник, следуя по изгибу главной дороги.",
+            "es": "Activar el intermitente derecho al seguir el giro de la vía prioritaria.",
+            "fr": "Mettre votre clignotant droit pour suivre la route prioritaire."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "Yield to pedestrians crossing the street you are turning into.",
+            "de": "Auf Fußgänger achten und sie queren lassen, die die Straße überqueren, in die Sie einbiegen.",
+            "ru": "Пропустить пешеходов, переходящих улицу, на которую вы поворачиваете.",
+            "es": "Ceder el paso a los peatones que cruzan la calle hacia la que gira.",
+            "fr": "Laisser passer les piétons qui traversent la rue dans laquelle vous tournez."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Do not blink because you are staying on the priority road.",
+            "de": "Nicht blinken, weil man auf der Vorfahrtstraße bleibt.",
+            "ru": "Не включать поворотник, так как вы остаётесь на главной дороге.",
+            "es": "No usar intermitente porque continúa por la vía prioritaria.",
+            "fr": "Ne pas clignoter puisque vous restez sur la route prioritaire."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "When following a bending priority road (Zusatzzeichen 1002), German law ALWAYS requires signaling in the bend direction AND yielding to pedestrians crossing that arm!",
+        "de": "Wer einer abknickenden Vorfahrtstraße folgt, MUSS blinken und auf querende Fußgänger Rücksicht nehmen! Wer geradeaus die Vorfahrtstraße verlässt, blinkt nicht.",
+        "ru": "При движении по направлению изгибающейся главной дороги в Германии ОБЯЗАТЕЛЬНО включать поворотник и пропускать пешеходов на пересекаемом выезде.",
+        "es": "Al seguir una vía prioritaria curva en Alemania SIEMPRE debe usar el intermitente y respetar a los peatones que cruzan.",
+        "fr": "Sur une route prioritaire qui tourne, le clignotant est OBLIGATOIRE ainsi que la priorité aux piétons traversant la rue."
+      }
+    },
+    {
+      "id": 203,
+      "topic": "SIGNS",
+      "law_ref": "Anlage 2 StVO (Z. 220)",
+      "penalty_points": 3,
+      "media_kind": "sign",
+      "media_ref": "DE:220",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "You enter a one-way street (Zeichen 220 — Einbahnstraße). Which actions are ALLOWED?",
+        "de": "Sie fahren in eine Einbahnstraße (Zeichen 220) ein. Was ist hier ERLAUBT?",
+        "ru": "Вы въезжаете на улицу с односторонним движением (Zeichen 220 — Einbahnstraße). Что здесь РАЗРЕШЕНО?",
+        "es": "Entra en una calle de sentido único (Zeichen 220). ¿Qué acciones están PERMITIDAS?",
+        "fr": "Vous entrez dans une rue à sens unique (Zeichen 220). Quelles manœuvres sont AUTORISÉES ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Parking on the LEFT side of the street as well as the right (unless otherwise banned).",
+            "de": "Auch am LINKEN Fahrbahnrand parken (sofern kein Halt-/Parkverbot gilt).",
+            "ru": "Парковаться также у ЛЕВОГО края проезжей части (если нет запрещающих знаков).",
+            "es": "Estacionar también en el lado IZQUIERDO si no está prohibido.",
+            "fr": "Stationner également du côté GAUCHE (sauf interdiction)."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "Positioning on the far left of the road when preparing to turn left at the end.",
+            "de": "Zum Linksabbiegen ganz links einordnen.",
+            "ru": "Занимать крайнее левое положение для поворота налево.",
+            "es": "Situarse en el extremo izquierdo para girar a la izquierda.",
+            "fr": "Se placer tout à gauche pour tourner à gauche."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Making a U-turn if you missed a parking space.",
+            "de": "Wenden, wenn man eine Parklücke verpasst hat.",
+            "ru": "Развернуться, если пропустили парковочное место.",
+            "es": "Dar media vuelta si se pasó una plaza de aparcamiento.",
+            "fr": "Faire demi-tour si vous avez raté une place."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "In a one-way street (StVO § 12 Abs. 4 & § 9 Abs. 1), parking on the left and positioning far left to turn left are allowed. U-turns and reversing against the direction (except straight into a parking spot) are forbidden.",
+        "de": "In Einbahnstraßen ist das Parken auch links und das ganz linke Einordnen zum Linksabbiegen erlaubt. Wenden ist verboten!",
+        "ru": "На односторонней улице разрешена парковка слева и крайнее левое положение для левого поворота. Разворот запрещён!",
+        "es": "En calles de sentido único se permite aparcar a la izquierda y colocarse a la izquierda para girar; está prohibido dar la vuelta.",
+        "fr": "Dans un sens unique, on peut stationner à gauche et se serrer à gauche pour tourner ; le demi-tour est interdit."
+      }
+    },
+    {
+      "id": 204,
+      "topic": "SIGNS",
+      "law_ref": "Anlage 2 StVO (Z. 274-70)",
+      "penalty_points": 3,
+      "media_kind": "sign",
+      "media_ref": "DE:274-70",
+      "practice_spot": "bridge",
+      "prompt": {
+        "en": "You see a 70 km/h speed limit sign (Zeichen 274-70) on a rural road (Landstraße). Until where does it apply?",
+        "de": "Auf einer Landstraße steht Zeichen 274-70 (70 km/h). Bis wohin gilt diese Begrenzung?",
+        "ru": "На загородной дороге установлен знак 70 км/ч (Zeichen 274-70). До какого места действует ограничение?",
+        "es": "Ve una señal de límite de 70 km/h (Zeichen 274-70) en carretera. ¿Hasta dónde rige?",
+        "fr": "Vous voyez un panneau 70 km/h (Zeichen 274-70) sur route. Jusqu'où s'applique-t-il ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Until an end-of-limit sign, a different speed sign, or a town entry/exit sign (if posted without a danger sign).",
+            "de": "Bis zu einem Aufhebungszeichen, einem anderen Tempolimit oder einer Ortstafel (ohne Gefahrzeichen).",
+            "ru": "До знака отмены ограничения, другого знака скорости или знака населённого пункта (если нет таблички опасного участка).",
+            "es": "Hasta una señal de fin de límite, otro límite o señal de poblado.",
+            "fr": "Jusqu'au panneau de fin de limitation, une autre limite ou un panneau d'agglomération."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "It ends automatically 200 m after the sign.",
+            "de": "Sie endet automatisch 200 m nach dem Schild.",
+            "ru": "Ограничение автоматически заканчивается через 200 м.",
+            "es": "Termina automáticamente 200 m después de la señal.",
+            "fr": "Elle se termine automatiquement 200 m après le panneau."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "It applies only in wet weather.",
+            "de": "Sie gilt nur bei Nässe.",
+            "ru": "Оно действует только в мокрую погоду.",
+            "es": "Solo rige con calzada mojada.",
+            "fr": "Elle ne s'applique que par temps humide."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "A standalone speed limit sign applies until cancelled by an end-of-restriction sign, superseded by another limit, or ended by a town sign. (If combined with a danger sign, it ends right after the indicated hazard.)",
+        "de": "Ein einzelnes Tempolimit gilt bis zur Aufhebung, einem neuen Tempolimit oder der Ortstafel. Nur in Kombination mit einem Gefahrzeichen endet es direkt nach der Gefahrenstelle.",
+        "ru": "Отдельный знак скорости действует до знака отмены, нового лимита или въезда/выезда из города (в паре с предупреждающим знаком — до конца опасного участка).",
+        "es": "Un límite de velocidad aislado rige hasta su anulación, nueva señal o entrada/salida de poblado.",
+        "fr": "Une limitation isolée reste valable jusqu'à sa levée, une nouvelle limite ou un panneau d'agglomération."
+      }
+    },
+    {
+      "id": 205,
+      "topic": "SPEED_DISTANCE",
+      "law_ref": "StVO § 3 Abs. 3 Nr. 2c",
+      "penalty_points": 3,
+      "media_kind": "none",
+      "media_ref": "",
+      "practice_spot": "bridge",
+      "prompt": {
+        "en": "What is the general maximum speed limit for a passenger car (Class B, ≤ 3.5 t) outside built-up areas on a regular two-lane rural road?",
+        "de": "Wie hoch ist die allgemeine Höchstgeschwindigkeit für einen PKW (Klasse B, bis 3,5 t) außerorts auf einer normalen Landstraße?",
+        "ru": "Какова общая максимальная скорость для легкового автомобиля (категория B, ≤ 3,5 т) вне населённых пунктов на обычной загородной дороге?",
+        "es": "¿Cuál es la velocidad máxima general para un turismo (clase B, ≤ 3,5 t) en carretera convencional fuera de poblado?",
+        "fr": "Quelle est la vitesse maximale générale pour une voiture (catégorie B, ≤ 3,5 t) sur route hors agglomération ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "100 km/h.",
+            "de": "100 km/h.",
+            "ru": "100 км/ч.",
+            "es": "100 km/h.",
+            "fr": "100 km/h."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "80 km/h.",
+            "de": "80 km/h.",
+            "ru": "80 км/ч.",
+            "es": "80 km/h.",
+            "fr": "80 km/h."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "130 km/h.",
+            "de": "130 km/h.",
+            "ru": "130 км/ч.",
+            "es": "130 km/h.",
+            "fr": "130 km/h."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Under StVO § 3 Abs. 3 Nr. 2c, passenger cars up to 3.5 t may travel at up to 100 km/h on normal rural roads outside towns unless signs specify lower limits.",
+        "de": "Nach StVO § 3 Abs. 3 Nr. 2c gilt für PKW bis 3,5 t außerorts auf normalen Landstraßen maximal 100 km/h.",
+        "ru": "По StVO § 3 Abs. 3 Nr. 2c для легковых автомобилей до 3,5 т на обычных загородных дорогах установлен общий предел 100 км/ч.",
+        "es": "Según StVO § 3 Abs. 3 Nr. 2c, los turismos hasta 3,5 t pueden circular hasta 100 km/h en carreteras convencionales.",
+        "fr": "Selon le StVO § 3 Abs. 3 Nr. 2c, les voitures jusqu'à 3,5 t sont limitées à 100 km/h sur route hors agglomération."
+      }
+    },
+    {
+      "id": 206,
+      "topic": "SPEED_DISTANCE",
+      "law_ref": "Autobahn-Richtgeschwindigkeits-V",
+      "penalty_points": 3,
+      "media_kind": "none",
+      "media_ref": "",
+      "practice_spot": "autobahn_ramp",
+      "prompt": {
+        "en": "What is the recommended advisory speed (Richtgeschwindigkeit) for cars on German Autobahnen without a posted speed limit?",
+        "de": "Wie hoch ist die Richtgeschwindigkeit für PKW auf deutschen Autobahnen ohne ausgeschildertes Tempolimit?",
+        "ru": "Какова рекомендованная скорость (Richtgeschwindigkeit) для легковых авто на немецких автобанах без знаков ограничения?",
+        "es": "¿Cuál es la velocidad recomendada (Richtgeschwindigkeit) para turismos en autopistas alemanas sin límite señalizado?",
+        "fr": "Quelle est la vitesse conseillée (Richtgeschwindigkeit) pour les voitures sur autoroute allemande sans limitation ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "130 km/h (exceeding it can lead to partial liability in an accident even if not at fault).",
+            "de": "130 km/h (bei Überschreitung droht im Unfallfall eine Mithaftung aus Betriebsgefahr).",
+            "ru": "130 км/ч (превышение может повлечь частичную вину при ДТП даже без нарушения других правил).",
+            "es": "130 km/h (superarla puede implicar corresponsabilidad en caso de accidente).",
+            "fr": "130 km/h (la dépasser peut entraîner une part de responsabilité en cas d'accident)."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "100 km/h.",
+            "de": "100 km/h.",
+            "ru": "100 км/ч.",
+            "es": "100 km/h.",
+            "fr": "100 km/h."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "160 km/h.",
+            "de": "160 km/h.",
+            "ru": "160 км/ч.",
+            "es": "160 km/h.",
+            "fr": "160 km/h."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Germany's Autobahn advisory speed for vehicles ≤ 3.5 t is 130 km/h. Driving faster significantly increases stopping distance and may create shared civil liability.",
+        "de": "Die Autobahn-Richtgeschwindigkeit beträgt 130 km/h. Schnelleres Fahren verlängert den Anhalteweg drastisch und kann bei Unfällen zur Mithaftung führen.",
+        "ru": "Рекомендованная скорость на автобанах Германии — 130 км/ч. Более быстрая езда резко увеличивает тормозной путь и риск солидарной ответственности при ДТП.",
+        "es": "La velocidad recomendada en Autobahn es de 130 km/h; superarla eleva drásticamente la distancia de detención y el riesgo legal.",
+        "fr": "La vitesse conseillée sur Autobahn est de 130 km/h ; rouler plus vite allonge fortement la distance d'arrêt."
+      }
+    },
+    {
+      "id": 207,
+      "topic": "SPEED_DISTANCE",
+      "law_ref": "Faustformel Gefahrenbremsung",
+      "penalty_points": 4,
+      "media_kind": "scene3d",
+      "media_ref": "stopping_50",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "At 100 km/h on dry asphalt, how long is your EMERGENCY braking distance (Gefahrenbremsung, braking part only, without reaction distance)?",
+        "de": "Wie lang ist bei 100 km/h auf trockenem Asphalt der reine Bremsweg bei einer GEFAHRENBREMSUNG (ohne Reaktionsweg)?",
+        "ru": "Чему равен чистый тормозной путь (без пути реакции) при ЭКСТРЕННОМ торможении (Gefahrenbremsung) со 100 км/ч на сухом асфальте?",
+        "es": "A 100 km/h en asfalto seco, ¿cuál es solo la distancia de FRENADO DE EMERGENCIA (sin reacción)?",
+        "fr": "À 100 km/h sur asphalte sec, quelle est la distance de FREINAGE D'URGENCE seule (sans temps de réaction) ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "50 m: (100/10)² ÷ 2 = 100 ÷ 2 = 50 m (plus 30 m reaction -> 80 m total stopping distance).",
+            "de": "50 m: (100/10)² ÷ 2 = 100 ÷ 2 = 50 m (zzgl. 30 m Reaktionsweg = 80 m Anhalteweg).",
+            "ru": "50 м: (100/10)² ÷ 2 = 50 м (плюс 30 м реакции = 80 м полный остановочный путь).",
+            "es": "50 m: (100/10)² ÷ 2 = 50 m (más 30 m de reacción = 80 m totales).",
+            "fr": "50 m : (100/10)² ÷ 2 = 50 m (plus 30 m de réaction = 80 m au total)."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "25 m.",
+            "de": "25 m.",
+            "ru": "25 м.",
+            "es": "25 m.",
+            "fr": "25 m."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "100 m.",
+            "de": "100 m.",
+            "ru": "100 м.",
+            "es": "100 m.",
+            "fr": "100 m."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Normal braking at 100 km/h is (100/10)² = 100 m; during full emergency braking (Gefahrenbremsung) it halves to 50 m. Doubling speed quadruples braking distance!",
+        "de": "Normaler Bremsweg bei 100 km/h: (100/10)² = 100 m; bei Gefahrenbremsung die Hälfte = 50 m. Doppelte Geschwindigkeit bedeutet vierfachen Bremsweg!",
+        "ru": "Обычный тормозной путь со 100 км/ч: (100/10)² = 100 м; при экстренном торможении — вдвое короче (50 м). Удвоение скорости учетверяет тормозной путь!",
+        "es": "Frenado normal a 100 km/h = 100 m; en frenada de emergencia se reduce a la mitad: 50 m.",
+        "fr": "Freinage normal à 100 km/h = 100 m ; en freinage d'urgence, la moitié soit 50 m."
+      }
+    },
+    {
+      "id": 208,
+      "topic": "INTERSECTIONS",
+      "law_ref": "StVO § 7 Abs. 4 (Reißverschluss)",
+      "penalty_points": 4,
+      "media_kind": "scene3d",
+      "media_ref": "zipper_merge",
+      "practice_spot": "autobahn_ramp",
+      "prompt": {
+        "en": "On a two-lane urban arterial, the left lane ends due to roadworks (Baustelle). Where and how should merging happen?",
+        "de": "Auf einer zweispurigen Straße endet der linke Fahrstreifen wegen einer Baustelle. Wo und wie soll eingefädelt werden?",
+        "ru": "На двухполосной городской магистрали левая полоса заканчивается из-за ремонта дороги (Baustelle). Где и как нужно перестраиваться?",
+        "es": "En una vía de dos carriles el carril izquierdo termina por obras. ¿Dónde y cómo debe incorporarse?",
+        "fr": "Sur une voie à deux bandes, la voie de gauche se termine pour cause de travaux. Où et comment s'insérer ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Drive all the way to the bottleneck and merge alternately one-by-one (Reißverschlussverfahren / zipper merge).",
+            "de": "Bis unmittelbar vor die Engstelle vorfahren und dort abwechselnd einfädeln (Reißverschlussverfahren).",
+            "ru": "Доехать вплоть до самого сужения и там поочерёдно перестраиваться по принципу «молнии» (Reißverschlussverfahren).",
+            "es": "Avanzar hasta el estrechamiento e intercalarse de uno en uno (método cremallera).",
+            "fr": "Avancer jusqu'au rétrécissement puis s'insérer en alternance un par un (fermeture éclair)."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Merge 300 m early and leave the ending lane empty.",
+            "de": "Schon 300 m vorher wechseln und die endende Spur leer lassen.",
+            "ru": "Перестроиться за 300 м заранее, оставив левую полосу пустой.",
+            "es": "Cambiarse 300 m antes dejando vacío el carril que termina.",
+            "fr": "Se rabattre 300 m trop tôt en laissant la voie vide."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Vehicles in the continuing lane never have to let anyone merge.",
+            "de": "Fahrzeuge auf der durchgehenden Spur müssen niemanden einfädeln lassen.",
+            "ru": "Машины в продолжающейся полосе не обязаны никого пропускать.",
+            "es": "Los coches del carril continuo nunca tienen que ceder paso.",
+            "fr": "Les véhicules sur la voie continue ne sont pas tenus de laisser passer."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "StVO § 7 Abs. 4 mandates the zipper merge RIGHT AT the lane closure so both lanes stay fully utilized and queues don't block earlier intersections.",
+        "de": "StVO § 7 Abs. 4 schreibt das Reißverschlussverfahren unmittelbar vor dem Hindernis vor – frühes Einscheren verschärft den Stau unnötig!",
+        "ru": "StVO § 7 Abs. 4 предписывает перестроение «молнией» непосредственно перед сужением, чтобы обе полосы использовались полностью.",
+        "es": "StVO § 7 Abs. 4 obliga al método cremallera justo antes del estrechamiento para evitar retenciones innecesarias.",
+        "fr": "Le StVO § 7 Abs. 4 impose l'insertion en fermeture éclair juste devant le rétrécissement."
+      }
+    },
+    {
+      "id": 209,
+      "topic": "INTERSECTIONS",
+      "law_ref": "StVO § 37 Abs. 2 (Gelb)",
+      "penalty_points": 4,
+      "media_kind": "none",
+      "media_ref": "",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "A green traffic light switches to YELLOW while you can still brake comfortably and safely before the stop line. What must you do?",
+        "de": "Die Ampel springt von GRÜN auf GELB, und Sie können noch sicher und ohne Vollbremsung vor der Haltlinie anhalten. Wie müssen Sie handeln?",
+        "ru": "Зелёный сигнал светофора переключился на ЖЁЛТЫЙ, и вы ещё можете спокойно и безопасно остановиться перед стоп-линией. Ваши действия?",
+        "es": "El semáforo cambia de VERDE a ÁMBAR y aún puede frenar de forma segura antes de la línea. ¿Qué debe hacer?",
+        "fr": "Le feu passe du VERT à l'ORANGE et vous pouvez encore vous arrêter sans danger avant la ligne. Que devez-vous faire ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Wait before the intersection—yellow means 'Await the next signal' (stop if safely possible).",
+            "de": "Vor der Kreuzung auf das nächste Zeichen warten (anhalten, wenn gefahrlos möglich).",
+            "ru": "Остановиться перед перекрёстком — жёлтый сигнал предписывает ожидать следующего сигнала (остановиться, если это безопасно).",
+            "es": "Detenerse antes del cruce: el ámbar ordena esperar la siguiente señal si puede frenar con seguridad.",
+            "fr": "Vous arrêter avant le carrefour : l'orange ordonne d'attendre le signal suivant dès que l'arrêt est sûr."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Floor the accelerator to cross before red appears.",
+            "de": "Kräftig Gas geben, um noch vor Rot durchzukommen.",
+            "ru": "Резко нажать на газ, чтобы проскочить до красного.",
+            "es": "Acelerar a fondo para pasar antes del rojo.",
+            "fr": "Accélérer fort pour passer avant le rouge."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "StVO § 37 Abs. 2: Yellow orders 'Vor der Kreuzung auf das nächste Zeichen warten'. You may proceed on yellow ONLY if stopping safely is no longer possible.",
+        "de": "StVO § 37 Abs. 2: Gelb ordnet an „Vor der Kreuzung auf das nächste Zeichen warten“. Weiterfahren darf nur, wer nicht mehr gefahrlos anhalten kann.",
+        "ru": "StVO § 37 Abs. 2: жёлтый означает «ждать следующего сигнала перед перекрёстком». Проезд допустим, только если безопасная остановка уже невозможна.",
+        "es": "StVO § 37 Abs. 2: el ámbar obliga a detenerse siempre que pueda hacerse sin peligro.",
+        "fr": "StVO § 37 Abs. 2 : le feu orange impose l'arrêt sauf si freiner en sécurité n'est plus possible."
+      }
+    },
+    {
+      "id": 210,
+      "topic": "INTERSECTIONS",
+      "law_ref": "StVO § 9 Abs. 3 (Linksabbiegen)",
+      "penalty_points": 5,
+      "media_kind": "scene3d",
+      "media_ref": "left_turn_oncoming",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "At a green light (without a green arrow), you want to turn LEFT. An oncoming car drives STRAIGHT ahead. Who has priority?",
+        "de": "Bei grüner Vollampel (ohne Grünpfeil) wollen Sie LINKS abbiegen. Ein entgegenkommender PKW fährt GERADEAUS. Wer darf zuerst fahren?",
+        "ru": "На обычный зелёный сигнал светофора (без стрелки) вы поворачиваете НАЛЕВО. Навстречу ПРЯМО едет автомобиль. Кто едет первым?",
+        "es": "Con semáforo verde normal (sin flecha) quiere girar a la IZQUIERDA y un coche de frente sigue RECTO. ¿Quién pasa primero?",
+        "fr": "Au feu vert plein (sans flèche), vous tournez à GAUCHE tandis qu'une voiture en face va TOUT DROIT. Qui passe en premier ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "The oncoming car driving straight ahead—wait in the intersection until oncoming traffic clears.",
+            "de": "Der geradeaus fahrende Gegenverkehr – in die Kreuzung einfahren und den Gegenverkehr durchlassen.",
+            "ru": "Встречный автомобиль, едущий прямо — выезжайте на перекрёсток и пропустите встречный поток.",
+            "es": "El coche que viene de frente recto: espere en el cruce hasta que despeje el sentido contrario.",
+            "fr": "La voiture venant d'en face tout droit : attendez au milieu du carrefour qu'elle soit passée."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "You, because you entered the intersection first.",
+            "de": "Ich, weil ich zuerst in die Kreuzung eingefahren bin.",
+            "ru": "Вы, потому что первыми выехали на перекрёсток.",
+            "es": "Usted, por haber entrado primero al cruce.",
+            "fr": "Vous, car vous êtes entré le premier dans le carrefour."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "StVO § 9 Abs. 3: When turning left, you must ALWAYS let oncoming straight traffic (and oncoming right-turners) pass first!",
+        "de": "StVO § 9 Abs. 3: Wer links abbiegen will, muss entgegenkommende Fahrzeuge durchfahren lassen!",
+        "ru": "StVO § 9 Abs. 3: поворачивающий налево всегда обязан пропустить встречный транспорт, движущийся прямо или поворачивающий направо!",
+        "es": "StVO § 9 Abs. 3: al girar a la izquierda siempre debe ceder el paso al tráfico que viene de frente.",
+        "fr": "StVO § 9 Abs. 3 : en tournant à gauche, vous devez toujours laisser passer les véhicules venant en sens inverse."
+      }
+    },
+    {
+      "id": 211,
+      "topic": "TRANSIT_PEDESTRIANS",
+      "law_ref": "StVO § 3 Abs. 2a (Kinder)",
+      "penalty_points": 5,
+      "media_kind": "none",
+      "media_ref": "",
+      "practice_spot": "zone30_rvl",
+      "prompt": {
+        "en": "Small children are playing with a ball on the sidewalk right next to the road. How must you react?",
+        "de": "Kleine Kinder spielen mit einem Ball auf dem Gehweg dicht neben der Fahrbahn. Wie müssen Sie reagieren?",
+        "ru": "Маленькие дети играют с мячом на тротуаре вплотную к проезжей части. Как вы должны реагировать?",
+        "es": "Unos niños pequeños juegan con una pelota en la acera junto a la calzada. ¿Cómo debe reaccionar?",
+        "fr": "De jeunes enfants jouent au ballon sur le trottoir tout près de la chaussée. Comment réagir ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Reduce speed significantly and be ready to brake immediately (Bremsbereitschaft)—children may suddenly run into the street.",
+            "de": "Geschwindigkeit deutlich vermindern und bremsbereit sein – Kinder können plötzlich auf die Fahrbahn laufen.",
+            "ru": "Заметно снизить скорость и держать ногу наготове у тормоза — дети могут внезапно выбежать за мячом на дорогу.",
+            "es": "Reducir notablemente la velocidad y prepararse para frenar: los niños pueden cruzar de repente.",
+            "fr": "Ralentir nettement et se tenir prêt à freiner : un enfant peut surgir brusquement sur la route."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Continue at 50 km/h because children are still on the sidewalk.",
+            "de": "Mit 50 km/h weiterfahren, da die Kinder noch auf dem Gehweg sind.",
+            "ru": "Продолжать ехать 50 км/ч, пока дети находятся на тротуаре.",
+            "es": "Seguir a 50 km/h porque aún están en la acera.",
+            "fr": "Continuer à 50 km/h tant qu'ils restent sur le trottoir."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "StVO § 3 Abs. 2a imposes an elevated duty of care toward children, elderly, and disabled pedestrians: slow down and stay ready to brake so any danger is ruled out.",
+        "de": "StVO § 3 Abs. 2a verlangt gegenüber Kindern, Hilfsbedürftigen und älteren Menschen besondere Vorsicht durch Verminderung der Geschwindigkeit und Bremsbereitschaft.",
+        "ru": "StVO § 3 Abs. 2a требует особой осторожности рядом с детьми, пожилыми и людьми с ограниченными возможностями — снизьте скорость и будьте готовы к торможению.",
+        "es": "StVO § 3 Abs. 2a exige máxima precaución ante niños y mayores: reduzca la velocidad y esté listo para frenar.",
+        "fr": "Le StVO § 3 Abs. 2a impose une prudence renforcée face aux enfants et personnes âgées : ralentissez et soyez prêt à freiner."
+      }
+    },
+    {
+      "id": 212,
+      "topic": "WEATHER_NIGHT",
+      "law_ref": "StVO § 3 Abs. 1 (Aquaplaning)",
+      "penalty_points": 4,
+      "media_kind": "none",
+      "media_ref": "",
+      "practice_spot": "autobahn_ramp",
+      "prompt": {
+        "en": "During heavy rain your steering suddenly feels light and the car begins to hydroplane (Aquaplaning). What is the RIGHT response?",
+        "de": "Bei Starkregen wird die Lenkung plötzlich sehr leicht und das Fahrzeug schwimmt auf (Aquaplaning). Wie reagieren Sie RICHTIG?",
+        "ru": "В сильный ливень руль внезапно стал лёгким, и машина поплыла (аквапланирование). Как действовать ПРАВИЛЬНО?",
+        "es": "Bajo lluvia intensa la dirección se vuelve muy ligera y aparece aquaplaning. ¿Cuál es la reacción CORRECTA?",
+        "fr": "Sous forte pluie, la direction devient soudain très légère (aquaplanage). Quelle est la BONNE réaction ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Ease off the accelerator, hold the steering wheel straight, and avoid harsh braking or sudden steering.",
+            "de": "Fuß vom Gas nehmen, Lenkrad ruhig gerade halten, nicht ruckartig lenken und nicht stark bremsen.",
+            "ru": "Плавно отпустить газ, держать руль ровно, не крутить резко рулём и не бить по тормозам.",
+            "es": "Soltar suavemente el acelerador, mantener el volante recto y evitar frenazos o giros bruscos.",
+            "fr": "Relâcher l'accélérateur, tenir le volant bien droit et éviter tout freinage ou coup de volant brusque."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Slam the brakes hard and steer sharply toward the shoulder.",
+            "de": "Sofort voll bremsen und kräftig zum Seitenstreifen lenken.",
+            "ru": "Резко ударить по тормозам и крутить руль к обочине.",
+            "es": "Frenar a fondo y girar bruscamente hacia el arcén.",
+            "fr": "Freiner brutalement et braquer vers la bande d'arrêt d'urgence."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "During aquaplaning, tires lose road contact on a water film. Lifting off the throttle and keeping wheels straight lets tires regain grip cleanly without spinning out.",
+        "de": "Bei Aquaplaning verlieren die Reifen auf einem Wasserfilm die Haftung. Gas wegnehmen, auskuppeln und geradeaus halten verhindert ein Schleudern, sobald die Räder wieder greifen.",
+        "ru": "При аквапланировании шины теряют контакт с асфальтом. Плавный сброс газа и ровный руль позволят безопасно восстановить сцепление без заноса.",
+        "es": "En aquaplaning los neumáticos pierden adherencia: soltar el acelerador y mantener el volante recto recupera el agarre sin derrapar.",
+        "fr": "En aquaplanage, lâcher l'accélérateur et garder les roues droites permet de retrouver l'adhérence sans tête-à-queue."
+      }
+    },
+    {
+      "id": 213,
+      "topic": "WEATHER_NIGHT",
+      "law_ref": "StVO § 17 Abs. 2 (Fernlicht)",
+      "penalty_points": 3,
+      "media_kind": "none",
+      "media_ref": "",
+      "practice_spot": "bridge",
+      "prompt": {
+        "en": "You are driving at night outside town with high beams (Fernlicht) on. When MUST you dim to low beams (Abblendlicht)?",
+        "de": "Sie fahren nachts außerorts mit Fernlicht. Wann MÜSSEN Sie rechtzeitig abblenden?",
+        "ru": "Вы едете ночью за городом с дальним светом (Fernlicht). Когда ОБЯЗАТЕЛЬНО переключиться на ближний (Abblendlicht)?",
+        "es": "Conduce de noche fuera de poblado con luces largas. ¿Cuándo DEBE cambiar a luces de cruce?",
+        "fr": "Vous roulez de nuit hors agglomération en feux de route. Quand DEVEZ-VOUS passer en feux de croisement ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "When a vehicle approaches from ahead OR when driving closely behind another vehicle.",
+            "de": "Wenn ein Fahrzeug entgegenkommt ODER wenn Sie mit geringem Abstand hinter einem Fahrzeug herfahren.",
+            "ru": "При приближении встречного транспорта ИЛИ при движении за впереди идущим автомобилем.",
+            "es": "Cuando viene un vehículo de frente O cuando circula detrás de otro a corta distancia.",
+            "fr": "Lorsqu'un véhicule arrive en face OU lorsque vous suivez de près un autre véhicule."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "When entering a street with continuous, sufficient street lighting.",
+            "de": "Wenn die Straße durchgehend und ausreichend beleuchtet ist.",
+            "ru": "На дорогах с непрерывным и достаточным уличным освещением.",
+            "es": "Cuando la vía cuenta con alumbrado continuo y suficiente.",
+            "fr": "Lorsque la chaussée dispose d'un éclairage continu et suffisant."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Only if the oncoming driver flashes their lights at you first.",
+            "de": "Erst wenn der Gegenverkehr per Lichthupe warnt.",
+            "ru": "Только после того, как встречный водитель мигнёт вам фарами.",
+            "es": "Solo si el conductor que viene de frente hace ráfagas.",
+            "fr": "Seulement si le conducteur en face fait des appels de phares."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "StVO § 17 Abs. 2 requires timely dimming whenever oncoming drivers, drivers ahead (via mirrors), or adequately lit urban roads are encountered.",
+        "de": "StVO § 17 Abs. 2 schreibt rechtzeitiges Abblenden bei Gegenverkehr, vorausfahrenden Fahrzeugen und durchgehend beleuchteten Straßen vor.",
+        "ru": "StVO § 17 Abs. 2 обязывает своевременно выключать дальний свет при встречном и попутном транспорте, а также на освещённых улицах.",
+        "es": "StVO § 17 Abs. 2 obliga a bajar las luces ante tráfico de frente, vehículos precedentes y vías iluminadas.",
+        "fr": "Le StVO § 17 Abs. 2 impose de passer en feux de croisement face aux autres véhicules et sur les routes éclairées."
+      }
+    },
+    {
+      "id": 214,
+      "topic": "WEATHER_NIGHT",
+      "law_ref": "StVO § 3 Abs. 1 (Glätte)",
+      "penalty_points": 4,
+      "media_kind": "none",
+      "media_ref": "",
+      "practice_spot": "bridge",
+      "prompt": {
+        "en": "Temperatures hover around 0°C on a crisp morning. Where is black ice (Glatteis / Reifglätte) especially likely to form first?",
+        "de": "Die Temperaturen liegen morgens um 0 °C. Wo bildet sich Glatteis bzw. Reifglätte besonders früh?",
+        "ru": "Утром температура около 0 °C. Где гололедица (Glatteis) образуется раньше всего?",
+        "es": "La temperatura ronda los 0 °C por la mañana. ¿Dónde es más probable que se forme hielo negro primero?",
+        "fr": "La température avoisine 0 °C le matin. Où le verglas se forme-t-il en premier ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "On bridges and overpasses (cooled from underneath by wind).",
+            "de": "Auf Brücken und Überführungen (kühlen auch von unten aus).",
+            "ru": "На мостах и путепроводах (продуваются холодным воздухом снизу).",
+            "es": "En puentes y pasos elevados (enfriados también por debajo).",
+            "fr": "Sur les ponts et viaducs (refroidis aussi par dessous)."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "In shaded forest corridors and near rivers/valleys.",
+            "de": "In schattigen Waldschneisen sowie in Fluss- und Tallagen.",
+            "ru": "На затенённых лесных участках и в низинах у рек.",
+            "es": "En zonas sombrías de bosque y cerca de ríos o valles.",
+            "fr": "Dans les zones boisées ombragées et près des rivières ou vallées."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Only after at least 5 cm of snow has fallen.",
+            "de": "Erst ab mindestens 5 cm Neuschnee.",
+            "ru": "Только если выпало не менее 5 см снега.",
+            "es": "Solo tras caer al menos 5 cm de nieve.",
+            "fr": "Uniquement après au moins 5 cm de neige."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Bridges cool from both top and bottom, and damp valleys/shaded forest roads freeze well before sunlit town streets.",
+        "de": "Brücken kühlen von oben und unten aus; Waldstücke und feuchte Täler frieren deutlich früher als besonnte Stadtstraßen.",
+        "ru": "Мосты промерзают сверху и снизу, а лесные тени и низины обледеневают намного раньше прогретых городских улиц.",
+        "es": "Los puentes se enfrían por arriba y por abajo, y los valles húmedos o bosques sombríos se hielan mucho antes.",
+        "fr": "Les ponts se refroidissent dessus et dessous, et les vallées humides ou bois ombragés gèlent bien plus tôt."
+      }
+    },
+    {
+      "id": 215,
+      "topic": "ECO_SAFETY",
+      "law_ref": "StVZO § 36 Abs. 3 (Reifen)",
+      "penalty_points": 3,
+      "media_kind": "none",
+      "media_ref": "",
+      "practice_spot": "",
+      "prompt": {
+        "en": "What is the legal minimum tire tread depth (Mindestprofiltiefe) for passenger cars in Germany?",
+        "de": "Wie groß ist die gesetzliche Mindestprofiltiefe für PKW-Reifen in Deutschland?",
+        "ru": "Какова минимальная законная глубина протектора шин для легковых автомобилей в Германии?",
+        "es": "¿Cuál es la profundidad mínima legal del dibujo de los neumáticos de turismo en Alemania?",
+        "fr": "Quelle est la profondeur minimale légale des sculptures de pneus de voiture en Allemagne ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "1.6 mm across the main tread circumference (winter tires are recommended with ≥ 4 mm).",
+            "de": "1,6 mm im Hauptprofil (für Winterreifen werden mindestens 4 mm empfohlen).",
+            "ru": "1,6 мм по основному протектору (для зимних шин рекомендуется не менее 4 мм).",
+            "es": "1,6 mm en las ranuras principales (para invierno se recomiendan ≥ 4 mm).",
+            "fr": "1,6 mm sur les rainures principales (≥ 4 mm recommandés en hiver)."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "0.5 mm.",
+            "de": "0,5 mm.",
+            "ru": "0,5 мм.",
+            "es": "0,5 mm.",
+            "fr": "0,5 mm."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "5.0 mm legally mandatory year-round.",
+            "de": "5,0 mm gesetzlich ganzjährig vorgeschrieben.",
+            "ru": "5,0 мм обязательно по закону круглый год.",
+            "es": "5,0 mm obligatorios por ley todo el año.",
+            "fr": "5,0 mm obligatoires toute l'année."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "StVZO § 36 Abs. 3 mandates at least 1.6 mm tread depth; worn tires dramatically increase aquaplaning risk and braking distance on wet asphalt.",
+        "de": "§ 36 Abs. 3 StVZO schreibt mindestens 1,6 mm Hauptprofiltiefe vor. Abgefahrene Reifen erhöhen Aquaplaning-Gefahr und Bremsweg drastisch.",
+        "ru": "§ 36 Abs. 3 StVZO устанавливает минимум 1,6 мм; изношенные шины резко повышают риск аквапланирования и удлиняют тормозной путь.",
+        "es": "StVZO § 36 Abs. 3 exige al menos 1,6 mm de dibujo para evitar aquaplaning y frenadas largas.",
+        "fr": "Le StVZO § 36 Abs. 3 impose au moins 1,6 mm de profondeur de sculpture."
+      }
+    },
+    {
+      "id": 216,
+      "topic": "ECO_SAFETY",
+      "law_ref": "StVO § 30 (Umweltbewusstes Fahren)",
+      "penalty_points": 2,
+      "media_kind": "none",
+      "media_ref": "",
+      "practice_spot": "baunatal_markt",
+      "prompt": {
+        "en": "How can you reduce fuel consumption, noise, and exhaust emissions while driving in the city?",
+        "de": "Wie können Sie im Stadtverkehr Kraftstoffverbrauch, Lärm und Abgase wirksam senken?",
+        "ru": "Как эффективно снизить расход топлива, шум и выбросы при езде по городу?",
+        "es": "¿Cómo puede reducir eficazmente el consumo, el ruido y las emisiones en ciudad?",
+        "fr": "Comment réduire efficacement la consommation, le bruit et les émissions en ville ?"
+      },
+      "choices": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Shift up early (around 2,000 RPM), drive with anticipation, and switch off the engine at longer stops (e.g., railway crossings).",
+            "de": "Frühzeitig hochschalten (ca. 2.000 U/min), vorausschauend fahren und bei längeren Wartezeiten (z. B. Bahnübergang) den Motor abstellen.",
+            "ru": "Рано переключаться вверх (около 2000 об/мин), ехать плавно и предусмотрительно, глушить мотор при долгих остановках (например, у переезда).",
+            "es": "Cambiar pronto a marchas largas (~2000 rpm), conducir con anticipación y apagar el motor en esperas largas.",
+            "fr": "Passer tôt les rapports supérieurs (~2 000 tr/min), anticiper et couper le moteur lors des arrêts prolongés."
+          }
+        },
+        {
+          "correct": true,
+          "text": {
+            "en": "Check tire pressure regularly and remove unused roof racks.",
+            "de": "Reifendruck regelmäßig prüfen und nicht benötigte Dachgepäckträger abnehmen.",
+            "ru": "Регулярно проверять давление в шинах и снимать неиспользуемый багажник с крыши.",
+            "es": "Comprobar la presión de los neumáticos y retirar las bacas que no se usen.",
+            "fr": "Vérifier régulièrement la pression des pneus et retirer les galeries inutilisées."
+          }
+        },
+        {
+          "correct": false,
+          "text": {
+            "en": "Warm up the engine while parked for 5 minutes before every winter drive.",
+            "de": "Den Motor im Winter vor jeder Fahrt 5 Minuten im Stand warmlaufen lassen.",
+            "ru": "Прогревать двигатель на месте по 5 минут перед каждой зимней поездкой.",
+            "es": "Dejar el motor al ralentí 5 minutos antes de salir en invierno.",
+            "fr": "Laisser chauffer le moteur à l'arrêt 5 minutes avant chaque trajet hivernal."
+          }
+        }
+      ],
+      "explanation": {
+        "en": "Unnecessary idling to warm up the engine is even banned in Germany under StVO § 30 Abs. 1! Early upshifting, smooth anticipation, and proper tire pressure cut fuel use by up to 20%.",
+        "de": "Unnötiges Laufenlassen des Motors im Stand ist in Deutschland nach § 30 Abs. 1 StVO sogar verboten! Früh hochschalten und vorausschauend fahren spart bis zu 20 % Kraftstoff.",
+        "ru": "Лишний прогрев на холостом ходу в Германии прямо запрещён по § 30 Abs. 1 StVO! Раннее переключение передач и плавная езда экономят до 20% топлива.",
+        "es": "Dejar el motor al ralentí innecesariamente está prohibido en Alemania (StVO § 30 Abs. 1). Conducir con anticipación ahorra hasta un 20%.",
+        "fr": "Faire tourner le moteur inutilement à l'arrêt est interdit en Allemagne (StVO § 30 Abs. 1). L'éco-conduite économise jusqu'à 20 % de carburant."
+      }
+    }
+  ]
+}

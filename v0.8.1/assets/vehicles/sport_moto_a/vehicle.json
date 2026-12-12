@@ -1,0 +1,94 @@
+{
+  "id": "sport_moto_a",
+  "license_category": "A",
+  "name": {
+    "en": "Bavaria Naked Sport (A1 / A2 / A)",
+    "de": "Bayern Naked-Sport (A1 / A2 / A)",
+    "ru": "Бавария Нейкед-Спорт (A1 / A2 / A)",
+    "es": "Moto Naked Sport Baviera (A1 / A2 / A)",
+    "fr": "Roadster Sport Bavière (A1 / A2 / A)"
+  },
+  "description": {
+    "en": "Modern German naked sport roadster with sculpted tank, trellis frame, gold USD forks & twin LED DRL optics.",
+    "de": "Modernes deutsches Naked-Bike mit geformtem Tank, Gitterrohrrahmen, Gold-USD-Gabel & LED-Optik.",
+    "ru": "Современный немецкий дорожный спортбайк с трубчатой рамой, золотой USD-вилкой, LED-оптикой и Y-дисками.",
+    "es": "Motocicleta naked alemana moderna con depósito esculpido, chasis tubular, horquilla USD y faro LED.",
+    "fr": "Roadster sportif allemand moderne à réservoir sculpté, cadre treillis, fourche USD dorée et phare LED."
+  },
+  "model": "assets/vehicles/sport_moto_a/model.glb",
+  "branding": {
+    "rear_bumper_text": "maureranton.com"
+  },
+  "dimensions": {
+    "length_m": 2.12,
+    "width_m": 0.8,
+    "height_m": 1.12,
+    "wheelbase_m": 1.45,
+    "track_width_m": 0.45,
+    "ground_clearance_m": 0.18,
+    "mass_kg": 198
+  },
+  "wheels": [
+    {
+      "node": "wheel_fl",
+      "pos": [
+        0.0,
+        0.31,
+        -0.73
+      ],
+      "radius_m": 0.31,
+      "steerable": true,
+      "driven": false
+    },
+    {
+      "node": "wheel_rl",
+      "pos": [
+        0.0,
+        0.31,
+        0.72
+      ],
+      "radius_m": 0.31,
+      "steerable": false,
+      "driven": true
+    }
+  ],
+  "cameras": {
+    "chase": {
+      "offset": [
+        0.0,
+        1.5,
+        4.3
+      ],
+      "look_at": [
+        0.0,
+        0.9,
+        -1.5
+      ]
+    },
+    "hood": {
+      "pos": [
+        0.0,
+        1.06,
+        -0.38
+      ]
+    },
+    "cockpit": {
+      "pos": [
+        0.0,
+        1.28,
+        0.14
+      ],
+      "fov_deg": 72.0
+    }
+  },
+  "physics": {
+    "engine_power_kw": 62,
+    "max_speed_kmh": 195,
+    "max_steer_deg": 35.0,
+    "accel_mps2": 6.8,
+    "brake_mps2": 9.8,
+    "drag_coeff": 0.36,
+    "default_transmission": "auto",
+    "supports_manual": true
+  }
+}
